@@ -153,7 +153,12 @@ Promise.all(forwards.map(forward => new Promise(resolve => {
 `,
   );
   await chmod(ssh, 0o755);
-  const insight = path.join(bin, 'context-insight');
+  const npmPrefix = path.join(scratch, 'npm-global');
+  const npmBin = path.join(npmPrefix, 'bin');
+  await mkdir(npmBin, { recursive: true });
+  await symlink(process.execPath, path.join(bin, 'node'));
+  await writeFile(path.join(bin, 'npm'), '#!/bin/sh\nprintf "%s\\n" "$HOME/npm-global"\n', { mode: 0o755 });
+  const insight = path.join(npmBin, 'context-insight');
   const transcript = {
     source: 'claude-jsonl',
     sessionId: 'sdk-remote',
@@ -161,7 +166,7 @@ Promise.all(forwards.map(forward => new Promise(resolve => {
   };
   await writeFile(
     insight,
-    `#!${process.execPath}
+    `#!/usr/bin/env node
 const http = require('node:http');
 const { writeFileSync } = require('node:fs');
 if (process.env.CONTEXT_NO_BROWSER !== '1') process.exit(2);
