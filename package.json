@@ -1,6 +1,6 @@
 {
   "name": "axcor-studio",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "工作流一站式解决平台",
   "main": ".vite/build/main.js",
   "author": "axcor-studio",

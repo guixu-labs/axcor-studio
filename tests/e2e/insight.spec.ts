@@ -2,7 +2,7 @@ import { launchWorkbench, workbenchPage } from './launch';
 import { test, expect } from '@playwright/test';
 import { type ElectronApplication, type Page } from 'playwright';
 import http from 'node:http';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 
@@ -156,6 +156,14 @@ test.describe('insight observability view', () => {
 
     const binDir = test.info().outputPath('bin');
     await mkdir(binDir, { recursive: true });
+    const home = test.info().outputPath('home');
+    const nvmDir = path.join(home, '.nvm');
+    const useNvm = delayInsight && process.platform !== 'win32';
+    const insightBin = useNvm ? path.join(nvmDir, 'versions', 'node', 'v22.10.0', 'bin') : binDir;
+    if (useNvm) {
+      await mkdir(insightBin, { recursive: true });
+      await symlink(process.execPath, path.join(insightBin, 'node'));
+    }
     const readyFile = path.join(binDir, 'insight-ready');
     if (!delayInsight) await writeFile(readyFile, '');
     const script = `#!/usr/bin/env node
@@ -194,7 +202,7 @@ http.createServer((req, res) => {
   res.writeHead(404).end();
 }).listen(Number(process.env.CONTEXT_INSIGHT_PORT), '127.0.0.1');
 `;
-    await writeFile(path.join(binDir, 'context-insight'), script, { mode: 0o755 });
+    await writeFile(path.join(insightBin, 'context-insight'), script, { mode: 0o755 });
     await writeFile(path.join(binDir, 'workflow-controller'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
     app = await launchWorkbench({
       args: ['--no-sandbox', `--user-data-dir=${test.info().outputPath('profile')}`],
@@ -202,7 +210,10 @@ http.createServer((req, res) => {
       insightPort: port,
       env: {
         ...process.env,
-        PATH: [binDir, process.env.PATH].join(path.delimiter),
+        ...(useNvm ? { HOME: home, NVM_DIR: nvmDir } : {}),
+        PATH: useNvm
+          ? [binDir, '/usr/bin', '/bin'].join(path.delimiter)
+          : [binDir, process.env.PATH].join(path.delimiter),
       },
     });
     return readyFile;
