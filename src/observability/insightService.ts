@@ -1,6 +1,8 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { accessSync, constants, readdirSync, statSync } from 'node:fs';
 import os from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
+import { promisify } from 'node:util';
 import { ServiceStartupError, serviceExitError, serviceSpawnError } from '../serviceStartupError';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { InsightImportResult } from '../shared/executionBackendIpc';
@@ -11,6 +13,62 @@ export const insightBaseUrl = `http://127.0.0.1:${DEFAULT_INSIGHT_PORT}`;
 let child: ChildProcess | undefined;
 let starting: Promise<void> | undefined;
 let stopping = false;
+
+function findExecutable(path: string, command: string): string | undefined {
+  return path
+    .split(delimiter)
+    .filter(isAbsolute)
+    .map(directory => join(directory, command))
+    .find(file => {
+      try {
+        accessSync(file, constants.X_OK);
+        return statSync(file).isFile();
+      } catch {
+        return false;
+      }
+    });
+}
+
+async function insightLaunchPath(home: string): Promise<string> {
+  const path = [process.env.PATH, join(home, '.local', 'bin'), '/usr/local/bin', '/opt/homebrew/bin']
+    .filter(Boolean)
+    .join(delimiter);
+  if (process.platform === 'win32') return path;
+  const canLaunch = (searchPath: string) =>
+    findExecutable(searchPath, 'context-insight') && findExecutable(searchPath, 'node');
+  if (canLaunch(path)) return path;
+
+  const npm = findExecutable(path, 'npm');
+  if (npm && findExecutable(path, 'node')) {
+    try {
+      const { stdout } = await promisify(execFile)(npm, ['prefix', '-g'], {
+        cwd: home,
+        env: { ...process.env, PATH: path },
+        timeout: 2_000,
+        maxBuffer: 16_384,
+      });
+      const prefix = stdout.trim();
+      const npmPath = [join(prefix, 'bin'), path].join(delimiter);
+      if (isAbsolute(prefix) && canLaunch(npmPath)) return npmPath;
+    } catch {
+      // A missing or unresponsive npm does not prevent NVM discovery.
+    }
+  }
+
+  const nvmHome = process.env.NVM_DIR;
+  const versions = join(nvmHome && isAbsolute(nvmHome) ? nvmHome : join(home, '.nvm'), 'versions', 'node');
+  try {
+    const installed = readdirSync(versions).filter(version => /^v\d+\.\d+\.\d+$/.test(version));
+    installed.sort((left, right) => right.localeCompare(left, 'en', { numeric: true }));
+    for (const version of installed) {
+      const bin = join(versions, version, 'bin');
+      if (canLaunch(bin)) return [bin, path].join(delimiter);
+    }
+  } catch {
+    // NVM is optional.
+  }
+  return path;
+}
 
 export async function probeInsight(url: string, timeout = 1500): Promise<boolean> {
   try {
@@ -86,13 +144,14 @@ async function startInsight(onStarting?: () => void): Promise<void> {
   onStarting?.();
   let startupError: ServiceStartupError | undefined;
   if (!child) {
+    const home = os.homedir();
+    const path = await insightLaunchPath(home);
+    if (stopping) throw new Error('The workbench is closing');
     const instance = spawn('context-insight', [], {
-      cwd: os.homedir(),
+      cwd: home,
       env: {
         ...process.env,
-        PATH: [process.env.PATH, join(os.homedir(), '.local', 'bin'), '/usr/local/bin', '/opt/homebrew/bin']
-          .filter(Boolean)
-          .join(delimiter),
+        PATH: path,
         CONTEXT_INSIGHT_PORT: String(DEFAULT_INSIGHT_PORT),
         CONTEXT_NO_BROWSER: '1',
       },

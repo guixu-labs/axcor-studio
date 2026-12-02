@@ -7,6 +7,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import select
 import secrets
 import shutil
@@ -195,6 +196,41 @@ class WorkspaceWatcher:
         os.close(self.fd)
 
 
+def insight_launch_path(home, env):
+    path = env['PATH']
+
+    def can_launch(search_path):
+        return shutil.which('context-insight', path=search_path) and shutil.which('node', path=search_path)
+
+    if can_launch(path):
+        return path
+    npm = shutil.which('npm', path=path)
+    if npm and shutil.which('node', path=path):
+        try:
+            prefix = subprocess.check_output(
+                [npm, 'prefix', '-g'], cwd=home, env=env, text=True, timeout=2,
+                stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            ).strip()
+            npm_path = os.pathsep.join((os.path.join(prefix, 'bin'), path))
+            if os.path.isabs(prefix) and can_launch(npm_path):
+                return npm_path
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            pass
+
+    nvm_home = env.get('NVM_DIR', '')
+    versions = os.path.join(nvm_home if os.path.isabs(nvm_home) else os.path.join(home, '.nvm'), 'versions', 'node')
+    try:
+        installed = [entry for entry in os.listdir(versions) if re.fullmatch(r'v\d+\.\d+\.\d+', entry)]
+    except OSError:
+        return path
+    installed.sort(key=lambda entry: tuple(map(int, entry[1:].split('.'))), reverse=True)
+    for version in installed:
+        bin_path = os.path.join(versions, version, 'bin')
+        if can_launch(bin_path):
+            return os.pathsep.join((bin_path, path))
+    return path
+
+
 def remote_service(action, port):
     service, operation = action.split('-', 1)
     executable_name = 'context-insight' if service == 'insight' else 'workflow-controller'
@@ -224,6 +260,8 @@ def remote_service(action, port):
                 raise
         env = dict(os.environ)
         env['PATH'] = os.pathsep.join((env.get('PATH', os.defpath), os.path.join(home, '.local', 'bin')))
+        if service == 'insight':
+            env['PATH'] = insight_launch_path(home, env)
         executable = shutil.which(executable_name, path=env['PATH'])
         if not executable:
             return 'missing-command'

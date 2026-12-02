@@ -17,6 +17,8 @@ Axcor Studio 是用于编写、运行和观察工作流的桌面工作台。你�
 - **Workflow Controller** 用于执行 Graph 和 Agent 会话。Studio 通过 Axcor 内核自带的 HTTP API 使用这些能力。
 - **Context Insight** 用于查看会话轨迹。运行 `npm install -g context-insight` 安装。详见 [Context Insight npm 包](https://www.npmjs.com/package/context-insight)。
 
+自动启动 Context Insight 时，应用会检查当前 PATH、可用 npm 的全局安装目录以及 NVM 的 Node.js 安装目录。本地、SSH 主机和远程 Docker 容器都按服务实际运行的环境查找。
+
 使用 uv 从 [Axcor v0.4.0 发布页](https://github.com/guixu-labs/axcor/releases/tag/v0.4.0) 安装 Workflow Controller 内核和 Graph 插件。此命令使用 Python 3.12。
 
 ```bash
