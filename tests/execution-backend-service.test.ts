@@ -15,16 +15,17 @@ import { serviceSpawnError } from '../src/serviceStartupError';
 const FAKE_SERVER = `
 const http = require('http');
 const args = process.argv.slice(2);
-if (args[0] !== 'web' || !args.includes('--no-open')) process.exit(1);
-const portIndex = args.indexOf('--port');
-const port = Number(portIndex >= 0 ? args[portIndex + 1] : 18600);
+const [command, hostFlag, host, portFlag, portValue] = args;
+const port = Number(portValue);
+if (args.length !== 5 || command !== 'serve' || hostFlag !== '--host' || host !== '127.0.0.1'
+    || portFlag !== '--port' || !Number.isInteger(port) || port < 1 || port > 65535) process.exit(1);
 const server = http.createServer((req, res) => {
   res.setHeader('Content-Type', 'application/json');
   if (req.method === 'GET' && req.url === '/api/v1/runs') { res.end(JSON.stringify({ runs: [] })); return; }
   if (req.method === 'GET' && req.url === '/api/v1/sessions') { res.end(JSON.stringify([])); return; }
   res.statusCode = 404; res.end(JSON.stringify({ detail: 'nf' }));
 });
-server.listen(port, '127.0.0.1');
+server.listen(port, host);
 `;
 
 async function freePort(): Promise<number> {

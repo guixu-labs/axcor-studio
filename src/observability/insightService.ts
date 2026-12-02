@@ -90,6 +90,26 @@ export async function getInsightStatus(): Promise<{ running: boolean; port: numb
   return { running: await probeInsight(insightBaseUrl), port: DEFAULT_INSIGHT_PORT };
 }
 
+export async function findInsightSession(
+  url: string,
+  sessionId: string,
+  workspaceSignal: AbortSignal,
+): Promise<InsightImportResult> {
+  const path = new URL('/api/observe/stats', url);
+  path.searchParams.set('taskId', sessionId);
+  const signal = AbortSignal.any([workspaceSignal, AbortSignal.timeout(10_000)]);
+  const response = await fetch(path, { redirect: 'error', signal });
+  signal.throwIfAborted();
+  if (response.status === 404) {
+    return { ok: false, error: 'Context Insight 中还没有此会话。请在 Insight 中导入会话转录后重试。' };
+  }
+  if (!response.ok) return { ok: false, error: `Context Insight API 错误（${response.status}）` };
+  const result = (await response.json().catch(() => null)) as { taskId?: string } | null;
+  signal.throwIfAborted();
+  if (result?.taskId !== sessionId) return { ok: false, error: 'Context Insight 未返回匹配的会话。' };
+  return { ok: true, sessionId, imported: false, insightUrl: `/run/solo:${encodeURIComponent(sessionId)}` };
+}
+
 export async function importInsightTranscript(
   url: string,
   transcript: { source: string; sessionId: string; filePath: string },

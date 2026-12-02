@@ -270,7 +270,7 @@ def remote_service(action, port):
             env['CONTEXT_INSIGHT_PORT'] = str(port)
             env['CONTEXT_NO_BROWSER'] = '1'
         else:
-            command += ['web', '--host', '127.0.0.1', '--port', str(port), '--no-open']
+            command += ['serve', '--host', '127.0.0.1', '--port', str(port)]
         log_path = os.path.join(state, f'{service}-{port}.log')
         log = os.open(log_path, os.O_CREAT | os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW, 0o600)
         with os.fdopen(log, 'ab') as output:

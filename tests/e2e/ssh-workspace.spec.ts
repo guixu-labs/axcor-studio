@@ -46,7 +46,6 @@ async function exerciseRemoteWorkspace(docker: boolean): Promise<void> {
   const otherContainerId = 'b'.repeat(64);
   const password = "fixture 'quoted' $password \\ test";
   const insightPidFile = path.join(scratch, 'insight.pid');
-  const insightImportFile = path.join(scratch, 'insight-import.json');
   const controllerPidFile = path.join(scratch, 'controller.pid');
   await Promise.all([
     mkdir(workspace, { recursive: true }),
@@ -159,11 +158,6 @@ Promise.all(forwards.map(forward => new Promise(resolve => {
   await symlink(process.execPath, path.join(bin, 'node'));
   await writeFile(path.join(bin, 'npm'), '#!/bin/sh\nprintf "%s\\n" "$HOME/npm-global"\n', { mode: 0o755 });
   const insight = path.join(npmBin, 'context-insight');
-  const transcript = {
-    source: 'claude-jsonl',
-    sessionId: 'sdk-remote',
-    filePath: '/remote/.claude/sdk-remote.jsonl',
-  };
   await writeFile(
     insight,
     `#!/usr/bin/env node
@@ -176,14 +170,9 @@ http.createServer((request, response) => {
     response.end(JSON.stringify({ items: [] }));
     return;
   }
-  if (request.method === 'POST' && request.url === '/api/ingest/import-file') {
-    let body = '';
-    request.on('data', chunk => { body += chunk; });
-    request.on('end', () => {
-      writeFileSync(${JSON.stringify(insightImportFile)}, body);
-      response.setHeader('content-type', 'application/json');
-      response.end(JSON.stringify({ imported: true, sessionId: 'remote-insight-row', taskId: 'sdk-remote' }));
-    });
+  if (request.method === 'GET' && request.url === '/api/observe/stats?taskId=sdk-remote') {
+    response.setHeader('content-type', 'application/json');
+    response.end(JSON.stringify({ taskId: 'sdk-remote' }));
     return;
   }
   response.setHeader('content-type', 'text/html');
@@ -225,6 +214,7 @@ http.createServer((request, response) => {
   };
   const session = {
     id: 'session-remote',
+    native_session_id: 'sdk-remote',
     name: 'Remote session',
     state: 'running',
     created_at_iso: run.created_at,
@@ -293,10 +283,6 @@ http.createServer((request, response) => {
         reply(session);
         return;
       }
-      if (url.pathname === '/api/v1/sessions/session-remote/transcript-source') {
-        reply({ ok: true, ...transcript });
-        return;
-      }
       if (url.pathname === '/api/v1/events') {
         reply({ cursor: 'session-event', events: [] });
         return;
@@ -321,9 +307,8 @@ const net = require('node:net');
 const { writeFileSync } = require('node:fs');
 const args = process.argv.slice(2);
 const port = Number(args[args.indexOf('--port') + 1]);
-if (args[0] !== 'web' || !args.includes('--no-open') || args[args.indexOf('--host') + 1] !== '127.0.0.1'
-    || args.includes('--insight') || process.env.WORKFLOW_CONTROLLER_INSIGHT_PORT !== undefined
-    || port !== ${Number(controllerPort)}) process.exit(2);
+if (args[0] !== 'serve' || args[1] !== '--host' || args[2] !== '127.0.0.1'
+    || args.length !== 5 || port !== ${Number(controllerPort)}) process.exit(2);
 net.createServer(socket => {
   const target = net.connect(${(server.address() as AddressInfo).port}, '127.0.0.1');
   socket.pipe(target).pipe(socket);
@@ -336,7 +321,6 @@ net.createServer(socket => {
     { mode: 0o755 },
   );
   const env = { ...process.env, HOME: scratch, PATH: bin + path.delimiter + (process.env.PATH ?? '') };
-  Reflect.deleteProperty(env, 'WORKFLOW_CONTROLLER_INSIGHT_PORT');
   const launch = () =>
     launchWorkbench({
       args: ['--no-sandbox', `--user-data-dir=${path.join(scratch, 'profile')}`],
@@ -574,7 +558,6 @@ net.createServer(socket => {
       );
     await page.getByRole('button', { name: '在 Insight 中查看' }).click();
     await expect.poll(() => remoteInsightLoaded('/run/solo:sdk-remote')).toBe(true);
-    expect(JSON.parse(await readFile(insightImportFile, 'utf8'))).toEqual(transcript);
 
     await page.getByRole('button', { name: '工作台', exact: true }).click();
     await expect(page.locator('.workspace-explorer').getByRole('button', { name: /打开.*工作区/ })).toHaveCount(0);

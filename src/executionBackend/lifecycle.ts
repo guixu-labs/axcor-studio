@@ -46,7 +46,7 @@ function spawnExecutionBackend(port: string): Promise<BackendProcess> {
     PATH: (process.env.PATH ?? '') + ':' + pathPrefix,
   };
   return new Promise((resolve, reject) => {
-    const child = spawn(EXECUTION_BACKEND_COMMAND, ['web', '--port', port, '--no-open'], {
+    const child = spawn(EXECUTION_BACKEND_COMMAND, ['serve', '--host', '127.0.0.1', '--port', port], {
       env,
       cwd: os.homedir(),
       detached: true,

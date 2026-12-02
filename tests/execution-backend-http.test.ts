@@ -459,6 +459,58 @@ test('execution backend HTTP client', async t => {
     assert.equal(fixture.requests.length, before + 1);
   });
 
+  await t.test(
+    'Axcor opens an existing Insight session by native ID when the transcript endpoint is absent',
+    async subtest => {
+      let transcriptStatus = 404;
+      let insightStatus = 200;
+      let nativeSessionId: string | null = 'native id';
+      const fetchFixture = subtest.mock.method(globalThis, 'fetch', async (url: string | URL) => {
+        const path = new URL(url).pathname;
+        if (path.endsWith('/transcript-source')) return new Response(null, { status: transcriptStatus });
+        if (path.startsWith('/api/v1/sessions/')) return Response.json({ native_session_id: nativeSessionId });
+        return Response.json({ taskId: 'native id' }, { status: insightStatus });
+      });
+
+      const insightUrl = 'http://127.0.0.1:12345';
+      assert.deepEqual(await importSessionToInsight('session/+1', insightUrl), {
+        ok: true,
+        sessionId: 'native id',
+        imported: false,
+        insightUrl: '/run/solo:native%20id',
+      });
+      assert.deepEqual(
+        fetchFixture.mock.calls.map(({ arguments: [url, options] }) => {
+          const destination = new URL(String(url));
+          return [destination.origin, options?.method ?? 'GET', destination.pathname + destination.search];
+        }),
+        [
+          [DEFAULT_EXECUTION_BACKEND_URL, 'GET', '/api/v1/sessions/session%2F%2B1/transcript-source'],
+          [DEFAULT_EXECUTION_BACKEND_URL, 'GET', '/api/v1/sessions/session%2F%2B1'],
+          [insightUrl, 'GET', '/api/observe/stats?taskId=native+id'],
+        ],
+      );
+
+      insightStatus = 404;
+      const missing = await importSessionToInsight('session/+1', insightUrl);
+      assert.equal(missing.ok, false);
+      assert.match(missing.error ?? '', /导入会话转录/);
+
+      fetchFixture.mock.resetCalls();
+      nativeSessionId = null;
+      assert.equal((await importSessionToInsight('session/+1', insightUrl)).ok, false);
+      assert.equal(fetchFixture.mock.callCount(), 2);
+
+      fetchFixture.mock.resetCalls();
+      transcriptStatus = 503;
+      await assert.rejects(
+        importSessionToInsight('session/+1', insightUrl),
+        (error: unknown) => error instanceof ExecutionBackendApiError && error.status === 503,
+      );
+      assert.equal(fetchFixture.mock.callCount(), 1);
+    },
+  );
+
   await t.test('injectSessionPrompt posts to the inject endpoint', async () => {
     await injectSessionPrompt('run-1', 'sess-1', '请继续推进');
     const inject = fixture.requests.find(
