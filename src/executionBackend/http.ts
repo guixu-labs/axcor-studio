@@ -1,5 +1,5 @@
 import { DEFAULT_EXECUTION_BACKEND_URL, EXECUTION_BACKEND_NAME } from '../shared/executionBackendConfig';
-import { importInsightTranscript } from '../observability/insightService';
+import { findInsightSession, importInsightTranscript } from '../observability/insightService';
 import { REVIEWER_THINKING_MODES, type CreateRunInput, type Run } from '../shared/protocol';
 import {
   mapRun,
@@ -274,19 +274,26 @@ export async function injectSessionPrompt(runId: string, sessionId: string, prom
 
 export async function importSessionToInsight(sessionId: string, insightUrl: string): Promise<InsightImportResult> {
   const signal = requests.signal;
+  const sessionPath = `/api/v1/sessions/${encodeURIComponent(sessionId)}`;
   const transcript = await backendRequest<{
     ok: boolean;
     source?: string;
     sessionId?: string;
     filePath?: string;
     error?: string;
-  }>('GET', `/api/v1/sessions/${encodeURIComponent(sessionId)}/transcript-source`).catch(error => {
-    if (error instanceof ExecutionBackendApiError && error.status === 404) {
-      throw new Error('升级 Workflow Controller 后重试。当前版本缺少会话转录源接口。');
-    }
+  }>('GET', `${sessionPath}/transcript-source`).catch(error => {
+    if (error instanceof ExecutionBackendApiError && error.status === 404) return undefined;
     throw error;
   });
   signal.throwIfAborted();
+  if (transcript === undefined) {
+    const session = await backendRequest<{ native_session_id?: string }>('GET', sessionPath);
+    signal.throwIfAborted();
+    if (!session?.native_session_id) {
+      return { ok: false, error: 'Axcor 尚未记录此会话的原生会话 ID。' };
+    }
+    return findInsightSession(insightUrl, session.native_session_id, signal);
+  }
   if (transcript?.ok === false) return { ok: false, error: transcript.error };
   if (!transcript?.ok || !transcript.source || !transcript.sessionId || !transcript.filePath) {
     throw new Error('Workflow Controller 未返回有效的会话转录源。');
