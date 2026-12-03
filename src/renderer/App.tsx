@@ -56,7 +56,7 @@ export default function App(): JSX.Element {
   const [reviewRuns, setReviewRuns] = useState(false);
   const saveChangesDialog = useRef<HTMLDialogElement>(null);
   const [tree, setTree] = useState<WorkspaceNode[]>([]);
-  const remoteDirectories = useRef(new Map<string, WorkspaceNode[]>());
+  const workspaceDirectories = useRef(new Map<string, WorkspaceNode[]>());
   const [file, setFile] = useState('');
   const [contents, setContents] = useState<Record<string, string>>({});
   const [savedContents, setSavedContents] = useState<Record<string, string>>({});
@@ -190,11 +190,11 @@ export default function App(): JSX.Element {
   useEffect(() => saveWorkbenchState('workbench.theme', theme), [theme]);
   useEffect(() => saveWorkbenchState('workbench.font', font), [font]);
   useEffect(() => saveWorkbenchState('workbench.locale', locale), [locale]);
-  const loadRemoteDirectory = useCallback(
+  const loadWorkspaceDirectory = useCallback(
     async (target: Workspace, scope: number, path: string): Promise<WorkspaceNode[] | undefined> => {
       const entries = await window.workbench.listTree(target.id, path);
       if (scope !== generation.current) return;
-      const directories = remoteDirectories.current;
+      const directories = workspaceDirectories.current;
       if (path && !directories.get(parentDirectory(path))?.some(node => node.type === 'dir' && node.path === path))
         return;
       directories.set(path, entries);
@@ -212,14 +212,9 @@ export default function App(): JSX.Element {
   );
   const loadWorkspaceTree = useCallback(
     async (target: Workspace, scope: number): Promise<void> => {
-      if (target.kind === 'ssh') {
-        await loadRemoteDirectory(target, scope, '');
-        return;
-      }
-      const workspaceTree = await window.workbench.listTree(target.id);
-      if (scope === generation.current) setTree(workspaceTree);
+      await loadWorkspaceDirectory(target, scope, '');
     },
-    [loadRemoteDirectory],
+    [loadWorkspaceDirectory],
   );
   const refreshRuns = async (attempts = 1): Promise<void> => {
     const scope = generation.current;
@@ -493,15 +488,15 @@ export default function App(): JSX.Element {
     // Parents are cached first. Refreshing them can remove vanished children from the cache.
     for (const path of paths) {
       if (scope !== generation.current) break;
-      if (!remoteDirectories.current.has(path)) continue;
+      if (!workspaceDirectories.current.has(path)) continue;
       try {
-        await loadRemoteDirectory(target, scope, path);
+        await loadWorkspaceDirectory(target, scope, path);
       } catch (error) {
         failure ??= error;
       }
     }
     if (failure) throw failure;
-    return [...remoteDirectories.current.values()].flat();
+    return [...workspaceDirectories.current.values()].flat();
   };
   const saveFile = async (name: string): Promise<void> => {
     const target = currentWorkspace.current;
@@ -545,7 +540,7 @@ export default function App(): JSX.Element {
         }),
         (async () => {
           await loadWorkspaceTree(next, scope);
-          await refreshRemoteDirectories(next, scope, [...remoteDirectories.current.keys()].filter(Boolean));
+          await refreshRemoteDirectories(next, scope, [...workspaceDirectories.current.keys()].filter(Boolean));
           const openFiles = contentTabs.filter(tab => tab.kind === 'file' && !isFileDirty(tab.resource));
           await Promise.all(openFiles.map(tab => readFile(next, tab.resource, scope, true)));
         })(),
@@ -577,11 +572,11 @@ export default function App(): JSX.Element {
       if (scope === generation.current) reportWorkspaceError(error);
     }
   };
-  const expandRemoteDirectory = (path: string): void => {
+  const expandWorkspaceDirectory = (path: string): void => {
     const target = currentWorkspace.current;
-    if (target?.kind !== 'ssh' || !target.connected || remoteDirectories.current.has(path)) return;
+    if (!target || (target.kind === 'ssh' && !target.connected) || workspaceDirectories.current.has(path)) return;
     const scope = generation.current;
-    void loadRemoteDirectory(target, scope, path).catch(error => {
+    void loadWorkspaceDirectory(target, scope, path).catch(error => {
       if (scope === generation.current) reportWorkspaceError(error);
     });
   };
@@ -602,7 +597,9 @@ export default function App(): JSX.Element {
       ? await refreshRemoteDirectories(
           target,
           scope,
-          [...remoteDirectories.current.keys()].filter(path => !changedDirectories || changedDirectories.has(path)),
+          [...workspaceDirectories.current.keys()].filter(
+            path => !changedDirectories || changedDirectories.has(path),
+          ),
         )
       : undefined;
     if (scope !== generation.current) return;
@@ -922,7 +919,7 @@ export default function App(): JSX.Element {
             activeFile={file}
             onSelect={selectFile}
             messages={t}
-            onExpand={remote ? expandRemoteDirectory : undefined}
+            onExpand={expandWorkspaceDirectory}
             syncLabel={remoteCopy.sync}
             onSync={
               remote && !disconnected

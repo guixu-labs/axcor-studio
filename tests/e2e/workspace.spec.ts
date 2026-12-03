@@ -13,8 +13,12 @@ test.describe('workspace tree', () => {
   test.beforeAll(async () => {
     workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-e2e-ws-'));
     await fs.mkdir(path.join(workspaceDir, 'src'), { recursive: true });
+    await fs.mkdir(path.join(workspaceDir, '.vscode'));
+    await fs.mkdir(path.join(workspaceDir, 'node_modules'));
+    await fs.writeFile(path.join(workspaceDir, 'Thumbs.db'), '');
     await fs.writeFile(path.join(workspaceDir, 'workflow.md'), '# E2E workflow\n\nSteps here.\n');
     await fs.writeFile(path.join(workspaceDir, 'src', 'main.ts'), 'export const value = 42;\n');
+    await fs.writeFile(path.join(workspaceDir, '.vscode', 'settings.json'), '{}');
   });
 
   test.afterAll(async () => {
@@ -44,12 +48,17 @@ test.describe('workspace tree', () => {
     await expect(window.getByRole('heading', { name: '工作区', exact: true })).toBeVisible();
     await expect(window.locator('.file-entry', { hasText: 'src' })).toBeVisible();
     await expect(window.locator('.file-entry', { hasText: 'workflow.md' })).toBeVisible();
+    await expect(window.getByRole('button', { name: 'node_modules', exact: true })).toBeVisible();
+    await expect(window.getByRole('button', { name: 'Thumbs.db', exact: true })).toHaveCount(0);
     await expect(window.getByRole('tab')).toHaveCount(0);
     await expect(window.locator('.monaco-editor')).toHaveCount(0);
     // Expand the src directory and open the TypeScript file.
     await window.getByRole('button', { name: 'src', exact: true }).click();
     await window.locator('.file-entry', { hasText: 'main.ts' }).click();
     await expect(window.locator('.view-lines', { hasText: 'export const value = 42' })).toBeVisible();
+    await window.getByRole('button', { name: '.vscode', exact: true }).click();
+    await window.getByRole('button', { name: 'settings.json', exact: true }).click();
+    await expect(window.getByRole('tab', { name: 'settings.json' })).toBeVisible();
     await window.locator('.file-entry', { hasText: 'workflow.md' }).click();
     await expect(window.getByRole('heading', { name: 'workflow.md' })).toBeVisible();
   });

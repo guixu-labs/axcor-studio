@@ -493,6 +493,12 @@ net.createServer(socket => {
     await notifyFileChange(['workflow.yaml', 'nested/watch-added.txt'], true);
     await expect(page.locator('.view-lines')).toContainText('updated by watcher');
     await expect(explorer.getByRole('button', { name: 'watch-added.txt' })).toBeVisible();
+    const hidden = path.join(workspace, 'nested', '.vscode');
+    await mkdir(hidden);
+    await writeFile(path.join(hidden, 'settings.json'), '{}');
+    await notifyFileChange(['nested/.vscode'], true);
+    await explorer.getByRole('button', { name: '.vscode', exact: true }).click();
+    await expect(explorer.getByRole('button', { name: 'settings.json', exact: true })).toBeVisible();
     const originalControllerPid = await readFile(controllerPidFile, 'utf8');
     const originalInsightPid = await readFile(insightPidFile, 'utf8');
     const edit = async (value: string): Promise<void> => {

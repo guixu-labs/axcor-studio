@@ -7,53 +7,29 @@ export interface WorkspaceNode {
   type: 'dir' | 'file';
 }
 
-const SKIPPED_DIRECTORIES = new Set([
-  'node_modules',
-  '.git',
-  '.vite',
-  'out',
-  'dist',
-  '.next',
-  '.opsbot',
-  '.claude',
-  '__pycache__',
-  '.venv',
-]);
-const MAX_DEPTH = 16;
-const MAX_NODES = 10_000;
+// VS Code desktop files.exclude defaults apply to files and directories at every level.
+const ignoreCase = process.platform === 'darwin' || process.platform === 'win32';
+const excludedNames = new Set(
+  ['.git', '.svn', '.hg', '.jj', '.DS_Store', 'Thumbs.db'].map(name => (ignoreCase ? name.toLowerCase() : name)),
+);
 
-export async function walkWorkspace(root: string): Promise<WorkspaceNode[]> {
-  const nodes: WorkspaceNode[] = [];
-  let nodeCount = 0;
-
-  const walk = async (dir: string, depth: number): Promise<void> => {
-    if (depth > MAX_DEPTH || nodeCount >= MAX_NODES) return;
-    let entries;
-    try {
-      entries = await fs.readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    entries.sort((a, b) => {
-      if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1;
-      return a.name.localeCompare(b.name);
-    });
-    for (const entry of entries) {
-      if (nodeCount >= MAX_NODES) return;
-      const absolute = path.join(dir, entry.name);
-      const relative = path.relative(root, absolute).split(path.sep).join('/');
-      if (entry.isDirectory()) {
-        if (SKIPPED_DIRECTORIES.has(entry.name) || entry.name.startsWith('.')) continue;
-        nodes.push({ name: entry.name, path: relative, type: 'dir' });
-        nodeCount += 1;
-        await walk(absolute, depth + 1);
-      } else if (entry.isFile()) {
-        nodes.push({ name: entry.name, path: relative, type: 'file' });
-        nodeCount += 1;
-      }
-    }
-  };
-
-  await walk(root, 0);
-  return nodes;
+export async function listWorkspaceDirectory(root: string, directory = ''): Promise<WorkspaceNode[]> {
+  const prefix = directory ? directory + '/' : '';
+  let entries;
+  try {
+    const realRoot = await fs.realpath(root);
+    const target = path.join(realRoot, directory);
+    if (directory && (await fs.realpath(target)) !== target) return [];
+    entries = await fs.readdir(target, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries
+    .filter(
+      entry =>
+        (entry.isDirectory() || entry.isFile()) &&
+        !excludedNames.has(ignoreCase ? entry.name.toLowerCase() : entry.name),
+    )
+    .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
+    .map(entry => ({ name: entry.name, path: prefix + entry.name, type: entry.isDirectory() ? 'dir' : 'file' }));
 }

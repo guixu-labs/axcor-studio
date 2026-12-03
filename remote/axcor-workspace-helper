@@ -21,7 +21,8 @@ from contextlib import contextmanager
 
 MAX_FILE = 2 * 1024 * 1024
 MAX_LINE = 16 * 1024 * 1024
-SKIP = {'node_modules', 'out', 'dist', '__pycache__'}
+# VS Code desktop files.exclude defaults. Remote workspaces run on Linux.
+EXCLUDED_NAMES = {'.git', '.svn', '.hg', '.jj', '.DS_Store', 'Thumbs.db'}
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 IN_CONTENT = 0x02 | 0x04 | 0x08  # MODIFY, ATTRIB, CLOSE_WRITE
@@ -119,7 +120,9 @@ def list_directory(fd, prefix):
     nodes = []
     with os.scandir(fd) as entries:
         for entry in entries:
-            if entry.is_dir(follow_symlinks=False) and not entry.name.startswith('.') and entry.name not in SKIP:
+            if entry.name in EXCLUDED_NAMES:
+                continue
+            if entry.is_dir(follow_symlinks=False):
                 kind = 'dir'
             elif entry.is_file(follow_symlinks=False) and not entry.name.startswith('.axcor-save-'):
                 kind = 'file'
@@ -179,12 +182,11 @@ class WorkspaceWatcher:
                         tree = all_files = True
                     elif mask & IN_IGNORED:
                         self.paths.pop(wd, None)
-                    elif wd not in self.paths or name.startswith('.axcor-save-'):
+                    elif wd not in self.paths or name in EXCLUDED_NAMES:
                         continue
                     elif mask & IN_SELF or mask & IN_ISDIR and mask & IN_ENTRIES:
-                        if not name or (not name.startswith('.') and name not in SKIP):
-                            tree = all_files = True
-                    elif name and not mask & IN_ISDIR:
+                        tree = all_files = True
+                    elif name and not mask & IN_ISDIR and not name.startswith('.axcor-save-'):
                         files.add(self.paths[wd] + name)
                         tree |= bool(mask & IN_ENTRIES)
             if tree or files:

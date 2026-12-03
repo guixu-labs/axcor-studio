@@ -18,7 +18,7 @@ import { listDockerContainers } from './remoteWorkspace/dockerWorkspace';
 import { resolveSshPassword, validateSshPassword } from './remoteWorkspace/sshPassword';
 import { validateSshTarget, type SshTarget } from './remoteWorkspace/sshTransport';
 import { SshWorkspace, validateRemoteConfig, type RemoteWorkspaceScripts } from './remoteWorkspace/sshWorkspace';
-import { walkWorkspace, type WorkspaceNode } from './workspaceFiles';
+import { listWorkspaceDirectory, type WorkspaceNode } from './workspaceFiles';
 
 function localWorkspace(root: string): Workspace {
   return { kind: 'local', id: 'local:' + root, root };
@@ -168,7 +168,8 @@ export class WorkspaceManager {
   async list(id: string, directory = ''): Promise<WorkspaceNode[]> {
     const workspace = this.assertCurrent(id);
     if (workspace.kind === 'ssh') return this.remote(id, 'list', { path: directory });
-    return walkWorkspace(workspace.root);
+    const localDirectory = directory ? path.relative(workspace.root, this.localPath(workspace.root, directory)) : '';
+    return listWorkspaceDirectory(workspace.root, localDirectory.split(path.sep).join('/'));
   }
 
   async read(id: string, file: string): Promise<WorkspaceFile> {
