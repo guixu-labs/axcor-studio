@@ -3,40 +3,48 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { walkWorkspace } from '../src/workspaceFiles';
+import { listWorkspaceDirectory } from '../src/workspaceFiles';
 
-async function makeFixture(): Promise<string> {
+test('lists only direct children in directory-first order with VS Code default exclusions', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-tree-'));
-  await fs.mkdir(path.join(root, 'src', 'nested'), { recursive: true });
-  await fs.mkdir(path.join(root, 'node_modules', 'pkg'), { recursive: true });
-  await fs.mkdir(path.join(root, '.git'), { recursive: true });
-  await fs.writeFile(path.join(root, 'workflow.md'), '# wf');
-  await fs.writeFile(path.join(root, 'a.ts'), 'export const a = 1;');
-  await fs.writeFile(path.join(root, 'src', 'main.ts'), '// main');
-  await fs.writeFile(path.join(root, 'src', 'nested', 'deep.json'), '{}');
-  await fs.writeFile(path.join(root, 'node_modules', 'pkg', 'index.js'), '// skipped');
-  await fs.writeFile(path.join(root, '.git', 'config'), '[core]');
-  return root;
-}
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  for (const directory of ['src/.vscode', 'node_modules/pkg', '.venv', '.git', 'src/.svn', '.hg', '.jj']) {
+    await fs.mkdir(path.join(root, directory), { recursive: true });
+  }
+  for (const file of [
+    'workflow.md',
+    'node_modules/pkg/index.js',
+    'src/.vscode/settings.json',
+    '.DS_Store',
+    'src/Thumbs.db',
+    'src/.git',
+  ]) {
+    await fs.writeFile(path.join(root, file), '');
+  }
 
-test('walkWorkspace returns the full tree with dirs first and sorted names', async () => {
-  const root = await makeFixture();
-  const nodes = await walkWorkspace(root);
-  const paths = nodes.map(node => node.path);
-  assert.ok(paths.includes('workflow.md'));
-  assert.ok(paths.includes('a.ts'));
-  assert.ok(paths.includes('src'));
-  assert.ok(paths.includes('src/main.ts'));
-  assert.ok(paths.includes('src/nested/deep.json'));
-  assert.ok(!paths.includes('node_modules'));
-  assert.ok(!paths.includes('.git'));
-  assert.equal(nodes[0].path, 'src');
-  assert.equal(nodes[1].path, 'src/nested');
-  assert.equal(nodes[2].path, 'src/nested/deep.json');
-  await fs.rm(root, { recursive: true, force: true });
+  assert.deepEqual(
+    (await listWorkspaceDirectory(root)).map(node => node.path),
+    ['.venv', 'node_modules', 'src', 'workflow.md'],
+  );
+  assert.deepEqual(await listWorkspaceDirectory(root, 'src'), [
+    { name: '.vscode', path: 'src/.vscode', type: 'dir' },
+  ]);
+  assert.deepEqual(await listWorkspaceDirectory(root, 'src/.vscode'), [
+    { name: 'settings.json', path: 'src/.vscode/settings.json', type: 'file' },
+  ]);
 });
 
-test('walkWorkspace tolerates a missing root', async () => {
-  const nodes = await walkWorkspace('/nonexistent/workspace');
-  assert.deepEqual(nodes, []);
+test('matches excluded names with the platform casing rules', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-case-tree-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.writeFile(path.join(root, 'THUMBS.DB'), '');
+  const ignoreCase = process.platform === 'darwin' || process.platform === 'win32';
+  assert.deepEqual(
+    (await listWorkspaceDirectory(root)).map(node => node.path),
+    ignoreCase ? [] : ['THUMBS.DB'],
+  );
+});
+
+test('tolerates a missing root', async () => {
+  assert.deepEqual(await listWorkspaceDirectory('/nonexistent/workspace'), []);
 });

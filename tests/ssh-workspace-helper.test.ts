@@ -33,7 +33,17 @@ test(
     await writeFile(file, 'original');
     await mkdir(path.join(scratch, 'large', 'nested'), { recursive: true });
     await mkdir(path.join(scratch, 'sibling'));
+    await mkdir(path.join(scratch, '.github', 'workflows'), { recursive: true });
+    await mkdir(path.join(scratch, '.git'));
+    await mkdir(path.join(scratch, 'large', '.venv'));
+    await mkdir(path.join(scratch, 'node_modules'));
+    await mkdir(path.join(scratch, 'large', '.jj'));
+    await writeFile(path.join(scratch, '.DS_Store'), '');
+    await writeFile(path.join(scratch, '.axcor-save-temporary'), '');
+    await writeFile(path.join(scratch, 'large', '.git'), 'gitdir: elsewhere');
+    await writeFile(path.join(scratch, 'large', 'Thumbs.db'), '');
     await writeFile(path.join(scratch, 'large', 'nested', 'deep.md'), 'deep');
+    await writeFile(path.join(scratch, '.github', 'workflows', 'ci.yml'), 'name: CI');
     await symlink(file, path.join(scratch, 'alias.yml'));
     const process = spawn('python3', ['remote/axcor-workspace-helper', '--stdio'], {
       stdio: ['pipe', 'pipe', 'inherit'],
@@ -54,16 +64,23 @@ test(
     try {
       assert.deepEqual(await request('open', { root: scratch }), { value: scratch });
       assert.deepEqual((await request('list')).value, [
+        { name: '.github', path: '.github', type: 'dir' },
         { name: 'large', path: 'large', type: 'dir' },
+        { name: 'node_modules', path: 'node_modules', type: 'dir' },
         { name: 'sibling', path: 'sibling', type: 'dir' },
         { name: 'workflow.yml', path: 'workflow.yml', type: 'file' },
       ]);
       assert.deepEqual((await request('list', { path: 'large' })).value, [
+        { name: '.venv', path: 'large/.venv', type: 'dir' },
         { name: 'nested', path: 'large/nested', type: 'dir' },
       ]);
       assert.deepEqual((await request('list', { path: 'large/nested' })).value, [
         { name: 'deep.md', path: 'large/nested/deep.md', type: 'file' },
       ]);
+      assert.deepEqual((await request('list', { path: '.github/workflows' })).value, [
+        { name: 'ci.yml', path: '.github/workflows/ci.yml', type: 'file' },
+      ]);
+      assert.equal((await request('read', { path: '.github/workflows/ci.yml' })).value.content, 'name: CI');
       assert.ok((await request('list', { path: '../' })).error);
       const { value: original } = await request('read', { path: 'workflow.yml' });
       assert.equal(original.content, 'original');
