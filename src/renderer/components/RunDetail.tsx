@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { RUNTIMES, type Run, type RunEvent } from '../../shared/protocol';
 import { eventPayloadRecord as asRecord, isTerminalRun } from '../../shared/run';
 import type { Messages } from '../i18n';
+import { EvidencePanel, useRunEvidence } from './EvidencePanel';
 import { RunLog } from './RunLog';
 import { RunSubagentTopology } from './RunSubagentTopology';
 
 interface RunDetailProps {
   run: Run;
   events: RunEvent[];
+  evidenceActive?: boolean;
   onStop: () => Promise<void>;
   onOpenInsight?: () => void;
   offline?: boolean;
@@ -110,6 +112,7 @@ function RunElapsed({ run, label }: { run: Run; label: string }): JSX.Element | 
 export function RunDetail({
   run,
   events,
+  evidenceActive,
   onStop,
   onOpenInsight,
   onSetPaused,
@@ -125,16 +128,20 @@ export function RunDetail({
   const [sessionActionError, setSessionActionError] = useState<string>();
   const isSession = run.runtimeId === 'session';
   const isPaused = run.status === 'paused';
-  const canReply = isSession && run.status !== 'failed' && run.status !== 'cancelled';
+  const { report, error: evidenceError } = useRunEvidence(run, evidenceActive);
+  const awaitingEnd = isSession && report?.state === 'awaiting-end';
+  const stopLabel = awaitingEnd ? messages.evidence.endSession : labels.stop;
+  const stopDisabled = (isTerminalRun(run) && !awaitingEnd) || report?.sessionEnded;
+  const canReply = isSession && !report?.sessionEnded && run.status !== 'failed' && run.status !== 'cancelled';
   const canSetPaused = isSession && (run.status === 'running' || isPaused);
   const stopButton = (
     <button
       className="secondary-button stop-run-button"
       type="button"
-      disabled={offline || isTerminalRun(run) || sessionActionPending}
+      disabled={offline || stopDisabled || sessionActionPending}
       onClick={() => stopDialog.current?.showModal()}
     >
-      {labels.stop}
+      {stopLabel}
     </button>
   );
   const performSessionAction = async (action: () => Promise<void>): Promise<void> => {
@@ -178,7 +185,7 @@ export function RunDetail({
               {openingInsight ? messages.insightHint : messages.openInInsight}
             </button>
           )}
-          {!isSession && stopButton}
+          {(!isSession || awaitingEnd) && stopButton}
         </div>
       </header>
       <div className="run-detail-body">
@@ -220,7 +227,7 @@ export function RunDetail({
                     {isPaused ? labels.resumeSession : labels.pauseSession}
                   </button>
                 )}
-                {stopButton}
+                {!awaitingEnd && stopButton}
               </div>
             </div>
           )}
@@ -342,14 +349,27 @@ export function RunDetail({
           </div>
         </section>
       </div>
+      <EvidencePanel key={run.createdAt} report={report} error={evidenceError} messages={messages} />
       <dialog
         className="workbench-dialog"
         ref={stopDialog}
         aria-labelledby="stop-run-title"
         aria-describedby="stop-run-message"
       >
-        <h2 id="stop-run-title">{isSession ? labels.stopSessionTitle : labels.stopRunTitle}</h2>
-        <p id="stop-run-message">{isSession ? labels.stopSessionMessage : labels.stopRunMessage}</p>
+        <h2 id="stop-run-title">
+          {awaitingEnd
+            ? messages.evidence.endSessionTitle
+            : isSession
+              ? labels.stopSessionTitle
+              : labels.stopRunTitle}
+        </h2>
+        <p id="stop-run-message">
+          {awaitingEnd
+            ? messages.evidence.endSessionMessage
+            : isSession
+              ? labels.stopSessionMessage
+              : labels.stopRunMessage}
+        </p>
         <div className="workbench-dialog-actions">
           <button className="secondary-button" type="button" onClick={() => stopDialog.current?.close()}>
             {messages.cancel}
@@ -357,13 +377,13 @@ export function RunDetail({
           <button
             className="primary-button"
             type="button"
-            disabled={isTerminalRun(run)}
+            disabled={offline || stopDisabled || sessionActionPending}
             onClick={() => {
               stopDialog.current?.close();
               void performSessionAction(onStop);
             }}
           >
-            {labels.stop}
+            {stopLabel}
           </button>
         </div>
       </dialog>

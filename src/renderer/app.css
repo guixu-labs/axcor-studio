@@ -502,7 +502,7 @@ textarea {
 }
 .run-console {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
   padding: 0;
   background: var(--surface-1);
@@ -555,6 +555,119 @@ textarea {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr) clamp(190px, 26%, 310px);
   gap: 8px;
   padding: 8px;
+}
+.evidence-panel {
+  min-width: 0;
+  margin: 0 8px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-2);
+}
+.run-evidence-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.run-evidence-help-button {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 12px;
+}
+.run-evidence-help-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.run-evidence-help {
+  margin: 12px 0 16px;
+  padding-inline-start: 20px;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.run-evidence-help li + li {
+  margin-top: 6px;
+}
+.run-evidence-config small {
+  color: var(--muted);
+}
+.evidence-heading {
+  padding: 7px 10px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+.evidence-scroll {
+  max-height: min(32vh, 320px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-0);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.evidence-scroll h3,
+.evidence-scroll p {
+  margin: 6px 0;
+  font-size: 12px;
+}
+.evidence-events {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.evidence-events li + li {
+  border-top: 1px solid var(--border);
+}
+.evidence-event {
+  padding: 6px 0;
+  cursor: pointer;
+}
+.evidence-event span {
+  margin-inline-end: 8px;
+  color: var(--muted);
+}
+.evidence-event-metadata {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0 0 8px;
+}
+.evidence-event-metadata div {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.evidence-event-metadata dt {
+  flex: none;
+  color: var(--muted);
+}
+.evidence-event-metadata dd {
+  margin: 0;
+}
+.evidence-tests {
+  padding-block: 4px;
+  border-block: 1px solid var(--border);
+}
+.evidence-payload {
+  margin: 0 0 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-1);
+  white-space: pre-wrap;
+  user-select: text;
+}
+.evidence-more {
+  margin-top: 6px;
+  font-size: 12px;
 }
 .run-log-panel,
 .run-overview {

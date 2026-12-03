@@ -112,7 +112,7 @@ export function isSessionRun(runId: string): boolean {
   return sessionRunIds.has(runId);
 }
 
-export async function startWorkflowRun(input: CreateRunInput): Promise<Run> {
+export async function startWorkflowRun(input: CreateRunInput, onAccepted?: (runId: string) => void): Promise<Run> {
   if (!input.workspacePath) {
     throw new ExecutionBackendApiError(422, '运行工作流需要先选择工作区');
   }
@@ -126,13 +126,14 @@ export async function startWorkflowRun(input: CreateRunInput): Promise<Run> {
   if (input.maxParallel !== undefined) body.max_parallel = input.maxParallel;
   const context = requests.signal;
   const started = await backendRequest<BackendStartRunResponse>('POST', '/api/v1/runs', body);
+  onAccepted?.(started.run_id);
   context.throwIfAborted();
   return getRun(started.run_id).catch(() => {
     throw new ExecutionBackendApiError(0, 'Run was submitted, but its details could not be loaded.');
   });
 }
 
-export async function startSessionRun(input: CreateRunInput): Promise<Run> {
+export async function startSessionRun(input: CreateRunInput, onAccepted?: (id: string) => void): Promise<Run> {
   if (!input.workspacePath) {
     throw new ExecutionBackendApiError(422, '启动会话需要先选择工作区');
   }
@@ -163,7 +164,13 @@ export async function startSessionRun(input: CreateRunInput): Promise<Run> {
   if (input.maxIterations !== undefined) body.max_iterations = input.maxIterations;
   if (input.reviewerEnabled !== undefined) body.reviewer_enabled = input.reviewerEnabled;
   const context = requests.signal;
-  const started = await backendRequest<{ session_id: string }>('POST', '/api/v1/sessions/start', body);
+  const started = await backendRequest<{ session_id?: string; error?: string }>(
+    'POST',
+    '/api/v1/sessions/start',
+    body,
+  );
+  if (!started.session_id) throw new ExecutionBackendApiError(422, started.error ?? 'Missing session ID.');
+  onAccepted?.(started.session_id);
   context.throwIfAborted();
   sessionRunIds.add(started.session_id);
   return getRun(started.session_id).catch(() => {
@@ -182,20 +189,30 @@ export async function listRuns(): Promise<Run[]> {
   return [...runsResponse.runs.map(mapRun), ...sessions.map(mapSession)];
 }
 
+export function getWorkflowRunDetails(runId: string): Promise<BackendRunDetailResponse> {
+  return backendRequest('GET', `/api/v1/runs/${encodeURIComponent(runId)}`);
+}
+
+export function getSessionRunDetails(id: string): Promise<BackendSessionRecord> {
+  return backendRequest('GET', `/api/v1/sessions/${encodeURIComponent(id)}`);
+}
+
+export async function stopStandaloneSession(id: string): Promise<void> {
+  const response = await backendRequest<{ ok?: boolean }>(
+    'POST',
+    `/api/v1/sessions/${encodeURIComponent(id)}/stop`,
+    undefined,
+    60_000,
+  );
+  if (response.ok !== true) throw new ExecutionBackendApiError(0, 'The controller did not confirm the session stop.');
+}
+
 export async function getRun(runId: string): Promise<Run> {
   if (sessionRunIds.has(runId)) {
-    const session = await backendRequest<BackendSessionRecord>(
-      'GET',
-      `/api/v1/sessions/${encodeURIComponent(runId)}`,
-    );
-    return mapSession(session);
+    return mapSession(await getSessionRunDetails(runId));
   }
   try {
-    const response = await backendRequest<BackendRunDetailResponse>(
-      'GET',
-      `/api/v1/runs/${encodeURIComponent(runId)}`,
-    );
-    return mapRun(response.run);
+    return mapRun((await getWorkflowRunDetails(runId)).run);
   } catch (error) {
     if (error instanceof ExecutionBackendApiError && error.status === 404) {
       const session = await backendRequest<BackendSessionRecord>(
@@ -227,8 +244,7 @@ export async function stopRun(runId: string): Promise<Run> {
 }
 
 export async function getRunSessions(runId: string): Promise<RunSession[]> {
-  const response = await backendRequest<BackendRunDetailResponse>('GET', `/api/v1/runs/${encodeURIComponent(runId)}`);
-  return response.sessions;
+  return (await getWorkflowRunDetails(runId)).sessions;
 }
 
 async function sessionControlTarget(sessionId: string): Promise<{ path: string; workflowMember: boolean }> {

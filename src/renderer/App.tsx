@@ -52,6 +52,8 @@ export default function App(): JSX.Element {
   const selection = useRef<symbol>();
   const [workspaceError, setWorkspaceError] = useState<string>();
   const [startingRun, setStartingRun] = useState(false);
+  const [exclusiveRun, setExclusiveRun] = useState(false);
+  const [testCommand, setTestCommand] = useState('');
   const runInFlight = useRef(false);
   const [reviewRuns, setReviewRuns] = useState(false);
   const saveChangesDialog = useRef<HTMLDialogElement>(null);
@@ -724,6 +726,7 @@ export default function App(): JSX.Element {
         submitted = true;
         created = await client.createRun({
           workflowId: '',
+          ...(exclusiveRun && workspace.kind === 'local' ? { evidence: { testCommand } } : {}),
           workspacePath: workspace.root,
           workspaceId: workspace.id,
           runtime,
@@ -770,6 +773,7 @@ export default function App(): JSX.Element {
           workflowId: file,
           programPath: remote ? relativeProgram : programPath,
           format: GRAPH_WORKFLOW_FORMAT,
+          ...(exclusiveRun && workspace.kind === 'local' ? { evidence: { testCommand } } : {}),
           workspacePath: workspace.root,
           workspaceId: workspace.id,
           content,
@@ -942,6 +946,18 @@ export default function App(): JSX.Element {
             onSelectRun={id => openContentTab({ kind: 'run', resource: id })}
             onRun={startRun}
             runDisabled={!workspace || disconnected || startingRun || reviewRuns}
+            evidenceConfig={
+              workspace?.kind === 'local'
+                ? {
+                    enabled: exclusiveRun,
+                    testCommand,
+                    setEnabled: setExclusiveRun,
+                    setTestCommand,
+                    pending: startingRun,
+                    labels: t.evidence,
+                  }
+                : undefined
+            }
             runtime={runtime}
             onRuntimeChange={setRuntime}
             runLabel={runLabel}
@@ -1099,16 +1115,13 @@ export default function App(): JSX.Element {
                     openingInsight={openingInsight}
                     run={run}
                     events={eventsByRun[run.id] ?? []}
+                    evidenceActive={workspace?.kind === 'local' ? activeTabKey === tabKey(tab) : undefined}
                     onOpenInsight={disconnected ? undefined : () => openInsightForRun(run)}
                     onStop={async () => {
                       if (disconnected || changingWorkspace.current) return;
                       const scope = generation.current;
-                      try {
-                        await client.stopRun(run.id);
-                        await refreshRunAfterAction(run.id, scope);
-                      } catch (error) {
-                        if (scope === generation.current) reportWorkspaceError(error);
-                      }
+                      await client.stopRun(run.id);
+                      await refreshRunAfterAction(run.id, scope);
                     }}
                     onSetPaused={async paused => {
                       if (changingWorkspace.current)

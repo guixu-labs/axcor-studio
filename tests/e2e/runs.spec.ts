@@ -386,6 +386,7 @@ test.describe('execution runs', () => {
     await expect(window.locator('.run-detail')).toContainText('run-a');
     await expect(window.getByRole('log')).toContainText('workflow output line');
     await expect(window.getByRole('log')).not.toContainText('session_state_changed');
+    await expect(window.getByText('运行证据', { exact: true })).toHaveCount(0);
     await expect(window.locator('.run-overview')).toContainText('成员会话');
     await expect(window.locator('.run-detail-title .status-badge')).toHaveText('运行中');
     await expect(window.getByLabel('人工回复')).toHaveCount(0);

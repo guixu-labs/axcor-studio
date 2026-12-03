@@ -16,6 +16,9 @@ test.describe('run configuration', () => {
   let capturedBodies: Record<string, unknown>[] = [];
   let postedLabel = 'workflow.yaml';
   let postedSessionPrompt = 'session-prompt';
+  let sessionState: 'running' | 'idle' | 'stopped';
+  let sessionReplies: string[];
+  let sessionStops: number;
 
   test.beforeAll(async () => {
     workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-run-params-'));
@@ -38,7 +41,7 @@ test.describe('run configuration', () => {
       req.on('data', chunk => {
         raw += chunk;
       });
-      req.on('end', () => {
+      req.on('end', async () => {
         let body: Record<string, unknown> = {};
         try {
           body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
@@ -53,9 +56,16 @@ test.describe('run configuration', () => {
             return;
           }
           if (typeof body['label'] === 'string') postedLabel = body['label'];
+          const isolated = typeof body.work_dir === 'string' && body.work_dir !== workspaceDir;
+          if (isolated) await fs.writeFile(path.join(String(body.work_dir), 'notes.md'), '# Workflow output\n');
           res.statusCode = 201;
           res.end(
-            JSON.stringify({ run_id: 'run-params-1', status: 'running', format: 'graph-yaml@1', kind: 'workflow' }),
+            JSON.stringify({
+              run_id: 'run-params-1',
+              status: isolated ? 'completed' : 'running',
+              format: 'graph-yaml@1',
+              kind: 'workflow',
+            }),
           );
           return;
         }
@@ -94,6 +104,9 @@ test.describe('run configuration', () => {
         if (req.method === 'POST' && req.url === '/api/v1/sessions/start') {
           capturedBodies.push(body);
           if (typeof body['prompt'] === 'string') postedSessionPrompt = body['prompt'];
+          const isolated = typeof body.project_dir === 'string' && body.project_dir !== workspaceDir;
+          sessionState = isolated ? 'idle' : 'running';
+          if (isolated) await fs.writeFile(path.join(String(body.project_dir), 'first.txt'), 'first turn\n');
           res.statusCode = 201;
           res.end(JSON.stringify({ session_id: 'sess-new' }));
           return;
@@ -102,34 +115,54 @@ test.describe('run configuration', () => {
           res.end(JSON.stringify([]));
           return;
         }
+        if (req.method === 'GET' && req.url?.startsWith('/api/v1/events?session_id=sess-new')) {
+          res.end(JSON.stringify({ cursor: '1', events: [] }));
+          return;
+        }
+        const sessionDir = capturedBodies.find(entry => typeof entry.project_dir === 'string')?.project_dir;
+        if (req.method === 'POST' && req.url === '/api/v1/sessions/sess-new/send') {
+          sessionReplies.push(String(body.text));
+          await fs.writeFile(path.join(String(sessionDir), 'second.txt'), 'second turn\n');
+          res.end(JSON.stringify({ ok: true }));
+          return;
+        }
+        if (req.method === 'POST' && req.url === '/api/v1/sessions/sess-new/stop') {
+          sessionStops += 1;
+          sessionState = 'stopped';
+          res.end(JSON.stringify({ ok: true }));
+          return;
+        }
         if (req.method === 'GET' && req.url === '/api/v1/sessions/sess-new') {
           res.end(
             JSON.stringify({
               id: 'sess-new',
               name: postedSessionPrompt.slice(0, 20),
               role: 'worker',
-              state: 'running',
+              state: sessionState,
               created_at: '2026-11-03T12:10:00+00:00',
-              stop_reason: null,
-              loop_status: 'yes',
+              project_dir: sessionDir,
+              stop_reason: sessionState === 'idle' ? 'max_iterations' : null,
+              loop_status: sessionState === 'running' ? 'yes' : 'no',
             }),
           );
           return;
         }
         if (req.method === 'GET' && req.url?.startsWith('/api/v1/runs/run-params-1')) {
+          const workDir = capturedBodies.find(body => typeof body.work_dir === 'string')?.work_dir ?? workspaceDir;
+          const isolated = workDir !== workspaceDir;
           const record = {
             run_id: 'run-params-1',
             kind: 'workflow',
             format: 'graph-yaml@1',
-            status: 'running',
+            status: isolated ? 'completed' : 'running',
             program_ref: 'workflow.yaml',
             params: {},
             label: postedLabel,
-            work_dir: workspaceDir,
+            work_dir: workDir,
             max_parallel: null,
             pause_reason: null,
             created_at: '2026-11-03T12:00:00+00:00',
-            finished_at: null,
+            finished_at: isolated ? '2026-11-03T12:01:00+00:00' : null,
             reopened_at: null,
             error: null,
             member_count: 0,
@@ -141,16 +174,18 @@ test.describe('run configuration', () => {
             res.end(
               JSON.stringify({
                 run: record,
-                sessions: [
-                  {
-                    session_id: 'sess-exec',
-                    role: 'executor',
-                    context: null,
-                    state: 'running',
-                    stop_reason: null,
-                    in_flight: true,
-                  },
-                ],
+                sessions: isolated
+                  ? []
+                  : [
+                      {
+                        session_id: 'sess-exec',
+                        role: 'executor',
+                        context: null,
+                        state: 'running',
+                        stop_reason: null,
+                        in_flight: true,
+                      },
+                    ],
               }),
             );
           }
@@ -173,6 +208,9 @@ test.describe('run configuration', () => {
 
   test.beforeEach(async () => {
     capturedBodies = [];
+    sessionState = 'running';
+    sessionReplies = [];
+    sessionStops = 0;
     app = await launchWorkbench({
       args: ['--no-sandbox', `--user-data-dir=${test.info().outputPath('profile')}`],
       workspace: workspaceDir,
@@ -189,6 +227,59 @@ test.describe('run configuration', () => {
 
   test.afterEach(async () => {
     if (app) await app.close();
+  });
+
+  test('shows exclusive changes and acceptance output for the submitted run', async () => {
+    await window
+      .locator('.file-list')
+      .getByRole('button', { name: /workflow\.yaml/ })
+      .click();
+    await window.locator('.rail-item', { hasText: '运行' }).click();
+    const nativeWindow = await app.browserWindow(window);
+    await nativeWindow.evaluate(current => current.setSize(1024, 640));
+    await expect.poll(() => window.evaluate(() => [outerWidth, outerHeight])).toEqual([1024, 640]);
+    const isolation = window.getByRole('checkbox', { name: '隔离工作区运行' });
+    const help = window.getByRole('button', { name: '隔离工作区运行说明' });
+    const isolationHelp = window.getByRole('dialog', { name: '隔离工作区运行说明' });
+    await expect(isolationHelp).toBeHidden();
+    await help.focus();
+    await help.press('Enter');
+    await expect(isolationHelp).toBeInViewport();
+    await expect(isolationHelp).toContainText('绝对路径会原样使用');
+    await expect(isolationHelp).toContainText('相对路径从副本根目录解析');
+    await expect(isolationHelp).toContainText('.git、node_modules 和 .venv');
+    await window.keyboard.press('Escape');
+    await expect(isolationHelp).toBeHidden();
+    await expect(help).toBeFocused();
+    await help.click();
+    await expect(isolationHelp).toBeVisible();
+    await isolationHelp.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(isolationHelp).toBeHidden();
+    await expect(isolation).not.toBeChecked();
+    await isolation.check();
+    const command = `${JSON.stringify(process.execPath)} -e "console.log('acceptance output')"`;
+    await window.getByRole('textbox', { name: /验收测试命令/ }).fill(command);
+    await window.getByRole('button', { name: '运行工作流' }).click();
+
+    const panel = window.getByRole('region', { name: '证据详情' });
+    await expect(panel.getByRole('heading', { name: '验收测试 · 成功' })).toBeVisible();
+    await expect(panel).toContainText('acceptance output');
+    await expect(panel).toContainText('run-params-1');
+    await expect(panel).toContainText('2026-11-03T12:00:00+00:00');
+    await expect(panel).toContainText('文件变更 · 1');
+    expect(capturedBodies[0].work_dir).not.toBe(workspaceDir);
+    expect(path.dirname(String(capturedBodies[0].program_path))).toBe(capturedBodies[0].work_dir);
+    expect(await fs.readFile(path.join(workspaceDir, 'notes.md'), 'utf8')).toBe('# Not a workflow\n');
+
+    const change = panel.getByRole('listitem').filter({ hasText: 'notes.md' });
+    await change.locator('summary').click();
+    await expect(change.locator('pre')).toContainText('-# Not a workflow');
+    await expect(change.locator('pre')).toContainText('+# Workflow output');
+    await change.locator('pre').scrollIntoViewIfNeeded();
+    await expect(change.locator('pre')).toBeInViewport();
+    await expect(window.getByRole('log')).toBeInViewport();
+    await window.getByText('运行证据', { exact: true }).click();
+    await expect(panel).toBeHidden();
   });
 
   test('starts Graph with fixed parameters, variables and max parallel', async () => {
@@ -271,6 +362,48 @@ test.describe('run configuration', () => {
     await window.getByRole('button', { name: '运行工作流' }).click();
     await expect(window.locator('.run-list-error')).toContainText('工作流文件缺少节点定义');
     expect(capturedBodies[0]['program_path']).toBe(path.join(workspaceDir, 'notes.md'));
+  });
+
+  test('captures all session turns once the user confirms End session', async () => {
+    const nativeWindow = await app.browserWindow(window);
+    await nativeWindow.evaluate(current => current.setSize(1024, 640));
+    await window.getByRole('button', { name: '运行', exact: true }).click();
+    await window.getByLabel('运行时', { exact: true }).selectOption('session');
+    await window.getByLabel('提示词', { exact: true }).fill('采集两轮会话的最终证据');
+    await window.getByLabel('模型', { exact: true }).selectOption('claude-sonnet-4-6');
+    await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
+    const checkBothTurns = "require('node:fs').accessSync('second.txt');console.log('both turns')";
+    await window
+      .getByRole('textbox', { name: /验收测试命令/ })
+      .fill(`${JSON.stringify(process.execPath)} -e "${checkBothTurns}"`);
+    await window.getByRole('button', { name: '运行工作流' }).click();
+
+    const panel = window.getByRole('region', { name: '证据详情' });
+    await expect(panel).toContainText('结束会话后生成一份最终报告');
+    await expect(panel.getByRole('heading', { name: /文件变更/ })).toHaveCount(0);
+    const end = window.getByRole('button', { name: '结束会话', exact: true });
+    await end.click();
+    const dialog = window.getByRole('dialog', { name: '结束会话并生成报告？' });
+    await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    expect(sessionStops).toBe(0);
+
+    const reply = window.getByRole('textbox', { name: '人工回复' });
+    await reply.fill('继续第二轮');
+    await window.getByRole('button', { name: '发送', exact: true }).click();
+    await expect.poll(() => sessionReplies).toEqual(['继续第二轮']);
+    await expect(panel).toContainText('结束会话后生成一份最终报告');
+    await end.click();
+    await dialog.getByRole('button', { name: '结束会话', exact: true }).click();
+
+    await expect(panel.getByRole('heading', { name: '验收测试 · 成功' })).toBeVisible();
+    await expect(panel).toContainText('both turns');
+    await expect(panel).toContainText('sess-new');
+    await expect(panel.getByRole('listitem')).toHaveText([/first.txt/, /second.txt/]);
+    await expect(reply).toHaveCount(0);
+    await expect(end).toHaveCount(0);
+    expect(sessionStops).toBe(1);
+    expect(capturedBodies[0].project_dir).not.toBe(workspaceDir);
+    await expect(fs.stat(path.join(workspaceDir, 'second.txt'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   test('starts a session with cpx and advanced agent options in a compact window', async () => {

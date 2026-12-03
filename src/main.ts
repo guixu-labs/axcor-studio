@@ -225,6 +225,7 @@ app.whenReady().then(() => {
   registerExecutionBackendIpc(
     input => workspaces.prepareRun(input),
     () => workspaces.insightTarget(),
+    () => (workspaces.workspace?.kind === 'local' ? workspaces.workspace.root : undefined),
   );
   ipcMain.handle('insight:show', (_event, path: string, bounds: InsightBounds, isDark: boolean) => {
     return showInsight(path, bounds, isDark, workspaces.insightTarget());

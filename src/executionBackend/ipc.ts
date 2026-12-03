@@ -1,4 +1,6 @@
-import { ipcMain } from 'electron';
+import { app, ipcMain } from 'electron';
+import path from 'node:path';
+import { RunEvidenceCollector } from './runEvidence';
 import type { ProviderKeyInput } from '../shared/executionBackendIpc';
 import { ExecutionBackendApiError } from './api';
 import type { CreateRunInput } from '../shared/protocol';
@@ -7,6 +9,10 @@ import type { InsightTarget } from '../observability/insightView';
 import { subscribeExecutionEvents, unsubscribeExecutionEvents } from './events';
 import {
   getRun,
+  getWorkflowRunDetails,
+  getSessionRunDetails,
+  isSessionRun,
+  stopStandaloneSession,
   isRemoteBackend,
   getRunSessions,
   importSessionToInsight,
@@ -29,11 +35,34 @@ import {
 export function registerExecutionBackendIpc(
   prepareRun: (input: CreateRunInput) => Promise<CreateRunInput>,
   insightTarget: () => InsightTarget,
+  localWorkspaceRoot: () => string | undefined,
 ): void {
+  const evidence = new RunEvidenceCollector(path.join(app.getPath('userData'), 'run-evidence'), async id =>
+    isRemoteBackend() ? undefined : getWorkflowRunDetails(id),
+  );
+  app.once('before-quit', () => evidence.close());
+  ipcMain.handle('execution:get-run-evidence', (_event, runId: string, createdAt: string) => {
+    const root = localWorkspaceRoot();
+    return root ? evidence.read(root, runId, createdAt) : undefined;
+  });
   ipcMain.handle('execution:start-run', async (_event, input: CreateRunInput) => {
     const prepared = await prepareRun(input);
     const remote = isRemoteBackend();
     try {
+      if (prepared.evidence) {
+        const sameLocalWorkspace = (): boolean =>
+          !isRemoteBackend() && prepared.workspacePath === localWorkspaceRoot();
+        return await evidence.start(
+          prepared,
+          (isolated, accepted) => {
+            if (!sameLocalWorkspace()) throw new ExecutionBackendApiError(409, 'The active workspace changed.');
+            return isolated.runtime === 'session'
+              ? startSessionRun(isolated, accepted)
+              : startWorkflowRun(isolated, accepted);
+          },
+          async id => (sameLocalWorkspace() ? getSessionRunDetails(id) : undefined),
+        );
+      }
       return await (prepared.runtime === 'session' ? startSessionRun(prepared) : startWorkflowRun(prepared));
     } catch (error) {
       if (remote && (!(error instanceof ExecutionBackendApiError) || error.status === 0 || error.status >= 500)) {
@@ -44,7 +73,23 @@ export function registerExecutionBackendIpc(
   });
   ipcMain.handle('execution:list-runs', () => listRuns());
   ipcMain.handle('execution:get-run', (_event, runId: string) => getRun(runId));
-  ipcMain.handle('execution:stop-run', (_event, runId: string) => stopRun(runId));
+  ipcMain.handle('execution:stop-run', async (_event, runId: string) => {
+    const root = localWorkspaceRoot();
+    if (root && !isRemoteBackend() && isSessionRun(runId)) {
+      const session = await getSessionRunDetails(runId);
+      if (
+        session.id === runId &&
+        (await evidence.endSession(root, session, () => {
+          if (isRemoteBackend() || root !== localWorkspaceRoot()) {
+            throw new ExecutionBackendApiError(409, 'The active workspace changed.');
+          }
+          return stopStandaloneSession(runId);
+        }))
+      )
+        return;
+    }
+    return stopRun(runId);
+  });
   ipcMain.handle('execution:get-run-sessions', (_event, runId: string) => getRunSessions(runId));
   ipcMain.handle('execution:inject-prompt', (_event, runId: string, sessionId: string, prompt: string) =>
     injectSessionPrompt(runId, sessionId, prompt),
