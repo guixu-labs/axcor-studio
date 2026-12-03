@@ -1,0 +1,39 @@
+export type EvidenceRunOutcome = 'completed' | 'failed' | 'cancelled';
+
+export interface EvidenceFileChange {
+  path: string;
+  kind: 'added' | 'modified' | 'deleted';
+  diff?: string;
+  omitted?: 'binary' | 'limit';
+  modeChanged?: boolean;
+}
+
+export type EvidenceTest =
+  | {
+      status: 'not-run';
+      reason: 'unconfigured' | 'run-not-completed' | 'capture-failed' | 'start-failed';
+      detail?: string;
+    }
+  | {
+      status: 'passed' | 'failed' | 'interrupted';
+      command: string;
+      output: string;
+      truncated: boolean;
+      exitCode: number | null;
+      signal: string | null;
+      timedOut: boolean;
+    };
+
+export interface RunEvidence {
+  runId: string;
+  runCreatedAt: string;
+  workspaceRoot: string;
+  baselineAt: string;
+  capturedAt?: string;
+  outcome?: EvidenceRunOutcome;
+  state: 'awaiting-end' | 'collecting' | 'ready' | 'incomplete';
+  sessionEnded?: boolean;
+  changes?: EvidenceFileChange[];
+  test?: EvidenceTest;
+  error?: string;
+}

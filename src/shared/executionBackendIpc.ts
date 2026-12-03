@@ -1,3 +1,4 @@
+import type { RunEvidence } from './runEvidence';
 import type { CreateRunInput, ReviewerThinkingMode, Run, RunEvent } from './protocol';
 
 export interface RunSession {
@@ -63,6 +64,7 @@ export interface ExecutionBackendBridge {
   startRun(input: CreateRunInput): Promise<Run>;
   listRuns(): Promise<Run[]>;
   getRun(runId: string): Promise<Run>;
+  getRunEvidence(runId: string, createdAt: string): Promise<RunEvidence | undefined>;
   stopRun(runId: string): Promise<void>;
   getRunSessions(runId: string): Promise<RunSession[]>;
   injectPrompt(runId: string, sessionId: string, prompt: string): Promise<void>;

@@ -92,6 +92,7 @@ export interface CreateRunInput {
   maxIterations?: number;
   reviewerEnabled?: boolean;
   sessionOptions?: SessionStartOptions;
+  evidence?: { testCommand: string };
 }
 
 export interface RunEvent {

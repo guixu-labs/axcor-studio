@@ -93,6 +93,7 @@ export interface BackendSessionRecord {
   created_at_iso?: string | null;
   stop_reason?: string | null;
   loop_status?: string | null;
+  project_dir?: string;
   model?: string | null;
   current_iteration?: number;
   max_iterations?: number;

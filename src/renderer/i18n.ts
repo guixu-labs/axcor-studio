@@ -102,6 +102,53 @@ export interface Messages {
   sessionSystemPrompt: string;
   sessionMaxIterations: string;
   sessionReviewerEnabled: string;
+  evidence: {
+    title: string;
+    details: string;
+    isolatedRun: string;
+    isolationHelp: string;
+    isolationHelpClose: string;
+    isolationDirectory: string;
+    isolationPaths: string;
+    isolationCopy: string;
+    isolationLimit: string;
+    isolationGraph: string;
+    isolationOutput: string;
+    testCommand: string;
+    configHint: string;
+    sessionConfigHint: string;
+    awaitingEnd: string;
+    endSession: string;
+    endSessionTitle: string;
+    endSessionMessage: string;
+    runId: string;
+    runStarted: string;
+    source: string;
+    result: string;
+    snapshotRange: string;
+    collecting: string;
+    incomplete: string;
+    files: string;
+    noChanges: string;
+    moreFiles: string;
+    modeChanged: string;
+    emptyDiff: string;
+    tests: string;
+    exitCode: string;
+    signal: string;
+    timedOut: string;
+    truncated: string;
+    fileChange: { added: string; modified: string; deleted: string };
+    omitted: { binary: string; limit: string };
+    outcome: { completed: string; failed: string; cancelled: string };
+    testStatus: { passed: string; failed: string; interrupted: string; 'not-run': string };
+    testReason: {
+      unconfigured: string;
+      'run-not-completed': string;
+      'capture-failed': string;
+      'start-failed': string;
+    };
+  };
   runDetail: {
     log: string;
     waiting: string;
@@ -177,6 +224,69 @@ export const messages: Record<LocaleId, Messages> = {
     providerTesting: '测试中…',
     deleteProvider: '删除',
     openFileHint: '从左侧工作区打开文件',
+    evidence: {
+      title: '运行证据',
+      details: '证据详情',
+      isolatedRun: '隔离工作区运行',
+      isolationHelp: '隔离工作区运行说明',
+      isolationHelpClose: '关闭',
+      isolationDirectory: '本次运行会在当前工作区的临时副本中执行，相对路径从副本根目录解析。',
+      isolationPaths: '绝对路径会原样使用，可能找不到文件，也可能访问原工作区或其他目录。',
+      isolationCopy: '复制时跳过 .git、node_modules 和 .venv。其他符号链接及特殊文件会阻止启动。',
+      isolationLimit: '文件快照上限为 10,000 项和 128 MiB。',
+      isolationGraph: 'Graph 的 work_dir 必须留空或设为 .，工作流文件必须在工作区内。',
+      isolationOutput: '副本里的改动不会合并回原工作区，可在运行证据中查看变更。',
+      testCommand: '验收测试命令（可选）',
+      configHint: '执行使用独立副本。工作流成功后在副本中运行此命令。',
+      sessionConfigHint: '显式结束会话时生成最终报告。会话已完成时，才会运行此验收命令。',
+      awaitingEnd: '可继续回复。结束会话后生成一份最终报告。',
+      endSession: '结束会话',
+      endSessionTitle: '结束会话并生成报告？',
+      endSessionMessage: '结束后无法继续回复。应用会记录独占副本的最终变更。',
+      runId: '运行 ID',
+      runStarted: '运行创建时间',
+      source: '源工作区',
+      result: '运行结果',
+      snapshotRange: '快照时间',
+      collecting: '等待运行结束或正在采集证据。',
+      incomplete: '证据采集未完成。',
+      files: '文件变更',
+      noChanges: '快照范围内没有文件变更。',
+      moreFiles: '显示更多文件',
+      modeChanged: '文件权限发生变更。',
+      emptyDiff: '没有文本行变更。',
+      tests: '验收测试',
+      exitCode: '退出码',
+      signal: '终止信号',
+      timedOut: '测试达到 5 分钟时限。',
+      truncated: '测试输出已截断。',
+      fileChange: {
+        added: '新增',
+        modified: '修改',
+        deleted: '删除',
+      },
+      omitted: {
+        binary: '二进制文件，无文本 diff。',
+        limit: '超出 diff 大小限制。',
+      },
+      outcome: {
+        completed: '成功',
+        failed: '失败',
+        cancelled: '中断',
+      },
+      testStatus: {
+        passed: '成功',
+        failed: '失败',
+        interrupted: '中断',
+        'not-run': '未执行',
+      },
+      testReason: {
+        unconfigured: '未填写验收测试命令。',
+        'run-not-completed': '工作流未成功完成。',
+        'capture-failed': '运行后的文件快照未采集成功。',
+        'start-failed': '无法启动测试命令。',
+      },
+    },
     runDetail: {
       log: '运行日志',
       waiting: '等待运行事件…',
@@ -357,6 +467,75 @@ export const messages: Record<LocaleId, Messages> = {
     providerTesting: 'Testing…',
     deleteProvider: 'Delete',
     openFileHint: 'Open a file from the workspace sidebar',
+    evidence: {
+      title: 'Run evidence',
+      details: 'Evidence details',
+      isolatedRun: 'Run in an isolated workspace',
+      isolationHelp: 'About isolated workspace runs',
+      isolationHelpClose: 'Close',
+      isolationDirectory: 'This run starts in a temporary copy. Relative paths resolve from the copy’s root.',
+      isolationPaths:
+        'Absolute paths remain literal. They can fail or reach the original workspace or another directory.',
+      isolationCopy:
+        'The copy skips .git, node_modules, and .venv. Other symbolic links and special files block startup.',
+      isolationLimit: 'File snapshots are limited to 10,000 entries and 128 MiB.',
+      isolationGraph:
+        'Leave the Graph work_dir empty or set it to a dot. Keep the workflow file inside the workspace.',
+      isolationOutput:
+        'Changes made in the copy appear in run evidence. The original workspace receives no automatic merge.',
+      testCommand: 'Acceptance test command (optional)',
+      configHint: 'The workflow runs in a separate copy. This command runs in the copy after the workflow succeeds.',
+      sessionConfigHint:
+        'Ending the session generates the final report. The acceptance command runs if the session has completed.',
+      awaitingEnd: 'You can continue replying. End the session to generate one final report.',
+      endSession: 'End session',
+      endSessionTitle: 'End session and generate the report?',
+      endSessionMessage:
+        'Ending the session closes it to replies and captures the final changes in its exclusive workspace.',
+      runId: 'Run ID',
+      runStarted: 'Run created',
+      source: 'Source workspace',
+      result: 'Run outcome',
+      snapshotRange: 'Snapshot interval',
+      collecting: 'Waiting for the run to finish or collecting evidence.',
+      incomplete: 'Evidence collection is incomplete.',
+      files: 'File changes',
+      noChanges: 'No file changes in the snapshot scope.',
+      moreFiles: 'Show more files',
+      modeChanged: 'File permissions changed.',
+      emptyDiff: 'No text lines changed.',
+      tests: 'Acceptance tests',
+      exitCode: 'Exit code',
+      signal: 'Signal',
+      timedOut: 'The test reached the five-minute time limit.',
+      truncated: 'Test output was truncated.',
+      fileChange: {
+        added: 'Added',
+        modified: 'Modified',
+        deleted: 'Deleted',
+      },
+      omitted: {
+        binary: 'Binary file. Text diff unavailable.',
+        limit: 'Diff size limit exceeded.',
+      },
+      outcome: {
+        completed: 'Succeeded',
+        failed: 'Failed',
+        cancelled: 'Interrupted',
+      },
+      testStatus: {
+        passed: 'Passed',
+        failed: 'Failed',
+        interrupted: 'Interrupted',
+        'not-run': 'Not run',
+      },
+      testReason: {
+        unconfigured: 'No acceptance test command was configured.',
+        'run-not-completed': 'The workflow did not complete successfully.',
+        'capture-failed': 'The post-run file snapshot could not be captured.',
+        'start-failed': 'The test command could not start.',
+      },
+    },
     runDetail: {
       log: 'Run log',
       waiting: 'Waiting for run events…',

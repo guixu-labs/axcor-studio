@@ -191,6 +191,12 @@ export class WorkspaceManager {
 
   async prepareRun(input: CreateRunInput): Promise<CreateRunInput> {
     const workspace = input.workspaceId ? this.assertCurrent(input.workspaceId) : this.current;
+    if (input.evidence) {
+      if (workspace?.kind !== 'local' || !input.workspaceId) {
+        throw new Error('Run evidence requires a local workspace.');
+      }
+      return { ...input, workspacePath: workspace.root };
+    }
     if (workspace?.kind !== 'ssh') return input;
     if (!input.workspaceId) throw new Error('A remote workspace ID is required.');
     const programPath =

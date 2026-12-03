@@ -1,0 +1,215 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { mapRun, mapSession, type BackendRun, type BackendRunDetailResponse } from '../src/executionBackend/api';
+import { RunEvidenceCollector } from '../src/executionBackend/runEvidence';
+import type { RunEvidence } from '../src/shared/runEvidence';
+
+const scenarios = [
+  { id: 'pass', outcome: 'completed', command: "console.log('verified')", status: 'passed' },
+  { id: 'fail', outcome: 'completed', command: "console.error('broken');process.exit(2)", status: 'failed' },
+  { id: 'timeout', outcome: 'completed', command: 'setInterval(() => {}, 100)', status: 'interrupted' },
+  { id: 'no-command', outcome: 'completed', command: '', status: 'not-run' },
+  { id: 'run-failed', outcome: 'failed', command: 'process.exit(2)', status: 'not-run' },
+  { id: 'run-stopped', outcome: 'stopped', command: 'process.exit(2)', status: 'not-run' },
+] as const;
+
+test('captures isolated changes and distinguishes test results for each run', async t => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'evidence-test-'));
+  const root = await fs.realpath(base);
+  const source = path.join(root, 'source');
+  const reports = path.join(root, 'reports');
+  const workspaces = new Set<string>();
+  const runDetails = new Map<string, BackendRunDetailResponse>();
+  const collector = new RunEvidenceCollector(reports, async id => runDetails.get(id), 10, 450);
+  t.after(async () => {
+    collector.close();
+    await Promise.all([...workspaces, root].map(directory => fs.rm(directory, { recursive: true, force: true })));
+  });
+
+  await fs.mkdir(source);
+  const baseline = 'work_dir: .\nbaseline: true\n';
+  await fs.writeFile(path.join(source, 'workflow.yaml'), baseline);
+  await fs.writeFile(path.join(source, 'removed.txt'), 'delete me\n');
+  await fs.mkdir(path.join(source, '.git'));
+  await fs.writeFile(path.join(source, '.git', 'config'), 'excluded');
+  const created = '2026-12-02T09:00:00.000Z';
+
+  async function waitForReport(id: string): Promise<RunEvidence> {
+    for (let attempt = 0; attempt < 150; attempt += 1) {
+      const report = await collector.read(source, id, created);
+      if (report && report.state !== 'collecting') return report;
+      await delay(20);
+    }
+    throw new Error('Evidence did not complete: ' + id);
+  }
+
+  for (const scenario of scenarios) {
+    const testCommand = scenario.command ? `${JSON.stringify(process.execPath)} -e "${scenario.command}"` : '';
+    await collector.start(
+      {
+        runtime: 'workflow',
+        workflowId: 'workflow.yaml',
+        programPath: 'workflow.yaml',
+        workspacePath: source,
+        evidence: { testCommand },
+      },
+      async (input, accepted) => {
+        const directory = input.workspacePath!;
+        workspaces.add(directory);
+        assert.notEqual(directory, source);
+        assert.equal(await fs.readFile(input.programPath!, 'utf8'), baseline);
+        await assert.rejects(fs.stat(path.join(directory, '.git')), { code: 'ENOENT' });
+        await fs.writeFile(input.programPath!, scenario.id + '\n');
+        await fs.writeFile(path.join(directory, 'added.bin'), new Uint8Array([0]));
+        await fs.rm(path.join(directory, 'removed.txt'));
+        const run: BackendRun = {
+          run_id: scenario.id,
+          kind: 'workflow',
+          format: 'graph-yaml@1',
+          program_ref: input.programPath!,
+          work_dir: directory,
+          status: scenario.outcome,
+          params: {},
+          label: null,
+          max_parallel: null,
+          pause_reason: null,
+          created_at: created,
+          finished_at: '2026-12-02T09:01:00.000Z',
+          reopened_at: null,
+          error: null,
+          member_count: 0,
+          running_count: 0,
+        };
+        runDetails.set(scenario.id, { run, sessions: [] });
+        accepted(scenario.id);
+        return mapRun(run);
+      },
+    );
+
+    const evidence = await waitForReport(scenario.id);
+    assert.equal(evidence.runId, scenario.id);
+    assert.equal(evidence.state, 'ready');
+    assert.equal(evidence.outcome, scenario.outcome === 'stopped' ? 'cancelled' : scenario.outcome);
+    assert.deepEqual(
+      evidence.changes?.map(({ path, kind }) => [path, kind]),
+      [
+        ['added.bin', 'added'],
+        ['removed.txt', 'deleted'],
+        ['workflow.yaml', 'modified'],
+      ],
+    );
+    assert.equal(evidence.changes?.[0].omitted, 'binary');
+    assert.ok(evidence.changes?.[2].diff?.includes(`-baseline: true\n+${scenario.id}\n`));
+    assert.equal(evidence.test?.status, scenario.status);
+    if (evidence.test?.status === 'passed') assert.equal(evidence.test.output.trim(), 'verified');
+    if (evidence.test?.status === 'failed') assert.equal(evidence.test.exitCode, 2);
+    if (evidence.test?.status === 'interrupted') assert.equal(evidence.test.timedOut, true);
+    if (evidence.test?.status === 'not-run') {
+      assert.equal(evidence.test.reason, scenario.command ? 'run-not-completed' : 'unconfigured');
+    }
+  }
+
+  assert.equal(workspaces.size, scenarios.length);
+  await fs.writeFile(path.join(source, 'unsafe.yaml'), 'base: &base {work_dir: ../shared}\n<<: *base\n');
+  await assert.rejects(
+    collector.start(
+      {
+        runtime: 'workflow',
+        workflowId: 'unsafe.yaml',
+        programPath: 'unsafe.yaml',
+        workspacePath: source,
+        evidence: { testCommand: '' },
+      },
+      async () => {
+        throw new Error('The workflow must not be submitted.');
+      },
+    ),
+    /requires the workflow work_dir/,
+  );
+
+  assert.equal(await fs.readFile(path.join(source, 'workflow.yaml'), 'utf8'), baseline);
+  const restarted = new RunEvidenceCollector(reports, async () => undefined);
+  assert.equal((await restarted.read(source, 'pass', created))?.test?.status, 'passed');
+  assert.equal((await restarted.read(source, 'fail', created))?.test?.status, 'failed');
+  assert.equal(await restarted.read(root, 'pass', created), undefined);
+  assert.equal(await restarted.read(source, 'pass', '2026-12-02T10:00:00.000Z'), undefined);
+});
+
+test('keeps a session baseline until an explicit, acknowledged end', async t => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'session-evidence-test-')));
+  const source = path.join(root, 'source');
+  const reports = path.join(root, 'reports');
+  const collector = new RunEvidenceCollector(reports, async () => undefined);
+  const reopened = new RunEvidenceCollector(reports, async () => undefined);
+  let directory: string | undefined;
+  t.after(async () => {
+    collector.close();
+    reopened.close();
+    if (directory) await fs.rm(directory, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  await fs.mkdir(source);
+  await fs.writeFile(path.join(source, 'notes.txt'), 'original\n');
+  const session = {
+    id: 'isolated-session',
+    created_at_iso: '2026-12-03T08:00:00Z',
+    state: 'idle',
+    stop_reason: 'max_iterations',
+    project_dir: '',
+  };
+  const run = await collector.start(
+    {
+      runtime: 'session',
+      workflowId: '',
+      workspacePath: source,
+      evidence: { testCommand: 'exit 99' },
+    },
+    async (input, accepted) => {
+      directory = input.workspacePath!;
+      session.project_dir = directory;
+      accepted(session.id);
+      return mapSession(session);
+    },
+  );
+  await fs.writeFile(path.join(session.project_dir, 'notes.txt'), 'first turn\n');
+  assert.equal((await reopened.read(source, run.id, run.createdAt))?.state, 'awaiting-end');
+  assert.equal((await reopened.read(source, run.id, run.createdAt))?.changes, undefined);
+  await assert.rejects(
+    reopened.endSession(source, session, async () => {
+      throw new Error('Stop failed');
+    }),
+    /Stop failed/,
+  );
+  assert.equal((await reopened.read(source, run.id, run.createdAt))?.state, 'awaiting-end');
+
+  session.state = 'running';
+  let stops = 0;
+  assert.equal(
+    await reopened.endSession(source, session, async () => {
+      stops += 1;
+      await fs.writeFile(path.join(session.project_dir, 'notes.txt'), 'last turn after drain\n');
+    }),
+    true,
+  );
+  let report = await reopened.read(source, run.id, run.createdAt);
+  for (let attempt = 0; attempt < 100 && report?.state === 'collecting'; attempt += 1) {
+    await delay(20);
+    report = await reopened.read(source, run.id, run.createdAt);
+  }
+  assert.equal(report?.state, 'ready');
+  assert.equal(report?.outcome, 'cancelled');
+  assert.deepEqual(report?.test, { status: 'not-run', reason: 'run-not-completed' });
+  assert.match(report?.changes?.[0].diff ?? '', /\+last turn after drain/);
+  assert.equal(
+    await reopened.endSession(source, session, async () => {
+      stops += 1;
+    }),
+    true,
+  );
+  assert.equal(stops, 1);
+  assert.equal(await fs.readFile(path.join(source, 'notes.txt'), 'utf8'), 'original\n');
+});

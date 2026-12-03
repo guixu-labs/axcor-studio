@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { SessionModelOption } from '../../shared/executionBackendIpc';
 import type {
   GraphRunParams,
@@ -8,6 +8,7 @@ import type {
   SessionStartOptions,
 } from '../../shared/protocol';
 import { RUNTIMES } from '../../shared/protocol';
+import type { Messages } from '../i18n';
 
 export interface RunsPanelMessages {
   runs: string;
@@ -79,6 +80,14 @@ interface RunsListProps {
   onSelectRun: (runId: string) => void;
   onRun: () => void;
   runDisabled?: boolean;
+  evidenceConfig?: {
+    enabled: boolean;
+    testCommand: string;
+    setEnabled: (value: boolean) => void;
+    setTestCommand: (value: string) => void;
+    pending: boolean;
+    labels: Messages['evidence'];
+  };
   runtime: RuntimeId;
   onRuntimeChange: (runtime: RuntimeId) => void;
   runLabel: string;
@@ -123,6 +132,7 @@ export function RunsList({
   onSelectRun,
   onRun,
   runDisabled,
+  evidenceConfig,
   runtime,
   onRuntimeChange,
   runLabel,
@@ -160,6 +170,8 @@ export function RunsList({
   messages,
 }: RunsListProps): JSX.Element {
   const [configOpen, setConfigOpen] = useState(true);
+  const isolationHelpDialog = useRef<HTMLDialogElement>(null);
+  const isolationHelpId = useId();
   const thinkingModes = reviewerModel?.thinkingModes ?? [];
   const thinkingLabels: Record<ReviewerThinkingMode, string> = {
     disabled: messages.disabled,
@@ -698,6 +710,60 @@ export function RunsList({
           </>
         )}
       </div>
+      {evidenceConfig && (
+        <div className="run-config run-evidence-config">
+          <div className="run-evidence-option">
+            <label className="run-config-field run-config-check">
+              <input
+                type="checkbox"
+                checked={evidenceConfig.enabled}
+                disabled={evidenceConfig.pending}
+                onChange={event => evidenceConfig.setEnabled(event.target.checked)}
+              />
+              <span className="run-config-title">{evidenceConfig.labels.isolatedRun}</span>
+            </label>
+            <button
+              className="secondary-button run-evidence-help-button"
+              type="button"
+              aria-label={evidenceConfig.labels.isolationHelp}
+              aria-haspopup="dialog"
+              onClick={() => isolationHelpDialog.current?.showModal()}
+            >
+              ?
+            </button>
+          </div>
+          <dialog className="workbench-dialog" ref={isolationHelpDialog} aria-labelledby={isolationHelpId}>
+            <h2 id={isolationHelpId}>{evidenceConfig.labels.isolationHelp}</h2>
+            <ul className="run-evidence-help">
+              <li>{evidenceConfig.labels.isolationDirectory}</li>
+              <li>{evidenceConfig.labels.isolationPaths}</li>
+              <li>{evidenceConfig.labels.isolationCopy}</li>
+              <li>{evidenceConfig.labels.isolationLimit}</li>
+              {runtime === 'workflow' && <li>{evidenceConfig.labels.isolationGraph}</li>}
+              <li>{evidenceConfig.labels.isolationOutput}</li>
+            </ul>
+            <form className="workbench-dialog-actions" method="dialog">
+              <button className="secondary-button" type="submit">
+                {evidenceConfig.labels.isolationHelpClose}
+              </button>
+            </form>
+          </dialog>
+          {evidenceConfig.enabled && (
+            <label className="run-config-field">
+              <span className="run-config-title">{evidenceConfig.labels.testCommand}</span>
+              <input
+                className="run-config-input"
+                value={evidenceConfig.testCommand}
+                disabled={evidenceConfig.pending}
+                onChange={event => evidenceConfig.setTestCommand(event.target.value)}
+              />
+              <small>
+                {runtime === 'session' ? evidenceConfig.labels.sessionConfigHint : evidenceConfig.labels.configHint}
+              </small>
+            </label>
+          )}
+        </div>
+      )}
       <button
         className="run-action"
         type="button"

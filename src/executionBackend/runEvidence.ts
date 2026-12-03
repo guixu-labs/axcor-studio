@@ -1,0 +1,361 @@
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { parse } from 'yaml';
+import type { CreateRunInput, Run } from '../shared/protocol';
+import type { EvidenceTest, RunEvidence } from '../shared/runEvidence';
+import {
+  ExecutionBackendApiError,
+  mapRun,
+  mapSession,
+  type BackendRunDetailResponse,
+  type BackendSessionRecord,
+} from './api';
+import { compareSnapshots, snapshotWorkspace, type FileState, type Snapshot } from './evidenceSnapshot';
+
+const testTimeLimit = 5 * 60 * 1000;
+const outputLimit = 64 * 1024;
+
+function terminateTest(pid: number): void {
+  if (process.platform === 'win32') {
+    const taskkill = spawn('taskkill', ['/pid', String(pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' });
+    taskkill.on('error', () => {});
+    return;
+  }
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') console.error('[evidence] test termination failed', error);
+  }
+}
+
+function runTest(command: string, cwd: string, signal: AbortSignal, timeoutMs: number): Promise<EvidenceTest> {
+  if (signal.aborted) return Promise.resolve({ status: 'not-run', reason: 'start-failed' });
+  return new Promise(resolve => {
+    const child = spawn(command, { cwd, shell: true, detached: process.platform !== 'win32', windowsHide: true });
+    let output = Buffer.alloc(0);
+    let truncated = false;
+    let timedOut = false;
+    const collect = (chunk: Buffer): void => {
+      const remaining = outputLimit - output.length;
+      truncated ||= chunk.length > remaining;
+      if (remaining > 0) output = Buffer.concat([output, chunk.subarray(0, remaining)]);
+    };
+    child.stdout.on('data', collect);
+    child.stderr.on('data', collect);
+    child.stdin.end();
+    const stop = (): void => {
+      if (child.pid) terminateTest(child.pid);
+      child.stdout.destroy();
+      child.stderr.destroy();
+    };
+    signal.addEventListener('abort', stop, { once: true });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      stop();
+    }, timeoutMs);
+    child.once('error', error => resolve({ status: 'not-run', reason: 'start-failed', detail: error.message }));
+    child.once('close', (exitCode, exitSignal) => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', stop);
+      const interrupted = timedOut || signal.aborted || exitSignal !== null;
+      resolve({
+        status: interrupted ? 'interrupted' : exitCode === 0 ? 'passed' : 'failed',
+        command,
+        output: output.toString('utf8'),
+        truncated,
+        exitCode,
+        signal: exitSignal,
+        timedOut,
+      });
+    });
+  });
+}
+
+type ReadRun = (id: string) => Promise<BackendRunDetailResponse | undefined>;
+type ReadSession = (id: string) => Promise<BackendSessionRecord | undefined>;
+type Submit = (input: CreateRunInput, accepted: (runId: string) => void) => Promise<Run>;
+
+interface Capture {
+  root: string;
+  directory: string;
+  baselineAt: string;
+  before: Snapshot;
+  command: string;
+}
+
+export class RunEvidenceCollector {
+  private readonly stop = new AbortController();
+  private readonly active = new Map<string, RunEvidence>();
+  private readonly endingSessions = new Set<string>();
+
+  constructor(
+    private readonly reports: string,
+    private readonly readRun: ReadRun,
+    private readonly pollMs = 1000,
+    private readonly testTimeoutMs = testTimeLimit,
+  ) {}
+
+  async start(input: CreateRunInput, submit: Submit, readSession?: ReadSession): Promise<Run> {
+    if (!input.workspacePath || !input.evidence) throw new Error('Run evidence requires a local workspace.');
+    const root = await fs.realpath(input.workspacePath);
+    const directory = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'axcor-run-evidence-'));
+    let acceptedId: string | undefined;
+    let submitted = false;
+    try {
+      const before = await snapshotWorkspace(root, directory);
+      const program =
+        input.runtime === 'workflow'
+          ? await this.exclusiveProgram(input.workspacePath, input.programPath, directory, before)
+          : undefined;
+      const capture = {
+        root,
+        directory,
+        before,
+        baselineAt: new Date().toISOString(),
+        command: input.evidence.testCommand.trim(),
+      };
+      this.stop.signal.throwIfAborted();
+      submitted = true;
+      try {
+        const run = await submit({ ...input, workspacePath: directory, programPath: program }, id => {
+          acceptedId = id;
+        });
+        if (input.runtime === 'session') await this.registerSession(capture, run);
+        else this.watch(capture, run.id, run);
+        return run;
+      } catch (error) {
+        if (acceptedId && input.runtime === 'workflow') this.watch(capture, acceptedId);
+        if (acceptedId && input.runtime === 'session' && readSession) {
+          void this.recoverSession(capture, acceptedId, readSession).catch(error => {
+            if (!this.stop.signal.aborted) console.error('[evidence] could not recover session', error);
+          });
+        }
+        throw error;
+      }
+    } catch (error) {
+      if (
+        !submitted ||
+        (!acceptedId && error instanceof ExecutionBackendApiError && error.status >= 400 && error.status < 500)
+      ) {
+        await fs.rm(directory, { recursive: true, force: true });
+      }
+      throw error;
+    }
+  }
+
+  private async exclusiveProgram(
+    root: string,
+    file: string | undefined,
+    directory: string,
+    before: Snapshot,
+  ): Promise<string> {
+    const relative = path.relative(root, path.resolve(root, file ?? ''));
+    if (!before.has(relative.split(path.sep).join('/'))) {
+      throw new Error('The workflow file must be inside the exclusive workspace.');
+    }
+    const program = path.join(directory, relative);
+    if ((await fs.stat(program)).size > 2 * 1024 * 1024) {
+      throw new Error('The workflow file exceeds the 2 MiB evidence validation limit.');
+    }
+    const config = parse(await fs.readFile(program, 'utf8'), { schema: 'core', merge: true }) as {
+      work_dir?: unknown;
+    } | null;
+    if (config?.work_dir != null && config.work_dir !== '' && config.work_dir !== '.') {
+      throw new Error('Exclusive evidence requires the workflow work_dir to be empty or ".".');
+    }
+    return program;
+  }
+
+  private async recoverSession(capture: Capture, id: string, readSession: ReadSession): Promise<void> {
+    const { signal } = this.stop;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const session = await readSession(id).catch(() => undefined);
+      signal.throwIfAborted();
+      if (session?.id === id && session.project_dir && path.resolve(session.project_dir) === capture.directory) {
+        await this.registerSession(capture, mapSession(session));
+        return;
+      }
+      await delay(this.pollMs, undefined, { signal });
+    }
+    throw new Error('The controller did not confirm the submitted session.');
+  }
+
+  private async registerSession(capture: Capture, run: Run): Promise<void> {
+    const key = this.key(capture.root, run.id, run.createdAt);
+    await fs.mkdir(this.reports, { recursive: true, mode: 0o700 });
+    await fs.writeFile(this.sessionBaseline(key), JSON.stringify({ ...capture, before: [...capture.before] }), {
+      mode: 0o600,
+    });
+    await this.save(key, {
+      runId: run.id,
+      runCreatedAt: run.createdAt,
+      workspaceRoot: capture.root,
+      baselineAt: capture.baselineAt,
+      state: 'awaiting-end',
+    });
+  }
+
+  private sessionBaseline(key: string): string {
+    return path.join(this.reports, key + '.baseline.json');
+  }
+
+  async endSession(root: string, session: BackendSessionRecord, stop: () => Promise<void>): Promise<boolean> {
+    const run = mapSession(session);
+    const pending = await this.read(root, run.id, run.createdAt);
+    if (!pending) return false;
+    if (pending.sessionEnded) return true;
+    if (pending.state !== 'awaiting-end') return false;
+
+    const key = this.key(pending.workspaceRoot, run.id, run.createdAt);
+    if (this.endingSessions.has(key)) return true;
+    this.endingSessions.add(key);
+    try {
+      const saved = JSON.parse(await fs.readFile(this.sessionBaseline(key), 'utf8')) as Omit<Capture, 'before'> & {
+        before: Array<[string, FileState]>;
+      };
+      if (!session.project_dir || path.resolve(session.project_dir) !== saved.directory) {
+        throw new Error('The controller did not confirm the exclusive workspace for this session.');
+      }
+      await stop();
+      const collecting: RunEvidence = { ...pending, state: 'collecting', sessionEnded: true };
+      this.active.set(key, collecting);
+      await this.save(key, collecting).catch(error =>
+        console.error('[evidence] could not save ended session', error),
+      );
+      const outcome = run.status === 'completed' || run.status === 'failed' ? run.status : 'cancelled';
+      void this.finish(key, collecting, { ...saved, before: new Map(saved.before) }, outcome)
+        .then(() => fs.rm(this.sessionBaseline(key), { force: true }))
+        .catch(error => console.error('[evidence] session capture failed', error))
+        .finally(() => this.endingSessions.delete(key));
+    } catch (error) {
+      this.endingSessions.delete(key);
+      throw error;
+    }
+    return true;
+  }
+
+  private key(root: string, runId: string, createdAt: string): string {
+    return createHash('sha256')
+      .update(JSON.stringify([root, runId, createdAt]))
+      .digest('hex');
+  }
+
+  async read(root: string, runId: string, createdAt: string): Promise<RunEvidence | undefined> {
+    const key = this.key(await fs.realpath(root), runId, createdAt);
+    if (this.active.has(key)) return this.active.get(key);
+    try {
+      const evidence = JSON.parse(await fs.readFile(path.join(this.reports, key + '.json'), 'utf8')) as RunEvidence;
+      return evidence.state === 'collecting' ? { ...evidence, state: 'incomplete' } : evidence;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      throw error;
+    }
+  }
+
+  close(): void {
+    this.stop.abort();
+  }
+
+  private async save(key: string, evidence: RunEvidence): Promise<void> {
+    await fs.mkdir(this.reports, { recursive: true, mode: 0o700 });
+    const report = path.join(this.reports, key + '.json');
+    await fs.writeFile(report + '.tmp', JSON.stringify(evidence), { mode: 0o600 });
+    await fs.rename(report + '.tmp', report);
+  }
+
+  private watch(capture: Capture, id: string, initial?: Run): void {
+    void this.capture(capture, id, initial).catch(error => {
+      if (!this.stop.signal.aborted) console.error('[evidence] capture failed', error);
+    });
+  }
+
+  private async capture(capture: Capture, id: string, initial?: Run): Promise<void> {
+    const { signal } = this.stop;
+    let key: string | undefined;
+    let evidence: RunEvidence | undefined;
+    const register = async (run: Run): Promise<void> => {
+      key = this.key(capture.root, run.id, run.createdAt);
+      evidence = {
+        runId: run.id,
+        runCreatedAt: run.createdAt,
+        workspaceRoot: capture.root,
+        baselineAt: capture.baselineAt,
+        state: 'collecting',
+      };
+      this.active.set(key, evidence);
+      await this.save(key, evidence).catch(error => console.error('[evidence] could not save pending report', error));
+    };
+    if (initial) await register(initial);
+
+    for (;;) {
+      signal.throwIfAborted();
+      const detail = await this.readRun(id).catch(() => undefined);
+      signal.throwIfAborted();
+      if (detail) {
+        const run = mapRun(detail.run);
+        if (run.id === id && (!evidence || run.createdAt === evidence.runCreatedAt)) {
+          const workDir = detail.run.work_dir;
+          const status = run.status;
+          const terminal = status === 'completed' || status === 'failed' || status === 'cancelled';
+          const matchesWorkspace = Boolean(workDir) && path.resolve(workDir ?? '') === capture.directory;
+          if (!evidence && matchesWorkspace) await register(run);
+          if (key && evidence && !matchesWorkspace && (workDir || terminal)) {
+            await this.publish(key, {
+              ...evidence,
+              state: 'incomplete',
+              error: 'The controller did not confirm the exclusive workspace for this run.',
+              test: { status: 'not-run', reason: 'capture-failed' },
+            });
+            return;
+          }
+          if (key && evidence && terminal && !detail.sessions.some(session => session.in_flight)) {
+            await this.finish(key, evidence, capture, status);
+            return;
+          }
+        }
+      }
+      await delay(this.pollMs, undefined, { signal });
+    }
+  }
+
+  private async finish(
+    key: string,
+    pending: RunEvidence,
+    capture: Capture,
+    outcome: NonNullable<RunEvidence['outcome']>,
+  ): Promise<void> {
+    const evidence: RunEvidence = { ...pending, state: 'ready', outcome };
+    try {
+      const after = await snapshotWorkspace(capture.directory);
+      evidence.capturedAt = new Date().toISOString();
+      evidence.changes = compareSnapshots(capture.before, after);
+    } catch (error) {
+      evidence.state = 'incomplete';
+      evidence.error = error instanceof Error ? error.message : String(error);
+    }
+    if (!capture.command) evidence.test = { status: 'not-run', reason: 'unconfigured' };
+    else if (outcome !== 'completed') evidence.test = { status: 'not-run', reason: 'run-not-completed' };
+    else if (!evidence.changes) evidence.test = { status: 'not-run', reason: 'capture-failed' };
+    else {
+      evidence.test = await runTest(capture.command, capture.directory, this.stop.signal, this.testTimeoutMs).catch(
+        (error): EvidenceTest => ({ status: 'not-run', reason: 'start-failed', detail: String(error) }),
+      );
+    }
+
+    await this.publish(key, evidence);
+    await fs.rm(capture.directory, { recursive: true, force: true });
+  }
+
+  private async publish(key: string, evidence: RunEvidence): Promise<void> {
+    try {
+      await this.save(key, evidence);
+      this.active.delete(key);
+    } catch (error) {
+      this.active.set(key, { ...evidence, state: 'incomplete', error: String(error) });
+    }
+  }
+}
