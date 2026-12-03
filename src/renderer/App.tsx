@@ -15,7 +15,8 @@ import {
   remoteWorkspaceLabel,
   type Workspace,
   type WorkspaceFileChange,
-  type WorkspaceFileMutation,
+  type WorkspaceEntry,
+  type WorkspaceEntryMutation,
 } from '../shared/workspace';
 import { remoteWorkspaceCopy } from './components/RemoteWorkspaceForm';
 import './remote-workspace.css';
@@ -43,6 +44,8 @@ type ContentTab = { kind: 'file' | 'run' | 'insight'; resource: string };
 const insightTab: ContentTab = { kind: 'insight', resource: '' };
 const tabKey = ({ kind, resource }: ContentTab): string => kind + ':' + resource;
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+const entryIncludes = (entry: WorkspaceEntry, name: string): boolean =>
+  name === entry.path || (entry.type === 'dir' && name.startsWith(entry.path + '/'));
 const fileName = (path: string): string => path.split('/').at(-1) ?? path;
 
 export default function App(): JSX.Element {
@@ -56,7 +59,10 @@ export default function App(): JSX.Element {
   const queueFileSync = useRef<(id: string, change: WorkspaceFileChange) => void>();
   const syncRemoteFiles = useRef<(id: string, change: WorkspaceFileChange) => Promise<void>>();
   const selection = useRef<symbol>();
-  const [pendingFileAction, setPendingFileAction] = useState<{ kind: WorkspaceFileMutation['kind']; file: string }>();
+  const [pendingFileAction, setPendingFileAction] = useState<{
+    kind: WorkspaceEntryMutation['kind'];
+    entry: WorkspaceEntry;
+  }>();
   const dismissFileAction = (): void => {
     setPendingFileAction(current => (current === pendingFileAction ? undefined : current));
   };
@@ -68,7 +74,7 @@ export default function App(): JSX.Element {
   const [tree, setTree] = useState<WorkspaceNode[]>([]);
   const workspaceDirectories = useRef(new Map<string, WorkspaceNode[]>());
   useEffect(() => {
-    if (pendingFileAction?.kind === 'rename' && !tree.some(node => node.path === pendingFileAction.file)) {
+    if (pendingFileAction?.kind === 'rename' && !tree.some(node => node.path === pendingFileAction.entry.path)) {
       setPendingFileAction(current => (current === pendingFileAction ? undefined : current));
     }
   }, [pendingFileAction, tree]);
@@ -478,7 +484,13 @@ export default function App(): JSX.Element {
     setContents(previous => ({ ...previous, [file]: value }));
   };
   const defaultProgramPath = workspace && file ? (remote ? file : `${workspace.root}/${file}`) : '';
-  const readFile = async (target: Workspace, name: string, scope: number, keepDraft = false): Promise<void> => {
+  const readFile = async (
+    target: Workspace,
+    name: string,
+    scope: number,
+    keepDraft = false,
+    metadataOnly = false,
+  ): Promise<void> => {
     const request = Symbol();
     const edit = changedFiles.current.get(name);
     fileRequests.current.set(name, request);
@@ -488,7 +500,7 @@ export default function App(): JSX.Element {
         return;
       if (keepDraft && changedFiles.current.get(name) !== edit) return;
       versions.current[name] = result.version;
-      setContents(previous => ({ ...previous, [name]: result.content }));
+      if (!metadataOnly) setContents(previous => ({ ...previous, [name]: result.content }));
       setSavedContents(previous => ({ ...previous, [name]: result.content }));
     } finally {
       if (fileRequests.current.get(name) === request) fileRequests.current.delete(name);
@@ -595,16 +607,32 @@ export default function App(): JSX.Element {
       if (scope === generation.current) reportWorkspaceError(error);
     });
   };
-  const mutateWorkspaceFile = async (targetPath: string, mutation: WorkspaceFileMutation): Promise<void> => {
+  const entryHasDraft = (entry: WorkspaceEntry): boolean =>
+    Object.keys(contents).some(name => entryIncludes(entry, name) && isFileDirty(name));
+  const mutateWorkspaceEntry = async (entry: WorkspaceEntry, mutation: WorkspaceEntryMutation): Promise<void> => {
     const target = currentWorkspace.current;
     if (!target || changingWorkspace.current) throw new Error('The active workspace changed.');
-    const parent = parentDirectory(targetPath);
+    const parent = parentDirectory(entry.path);
     const nextPath = mutation.kind === 'rename' ? (parent ? parent + '/' : '') + mutation.name : undefined;
-    if (nextPath === targetPath) return;
-    const paths = nextPath ? [targetPath, nextPath] : [targetPath];
-    if (paths.some(name => savingFiles.current.has(name) || isFileDirty(name))) {
+    if (nextPath === entry.path) return;
+    const destination = nextPath ? { ...entry, path: nextPath } : undefined;
+    const affected = (name: string): boolean =>
+      entryIncludes(entry, name) || Boolean(destination && entryIncludes(destination, name));
+    if ((entry.type === 'file' && isFileDirty(entry.path)) || (destination && entryHasDraft(destination))) {
       throw new Error(t.saveBeforeFileAction);
     }
+    if ([...savingFiles.current].some(affected)) throw new Error(t.waitForFileOperation);
+    const renamedPath = (name: string): string => nextPath + name.slice(entry.path.length);
+    const paths = new Set([
+      entry.path,
+      ...Object.keys(contents).filter(affected),
+      ...[...fileRequests.current.keys()].filter(affected),
+    ]);
+    if (destination) {
+      paths.add(destination.path);
+      for (const name of [...paths]) if (entryIncludes(entry, name)) paths.add(renamedPath(name));
+    }
+    const editsBefore = new Map([...paths].map(name => [name, changedFiles.current.get(name)]));
     const scope = generation.current;
     selection.current = undefined;
     for (const name of paths) {
@@ -612,47 +640,91 @@ export default function App(): JSX.Element {
       fileRequests.current.delete(name);
     }
     try {
-      await window.workbench.mutateFile(target.id, targetPath, mutation);
+      await window.workbench.mutateEntry(target.id, entry, mutation);
+    } catch (error) {
+      if (entry.type === 'dir' && mutation.kind === 'delete' && scope === generation.current) {
+        const directories = [...workspaceDirectories.current.keys()].filter(
+          name => name === parent || entryIncludes(entry, name),
+        );
+        await refreshRemoteDirectories(target, scope, directories).catch(() => undefined);
+      }
+      throw error;
     } finally {
       for (const name of paths) savingFiles.current.delete(name);
     }
     if (scope !== generation.current) return;
     setWorkspaceError(undefined);
+    selection.current = undefined;
+    const editedDuringRename = new Set(
+      [...paths].filter(name => editsBefore.get(name) !== changedFiles.current.get(name)),
+    );
+    const draftVersions = new Map<string, string | undefined>();
+    if (nextPath && entry.type === 'dir') {
+      for (const name of paths) {
+        if (entryIncludes(entry, name) && (isFileDirty(name) || editedDuringRename.has(name))) {
+          // Moving the folder leaves each child file’s version intact. Keep its original save baseline.
+          draftVersions.set(name, versions.current[name]);
+        }
+      }
+    }
     for (const name of paths) {
       delete versions.current[name];
       changedFiles.current.set(name, Symbol());
       fileRequests.current.delete(name);
     }
+    for (const [name, version] of draftVersions) versions.current[renamedPath(name)] = version;
 
-    const oldTab: ContentTab = { kind: 'file', resource: targetPath };
-    const oldKey = tabKey(oldTab);
-    const keepOpen = Boolean(nextPath && contentTabs.some(tab => tabKey(tab) === oldKey));
-    const updateCache = (previous: Record<string, string>): Record<string, string> => {
-      const next = { ...previous };
-      for (const name of paths) delete next[name];
-      return nextPath && keepOpen && Object.prototype.hasOwnProperty.call(previous, targetPath)
-        ? { ...next, [nextPath]: previous[targetPath] }
-        : next;
-    };
+    const movedTabs = contentTabs.filter(tab => tab.kind === 'file' && entryIncludes(entry, tab.resource));
+    const movedPaths = new Set(movedTabs.map(tab => tab.resource));
+    const updateCache = (previous: Record<string, string>): Record<string, string> =>
+      Object.fromEntries(
+        Object.entries(previous).flatMap(([name, value]) => {
+          if (!affected(name)) return [[name, value]];
+          return nextPath && movedPaths.has(name) ? [[renamedPath(name), value]] : [];
+        }),
+      );
     setContents(updateCache);
     setSavedContents(updateCache);
+    const updateTabs = (previous: ContentTab[]): ContentTab[] => {
+      const newPaths = new Set(
+        nextPath
+          ? previous
+              .filter(tab => tab.kind === 'file' && entryIncludes(entry, tab.resource))
+              .map(tab => renamedPath(tab.resource))
+          : [],
+      );
+      return previous.flatMap(tab => {
+        if (tab.kind !== 'file') return [tab];
+        if (entryIncludes(entry, tab.resource))
+          return nextPath ? [{ ...tab, resource: renamedPath(tab.resource) }] : [];
+        return newPaths.has(tab.resource) ? [] : [tab];
+      });
+    };
+    setContentTabs(updateTabs);
+    const updateFileKey = (key?: string): string | undefined => {
+      if (!key?.startsWith('file:') || !entryIncludes(entry, key.slice(5))) return key;
+      return nextPath ? tabKey({ kind: 'file', resource: renamedPath(key.slice(5)) }) : undefined;
+    };
+    lastRegularTabKey.current = updateFileKey(lastRegularTabKey.current);
     if (nextPath) {
-      const newTab: ContentTab = { kind: 'file', resource: nextPath };
-      const newKey = tabKey(newTab);
-      if (keepOpen) {
-        setContentTabs(previous =>
-          previous.filter(tab => tabKey(tab) !== newKey).map(tab => (tabKey(tab) === oldKey ? newTab : tab)),
-        );
+      setFile(previous => (entryIncludes(entry, previous) ? renamedPath(previous) : previous));
+      setActiveTabKey(updateFileKey);
+    } else {
+      const nextTabs = updateTabs(contentTabs);
+      if (entryIncludes(entry, file)) setFile(nextTabs.filter(tab => tab.kind === 'file').at(-1)?.resource ?? '');
+      if (activeTab?.kind === 'file' && movedPaths.has(activeTab.resource)) {
+        const next = nextTabs[contentTabs.indexOf(activeTab)] ?? nextTabs.at(-1);
+        if (next) activateTab(next);
+        else setActiveTabKey(undefined);
       }
-      setFile(previous => (previous === targetPath ? nextPath : previous));
-      setActiveTabKey(previous => (previous === oldKey ? newKey : previous));
-      if (lastRegularTabKey.current === oldKey) lastRegularTabKey.current = newKey;
-    } else if (contentTabs.some(tab => tabKey(tab) === oldKey)) {
-      closeContentTab(oldTab);
     }
     const updates = await Promise.allSettled([
       loadWorkspaceDirectory(target, scope, parent),
-      nextPath && keepOpen ? readFile(target, nextPath, scope, true) : undefined,
+      ...movedTabs.flatMap(tab => {
+        if (!nextPath || draftVersions.has(tab.resource)) return [];
+        const name = renamedPath(tab.resource);
+        return [readFile(target, name, scope, true, editedDuringRename.has(tab.resource))];
+      }),
     ]);
     for (const update of updates) {
       if (scope === generation.current && update.status === 'rejected') reportWorkspaceError(update.reason);
@@ -1001,27 +1073,32 @@ export default function App(): JSX.Element {
             rename={
               pendingFileAction?.kind === 'rename'
                 ? {
-                    file: pendingFileAction.file,
-                    label: t.fileNameInput,
-                    blockedMessage: isFileDirty(pendingFileAction.file) ? t.saveBeforeFileAction : undefined,
-                    onRename: name => mutateWorkspaceFile(pendingFileAction.file, { kind: 'rename', name }),
+                    file: pendingFileAction.entry.path,
+                    label: pendingFileAction.entry.type === 'dir' ? t.folderNameInput : t.fileNameInput,
+                    blockedMessage:
+                      pendingFileAction.entry.type === 'file' && isFileDirty(pendingFileAction.entry.path)
+                        ? t.saveBeforeFileAction
+                        : undefined,
+                    onRename: name => mutateWorkspaceEntry(pendingFileAction.entry, { kind: 'rename', name }),
                     onDismiss: dismissFileAction,
                   }
                 : undefined
             }
-            onFileMenu={async (filePath, position) => {
+            onEntryMenu={async (entry, position) => {
               if (!workspace) return;
+              const folder = entry.type === 'dir';
               try {
-                const action = await window.workbench.showFileMenu(workspace.id, filePath, position, {
-                  openFile: t.openFile,
+                const action = await window.workbench.showEntryMenu(workspace.id, entry.path, position, {
+                  open: folder ? undefined : t.openFile,
                   copyPath: t.copyPath,
                   copyRelativePath: t.copyRelativePath,
-                  renameFile: t.renameFile,
-                  deleteFile: t.deleteFile,
+                  rename: t.renameFile,
+                  delete: folder ? t.deleteFolder : t.deleteFile,
                 });
-                if (!action || currentWorkspace.current?.id !== workspace.id) return;
-                if (action === 'open') await selectFile(filePath);
-                else setPendingFileAction({ kind: action, file: filePath });
+                if (action && currentWorkspace.current?.id === workspace.id) {
+                  if (action === 'open') await selectFile(entry.path);
+                  else setPendingFileAction({ kind: action, entry });
+                }
               } catch (error) {
                 reportWorkspaceError(error);
               }
@@ -1337,11 +1414,12 @@ export default function App(): JSX.Element {
       </dialog>
       {pendingFileAction?.kind === 'delete' && (
         <WorkspaceFileDialog
-          file={pendingFileAction.file}
-          dirty={isFileDirty(pendingFileAction.file)}
+          file={pendingFileAction.entry.path}
+          folder={pendingFileAction.entry.type === 'dir'}
+          dirty={entryHasDraft(pendingFileAction.entry)}
           messages={t}
           onDismiss={dismissFileAction}
-          onDelete={() => mutateWorkspaceFile(pendingFileAction.file, { kind: 'delete' })}
+          onDelete={() => mutateWorkspaceEntry(pendingFileAction.entry, { kind: 'delete' })}
         />
       )}
       {settingsOpen && (

@@ -44,15 +44,17 @@ export interface WorkspaceFileChange {
   paths: string[] | null;
 }
 
-export type WorkspaceFileAction = 'open' | 'rename' | 'delete';
-export type WorkspaceFileMutation = { kind: 'rename'; name: string } | { kind: 'delete' };
+export type WorkspaceEntry = Pick<WorkspaceNode, 'path' | 'type'>;
 
-export interface WorkspaceFileMenuLabels {
-  openFile: string;
+export type WorkspaceEntryAction = 'open' | 'rename' | 'delete';
+export type WorkspaceEntryMutation = { kind: 'rename'; name: string } | { kind: 'delete' };
+
+export interface WorkspaceEntryMenuLabels {
+  open?: string;
   copyPath: string;
   copyRelativePath: string;
-  renameFile: string;
-  deleteFile: string;
+  rename: string;
+  delete: string;
 }
 
 export interface WorkspaceBridge {
@@ -62,13 +64,13 @@ export interface WorkspaceBridge {
   reconnect(): Promise<Workspace>;
   getWorkspace(): Promise<Workspace | undefined>;
   listTree(id: string, directory?: string): Promise<WorkspaceNode[]>;
-  showFileMenu(
+  showEntryMenu(
     id: string,
     file: string,
     position: { x: number; y: number },
-    labels: WorkspaceFileMenuLabels,
-  ): Promise<WorkspaceFileAction | null>;
-  mutateFile(id: string, file: string, mutation: WorkspaceFileMutation): Promise<void>;
+    labels: WorkspaceEntryMenuLabels,
+  ): Promise<WorkspaceEntryAction | null>;
+  mutateEntry(id: string, entry: WorkspaceEntry, mutation: WorkspaceEntryMutation): Promise<void>;
   readFile(id: string, file: string): Promise<WorkspaceFile>;
   writeFile(id: string, file: string, content: string, version?: string): Promise<WorkspaceFile>;
   onDisconnected(listener: (id: string) => void): () => void;

@@ -285,22 +285,47 @@ def remote_service(action, port):
         os.close(lock)
 
 
-def mutate_file(parent, name, action, destination):
+def remove_directory(parent, name):
+    with directory(parent, [name]) as child:
+        with os.scandir(child) as entries:
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    remove_directory(child, entry.name)
+                else:
+                    os.unlink(entry.name, dir_fd=child)
+        if not os.path.samestat(os.fstat(child), os.stat(name, dir_fd=parent, follow_symlinks=False)):
+            raise ValueError('The selected folder changed during deletion.')
+    os.rmdir(name, dir_fd=parent)
+
+
+def mutate_entry(parent, name, action, destination, entry_type):
     # Serialize with saves from other Axcor clients using this directory.
     fcntl.flock(parent, fcntl.LOCK_EX)
     try:
         original = os.stat(name, dir_fd=parent, follow_symlinks=False)
-        if not stat.S_ISREG(original.st_mode):
+        folder = entry_type == 'dir'
+        if entry_type not in ('file', 'dir'):
+            raise ValueError('Invalid workspace entry type.')
+        if folder:
+            if not stat.S_ISDIR(original.st_mode):
+                raise ValueError('The selected folder is no longer available.')
+        elif not stat.S_ISREG(original.st_mode):
             raise ValueError('Only regular files can be renamed or deleted.')
         if action == 'delete':
-            os.unlink(name, dir_fd=parent)
+            if folder:
+                remove_directory(parent, name)
+            else:
+                os.unlink(name, dir_fd=parent)
             return
         if len(components(destination)) != 1 or not destination.strip() or '\\' in destination:
             raise ValueError('Enter a valid file name without a path.')
         if name == destination:
             return
         try:
-            os.link(name, destination, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
+            if folder:
+                os.mkdir(destination, mode=0o700, dir_fd=parent)
+            else:
+                os.link(name, destination, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
         except FileExistsError:
             if destination not in os.listdir(parent) and os.path.samestat(
                 original, os.stat(destination, dir_fd=parent, follow_symlinks=False)
@@ -308,14 +333,24 @@ def mutate_file(parent, name, action, destination):
                 os.rename(name, destination, src_dir_fd=parent, dst_dir_fd=parent)
                 return
             raise ValueError('A file or folder with that name already exists.') from None
+        reserved = os.stat(destination, dir_fd=parent, follow_symlinks=False) if folder else original
         try:
             if not os.path.samestat(original, os.stat(name, dir_fd=parent, follow_symlinks=False)):
-                raise ValueError('File changed during rename.')
-            os.unlink(name, dir_fd=parent)
+                raise ValueError('The selected entry changed during rename.')
+            if folder:
+                current = os.stat(destination, dir_fd=parent, follow_symlinks=False)
+                if not os.path.samestat(reserved, current):
+                    raise ValueError('The destination changed during rename.')
+                os.rename(name, destination, src_dir_fd=parent, dst_dir_fd=parent)
+            else:
+                os.unlink(name, dir_fd=parent)
         except (OSError, ValueError):
             try:
-                if os.path.samestat(original, os.stat(destination, dir_fd=parent, follow_symlinks=False)):
-                    os.unlink(destination, dir_fd=parent)
+                if os.path.samestat(reserved, os.stat(destination, dir_fd=parent, follow_symlinks=False)):
+                    if folder:
+                        os.rmdir(destination, dir_fd=parent)
+                    else:
+                        os.unlink(destination, dir_fd=parent)
             except FileNotFoundError:
                 pass
             raise
@@ -338,7 +373,7 @@ def dispatch(root, root_path, request):
         if action == 'write':
             return save_file(parent, name, request['content'], request['version'])
         if action in ('rename', 'delete'):
-            return mutate_file(parent, name, action, request.get('name'))
+            return mutate_entry(parent, name, action, request.get('name'), request.get('type', 'file'))
         if action == 'program':
             fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
             try:

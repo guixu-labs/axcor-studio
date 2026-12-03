@@ -15,6 +15,8 @@ test.describe('workspace tree', () => {
     await fs.mkdir(path.join(workspaceDir, 'src'), { recursive: true });
     await fs.mkdir(path.join(workspaceDir, '.vscode'));
     await fs.mkdir(path.join(workspaceDir, 'node_modules'));
+    await fs.mkdir(path.join(workspaceDir, 'folder.v1', 'nested'), { recursive: true });
+    await fs.writeFile(path.join(workspaceDir, 'folder.v1', 'nested', 'note.txt'), 'note');
     await fs.writeFile(path.join(workspaceDir, 'Thumbs.db'), '');
     await fs.writeFile(path.join(workspaceDir, 'workflow.md'), '# E2E workflow\n\nSteps here.\n');
     await fs.writeFile(path.join(workspaceDir, 'src', 'main.ts'), 'export const value = 42;\n');
@@ -145,6 +147,74 @@ test.describe('workspace tree', () => {
     await expect(fs.stat(path.join(workspaceDir, '.vscode', 'renamed.json'))).rejects.toMatchObject({
       code: 'ENOENT',
     });
+  });
+
+  test('copies, renames and removes folders through the menu', async () => {
+    const explorer = window.locator('.workspace-explorer');
+    const folder = explorer.getByRole('button', { name: 'folder.v1', exact: true });
+    const rightClick = () => folder.click({ button: 'right' });
+    const copied = await selectFileMenuItem(app, '复制相对路径', rightClick);
+    expect(copied.copied).toBe('folder.v1');
+    const labels = ['复制路径', '复制相对路径', '重命名', '删除文件夹'];
+    expect(copied.labels).toEqual(labels);
+    await expect(folder).toHaveAttribute('aria-expanded', 'false');
+    await folder.click();
+    await expect(folder).toHaveAttribute('aria-expanded', 'true');
+    const expandedMenu = await selectFileMenuItem(app, '复制相对路径', () => folder.press('Shift+F10'));
+    expect(expandedMenu.labels).toEqual(labels);
+    await expect(folder).toHaveAttribute('aria-expanded', 'true');
+    await folder.click();
+    await expect(folder).toHaveAttribute('aria-expanded', 'false');
+    await folder.click();
+    await explorer.getByRole('button', { name: 'nested', exact: true }).click();
+    await explorer.getByRole('button', { name: 'note.txt', exact: true }).click();
+
+    const noteTab = window.getByRole('tab', { name: 'note.txt', exact: true });
+    await expect(noteTab).toBeVisible();
+    await window.locator('.monaco-editor').click();
+    await window.keyboard.press('ControlOrMeta+a');
+    await window.keyboard.insertText('moved draft');
+    await expect(noteTab).toHaveAttribute('aria-description', '有未保存的修改');
+
+    await selectFileMenuItem(app, '重命名', rightClick);
+    const field = explorer.getByRole('textbox', { name: '文件夹名称' });
+    await expect(field).toBeFocused();
+    expect(await field.evaluate((input: HTMLInputElement) => input.selectionEnd)).toBe('folder.v1'.length);
+    await field.fill('folder-renamed');
+    await field.press('Enter');
+    await expect(field).toHaveCount(0);
+    const renamed = explorer.getByRole('button', { name: 'folder-renamed', exact: true });
+    await expect(renamed).toBeVisible();
+    await expect(noteTab).toHaveAttribute('aria-description', '有未保存的修改');
+    await expect(window.locator('.view-lines')).toContainText('moved draft');
+    const note = path.join(workspaceDir, 'folder-renamed', 'nested', 'note.txt');
+    expect(await fs.readFile(note, 'utf8')).toBe('note');
+    await window.locator('.monaco-editor').click();
+    await window.keyboard.press('ControlOrMeta+s');
+    await expect.poll(() => fs.readFile(note, 'utf8')).toBe('moved draft');
+
+    await window.locator('.monaco-editor').click();
+    await window.keyboard.press('ControlOrMeta+a');
+    await window.keyboard.insertText('discarded draft');
+    await expect(noteTab).toHaveAttribute('aria-description', '有未保存的修改');
+    const removeFolder = () => selectFileMenuItem(app, '删除文件夹', () => renamed.click({ button: 'right' }));
+    await removeFolder();
+    const remove = window.getByRole('dialog', { name: '删除文件夹', exact: true });
+    const confirm = remove.getByRole('button', { name: '删除文件夹', exact: true });
+    await expect(remove).toContainText('所有内容');
+    await expect(remove).toContainText('未保存改动也会丢弃');
+    await expect(confirm).toBeEnabled();
+    await remove.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(noteTab).toHaveAttribute('aria-description', '有未保存的修改');
+    await expect(window.locator('.view-lines')).toContainText('discarded draft');
+    expect(await fs.readFile(note, 'utf8')).toBe('moved draft');
+
+    await removeFolder();
+    await confirm.click();
+    await expect(remove).toBeHidden();
+    await expect(renamed).toHaveCount(0);
+    await expect(noteTab).toHaveCount(0);
+    await expect(fs.stat(path.join(workspaceDir, 'folder-renamed'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });
 

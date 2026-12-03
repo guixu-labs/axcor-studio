@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import type { WorkspaceEntry } from '../../shared/workspace';
 import type { WorkspaceNode } from '../../workspaceFiles';
 
 interface FileRename {
@@ -16,7 +17,7 @@ interface WorkspaceExplorerProps {
   activeFile: string;
   onSelect: (filePath: string) => void;
   rename?: FileRename;
-  onFileMenu: (filePath: string, position: { x: number; y: number }) => void;
+  onEntryMenu: (entry: WorkspaceEntry, position: { x: number; y: number }) => void;
   onExpand?: (directory: string) => void;
   syncLabel: string;
   onSync?: () => void;
@@ -65,6 +66,7 @@ const DEFAULT_FILE_ICON = { glyph: '\uea7b', tone: 'muted' };
 
 function InlineFileRename({
   originalName,
+  folder,
   className,
   style,
   icon,
@@ -72,6 +74,7 @@ function InlineFileRename({
   onCancel,
 }: {
   originalName: string;
+  folder: boolean;
   className: string;
   style: CSSProperties;
   icon: ReactNode;
@@ -88,9 +91,9 @@ function InlineFileRename({
     const field = input.current;
     if (!field) return;
     field.focus();
-    const extension = originalName.lastIndexOf('.');
+    const extension = folder ? -1 : originalName.lastIndexOf('.');
     field.setSelectionRange(0, extension > 0 ? extension : originalName.length);
-  }, [originalName]);
+  }, [folder, originalName]);
 
   return (
     <div className="file-rename" style={style} aria-busy={busy}>
@@ -146,7 +149,7 @@ export function WorkspaceExplorer({
   activeFile,
   onSelect,
   rename,
-  onFileMenu,
+  onEntryMenu,
   onExpand,
   onSync,
   syncLabel,
@@ -170,83 +173,75 @@ export function WorkspaceExplorer({
 
   const renderNode = (node: TreeNode, depth: number): JSX.Element => {
     const style = { '--tree-depth': depth } as CSSProperties;
-    if (node.type === 'dir') {
-      const isExpanded = expanded.has(node.path);
-      return (
-        <Fragment key={node.path}>
+    const folder = node.type === 'dir';
+    const isExpanded = expanded.has(node.path);
+    const extension = node.name.split('.').at(-1)?.toLowerCase() ?? '';
+    const icon = folder
+      ? { glyph: isExpanded ? '\ueaf7' : '\uea83', tone: 'folder' }
+      : (FILE_ICONS.find(item => item.extensions.includes(extension)) ?? DEFAULT_FILE_ICON);
+    const rowIcons = (
+      <>
+        {folder && (
+          <span className="workspace-glyph tree-disclosure" aria-hidden="true">
+            {isExpanded ? '\ueab4' : '\ueab6'}
+          </span>
+        )}
+        <span className="workspace-glyph tree-icon" data-tone={icon.tone} aria-hidden="true">
+          {icon.glyph}
+        </span>
+      </>
+    );
+    const className = 'file-entry' + (folder ? ' file-entry-dir' : node.path === activeFile ? ' active' : '');
+    const showMenu = (x: number, y: number): void => {
+      onEntryMenu({ path: node.path, type: node.type }, { x: Math.floor(x), y: Math.floor(y) });
+    };
+    return (
+      <Fragment key={node.path}>
+        {rename?.file === node.path ? (
+          <InlineFileRename
+            originalName={node.name}
+            folder={folder}
+            className={className}
+            style={style}
+            icon={rowIcons}
+            rename={rename}
+            onCancel={() => {
+              focusFile.current = node.path;
+              rename.onDismiss();
+            }}
+          />
+        ) : (
           <button
-            className="file-entry file-entry-dir"
+            ref={element => {
+              if (element && focusFile.current === node.path) {
+                focusFile.current = undefined;
+                element.focus();
+              }
+            }}
+            className={className}
             style={style}
             type="button"
-            onClick={() => toggle(node.path)}
-            aria-expanded={isExpanded}
             title={node.path}
+            aria-expanded={folder ? isExpanded : undefined}
+            aria-haspopup="menu"
+            onClick={() => (folder ? toggle(node.path) : onSelect(node.path))}
+            onContextMenu={event => {
+              event.preventDefault();
+              showMenu(event.clientX, event.clientY);
+            }}
+            onKeyDown={event => {
+              if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+              event.preventDefault();
+              const bounds = event.currentTarget.getBoundingClientRect();
+              showMenu(bounds.left, bounds.bottom);
+            }}
           >
-            <span className="workspace-glyph tree-disclosure" aria-hidden="true">
-              {isExpanded ? '\ueab4' : '\ueab6'}
-            </span>
-            <span className="workspace-glyph tree-icon" data-tone="folder" aria-hidden="true">
-              {isExpanded ? '\ueaf7' : '\uea83'}
-            </span>
+            {rowIcons}
             <span className="tree-name">{node.name}</span>
           </button>
-          {isExpanded && node.children.map(child => renderNode(child, depth + 1))}
-        </Fragment>
-      );
-    }
-    const extension = node.name.split('.').at(-1)?.toLowerCase() ?? '';
-    const icon = FILE_ICONS.find(item => item.extensions.includes(extension)) ?? DEFAULT_FILE_ICON;
-    const fileIcon = (
-      <span className="workspace-glyph tree-icon" data-tone={icon.tone} aria-hidden="true">
-        {icon.glyph}
-      </span>
-    );
-    const className = 'file-entry' + (node.path === activeFile ? ' active' : '');
-    if (rename?.file === node.path) {
-      return (
-        <InlineFileRename
-          key={node.path}
-          originalName={node.name}
-          className={className}
-          style={style}
-          icon={fileIcon}
-          rename={rename}
-          onCancel={() => {
-            focusFile.current = node.path;
-            rename.onDismiss();
-          }}
-        />
-      );
-    }
-    return (
-      <button
-        ref={element => {
-          if (element && focusFile.current === node.path) {
-            focusFile.current = undefined;
-            element.focus();
-          }
-        }}
-        className={className}
-        style={style}
-        key={node.path}
-        type="button"
-        title={node.path}
-        aria-haspopup="menu"
-        onClick={() => onSelect(node.path)}
-        onContextMenu={event => {
-          event.preventDefault();
-          onFileMenu(node.path, { x: Math.floor(event.clientX), y: Math.floor(event.clientY) });
-        }}
-        onKeyDown={event => {
-          if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
-          event.preventDefault();
-          const bounds = event.currentTarget.getBoundingClientRect();
-          onFileMenu(node.path, { x: Math.floor(bounds.left), y: Math.floor(bounds.bottom) });
-        }}
-      >
-        {fileIcon}
-        <span className="tree-name">{node.name}</span>
-      </button>
+        )}
+        {folder && isExpanded && node.children.map(child => renderNode(child, depth + 1))}
+      </Fragment>
     );
   };
 
