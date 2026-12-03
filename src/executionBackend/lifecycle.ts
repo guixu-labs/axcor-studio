@@ -1,5 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import { ServiceStartupError, serviceExitError, serviceSpawnError } from '../serviceStartupError';
 import { DEFAULT_EXECUTION_BACKEND_PORT } from '../shared/localServicePorts';
 import { DEFAULT_EXECUTION_BACKEND_URL, EXECUTION_BACKEND_COMMAND } from '../shared/executionBackendConfig';
@@ -37,10 +39,17 @@ export async function isExecutionBackendReachable(baseUrl = DEFAULT_EXECUTION_BA
 }
 
 function spawnExecutionBackend(port: string): Promise<BackendProcess> {
+  const home = os.homedir();
+  const cwd = path.join(home, 'Axcor Studio');
+  try {
+    mkdirSync(cwd, { recursive: true });
+  } catch (error) {
+    throw new ServiceStartupError('launch-error', error instanceof Error ? error.message : String(error));
+  }
   // GUI-launched Electron has a minimal PATH, so append the well-known user
   // tool locations after the inherited PATH (which may itself be augmented,
   // e.g. by tests injecting a fixture binary first).
-  const pathPrefix = [os.homedir() + '/.local/bin', '/usr/local/bin'].join(':');
+  const pathPrefix = [home + '/.local/bin', '/usr/local/bin'].join(':');
   const env = {
     ...process.env,
     PATH: (process.env.PATH ?? '') + ':' + pathPrefix,
@@ -48,7 +57,7 @@ function spawnExecutionBackend(port: string): Promise<BackendProcess> {
   return new Promise((resolve, reject) => {
     const child = spawn(EXECUTION_BACKEND_COMMAND, ['serve', '--host', '127.0.0.1', '--port', port], {
       env,
-      cwd: os.homedir(),
+      cwd,
       detached: true,
       stdio: ['ignore', 'ignore', 'pipe'],
     });
