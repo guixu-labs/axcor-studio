@@ -1,5 +1,13 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { WorkspaceNode } from '../../workspaceFiles';
+
+interface FileRename {
+  file: string;
+  label: string;
+  blockedMessage?: string;
+  onRename: (name: string) => Promise<void>;
+  onDismiss: () => void;
+}
 
 interface WorkspaceExplorerProps {
   tree: WorkspaceNode[];
@@ -7,6 +15,8 @@ interface WorkspaceExplorerProps {
   workspacePath?: string;
   activeFile: string;
   onSelect: (filePath: string) => void;
+  rename?: FileRename;
+  onFileMenu: (filePath: string, position: { x: number; y: number }) => void;
   onExpand?: (directory: string) => void;
   syncLabel: string;
   onSync?: () => void;
@@ -53,17 +63,97 @@ const FILE_ICONS = [
 ];
 const DEFAULT_FILE_ICON = { glyph: '\uea7b', tone: 'muted' };
 
+function InlineFileRename({
+  originalName,
+  className,
+  style,
+  icon,
+  rename,
+  onCancel,
+}: {
+  originalName: string;
+  className: string;
+  style: CSSProperties;
+  icon: ReactNode;
+  rename: FileRename;
+  onCancel: () => void;
+}): JSX.Element {
+  const input = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState(originalName);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const message = rename.blockedMessage ?? error;
+
+  useEffect(() => {
+    const field = input.current;
+    if (!field) return;
+    field.focus();
+    const extension = originalName.lastIndexOf('.');
+    field.setSelectionRange(0, extension > 0 ? extension : originalName.length);
+  }, [originalName]);
+
+  return (
+    <div className="file-rename" style={style} aria-busy={busy}>
+      <div className={className + ' file-entry-rename'}>
+        {icon}
+        <input
+          ref={input}
+          aria-label={rename.label}
+          aria-invalid={Boolean(message)}
+          aria-describedby={message ? 'workspace-rename-error' : undefined}
+          value={name}
+          readOnly={busy}
+          onBlur={() => {
+            if (!busy) rename.onDismiss();
+          }}
+          onChange={event => {
+            setName(event.target.value);
+            setError('');
+          }}
+          onKeyDown={async event => {
+            if (event.nativeEvent.isComposing || (event.key !== 'Escape' && event.key !== 'Enter')) return;
+            event.preventDefault();
+            if (busy) return;
+            if (event.key === 'Escape' || name === originalName) {
+              onCancel();
+              return;
+            }
+            if (!name.trim() || rename.blockedMessage) return;
+            setBusy(true);
+            setError('');
+            try {
+              await rename.onRename(name);
+              rename.onDismiss();
+            } catch (failure) {
+              setError(failure instanceof Error ? failure.message : String(failure));
+              setBusy(false);
+            }
+          }}
+        />
+      </div>
+      {message && (
+        <p id="workspace-rename-error" className="file-rename-error" role="alert">
+          {message}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function WorkspaceExplorer({
   tree,
   hasWorkspace,
   activeFile,
   onSelect,
+  rename,
+  onFileMenu,
   onExpand,
   onSync,
   syncLabel,
   workspacePath,
   messages,
 }: WorkspaceExplorerProps): JSX.Element {
+  const focusFile = useRef<string>();
   const roots = useMemo(() => buildTree(tree), [tree]);
   const topLevelDirs = new Set(roots.filter(node => node.type === 'dir').map(node => node.path));
   const [expanded, setExpanded] = useState<Set<string>>(() => (onExpand ? new Set() : topLevelDirs));
@@ -79,7 +169,7 @@ export function WorkspaceExplorer({
   };
 
   const renderNode = (node: TreeNode, depth: number): JSX.Element => {
-    const style = { '--tree-depth': depth } as React.CSSProperties;
+    const style = { '--tree-depth': depth } as CSSProperties;
     if (node.type === 'dir') {
       const isExpanded = expanded.has(node.path);
       return (
@@ -106,18 +196,55 @@ export function WorkspaceExplorer({
     }
     const extension = node.name.split('.').at(-1)?.toLowerCase() ?? '';
     const icon = FILE_ICONS.find(item => item.extensions.includes(extension)) ?? DEFAULT_FILE_ICON;
+    const fileIcon = (
+      <span className="workspace-glyph tree-icon" data-tone={icon.tone} aria-hidden="true">
+        {icon.glyph}
+      </span>
+    );
+    const className = 'file-entry' + (node.path === activeFile ? ' active' : '');
+    if (rename?.file === node.path) {
+      return (
+        <InlineFileRename
+          key={node.path}
+          originalName={node.name}
+          className={className}
+          style={style}
+          icon={fileIcon}
+          rename={rename}
+          onCancel={() => {
+            focusFile.current = node.path;
+            rename.onDismiss();
+          }}
+        />
+      );
+    }
     return (
       <button
-        className={'file-entry' + (node.path === activeFile ? ' active' : '')}
+        ref={element => {
+          if (element && focusFile.current === node.path) {
+            focusFile.current = undefined;
+            element.focus();
+          }
+        }}
+        className={className}
         style={style}
         key={node.path}
         type="button"
         title={node.path}
+        aria-haspopup="menu"
         onClick={() => onSelect(node.path)}
+        onContextMenu={event => {
+          event.preventDefault();
+          onFileMenu(node.path, { x: Math.floor(event.clientX), y: Math.floor(event.clientY) });
+        }}
+        onKeyDown={event => {
+          if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+          event.preventDefault();
+          const bounds = event.currentTarget.getBoundingClientRect();
+          onFileMenu(node.path, { x: Math.floor(bounds.left), y: Math.floor(bounds.bottom) });
+        }}
       >
-        <span className="workspace-glyph tree-icon" data-tone={icon.tone} aria-hidden="true">
-          {icon.glyph}
-        </span>
+        {fileIcon}
         <span className="tree-name">{node.name}</span>
       </button>
     );

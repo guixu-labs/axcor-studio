@@ -64,6 +64,14 @@ export interface Messages {
   chooseImage: string;
   removeImage: string;
   emptyWorkspace: string;
+  openFile: string;
+  copyPath: string;
+  copyRelativePath: string;
+  renameFile: string;
+  deleteFile: string;
+  fileNameInput: string;
+  deleteFileMessage: string;
+  saveBeforeFileAction: string;
   openFileHint: string;
   graphAdvanced: string;
   cliWrapper: string;
@@ -305,6 +313,14 @@ export const messages: Record<LocaleId, Messages> = {
     chooseImage: '选择图片',
     removeImage: '移除',
     emptyWorkspace: '工作区为空',
+    openFile: '打开文件',
+    copyPath: '复制路径',
+    copyRelativePath: '复制相对路径',
+    renameFile: '重命名',
+    deleteFile: '删除',
+    fileNameInput: '文件名',
+    deleteFileMessage: '此操作将永久删除该文件。',
+    saveBeforeFileAction: '请先保存或放弃该文件的未保存改动。',
     runProgramPath: '运行文件',
     graphDefault: '使用 Graph 配置',
     graphReviewer: 'Reviewer',
@@ -486,6 +502,14 @@ export const messages: Record<LocaleId, Messages> = {
     chooseImage: 'Choose image',
     removeImage: 'Remove',
     emptyWorkspace: 'Workspace is empty',
+    openFile: 'Open File',
+    copyPath: 'Copy Path',
+    copyRelativePath: 'Copy Relative Path',
+    renameFile: 'Rename',
+    deleteFile: 'Delete',
+    fileNameInput: 'File name',
+    deleteFileMessage: 'This permanently deletes the file.',
+    saveBeforeFileAction: 'Save or discard the file’s unsaved changes first.',
     runProgramPath: 'Program file',
     graphDefault: 'Use Graph configuration',
     graphReviewer: 'Reviewer',

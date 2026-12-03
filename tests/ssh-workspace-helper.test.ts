@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -81,6 +81,20 @@ test(
         { name: 'ci.yml', path: '.github/workflows/ci.yml', type: 'file' },
       ]);
       assert.equal((await request('read', { path: '.github/workflows/ci.yml' })).value.content, 'name: CI');
+      const hiddenFile = '.github/workflows/ci.yml';
+      assert.match(
+        (await request('rename', { path: hiddenFile, name: '../moved.yml' })).error,
+        /valid file name|Invalid/,
+      );
+      assert.match((await request('delete', { path: 'alias.yml' })).error, /regular files/);
+      await writeFile(path.join(scratch, '.github', 'workflows', 'exists.yml'), 'exists');
+      assert.match((await request('rename', { path: hiddenFile, name: 'exists.yml' })).error, /already exists/);
+      assert.equal((await request('read', { path: hiddenFile })).value.content, 'name: CI');
+      assert.equal((await request('read', { path: '.github/workflows/exists.yml' })).value.content, 'exists');
+      assert.deepEqual(await request('rename', { path: hiddenFile, name: 'CI.yml' }), { value: null });
+      assert.ok((await readdir(path.join(scratch, '.github', 'workflows'))).includes('CI.yml'));
+      assert.deepEqual(await request('delete', { path: '.github/workflows/CI.yml' }), { value: null });
+      assert.ok((await request('read', { path: '.github/workflows/CI.yml' })).error);
       assert.ok((await request('list', { path: '../' })).error);
       const { value: original } = await request('read', { path: 'workflow.yml' });
       assert.equal(original.content, 'original');

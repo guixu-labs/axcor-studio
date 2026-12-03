@@ -44,6 +44,17 @@ export interface WorkspaceFileChange {
   paths: string[] | null;
 }
 
+export type WorkspaceFileAction = 'open' | 'rename' | 'delete';
+export type WorkspaceFileMutation = { kind: 'rename'; name: string } | { kind: 'delete' };
+
+export interface WorkspaceFileMenuLabels {
+  openFile: string;
+  copyPath: string;
+  copyRelativePath: string;
+  renameFile: string;
+  deleteFile: string;
+}
+
 export interface WorkspaceBridge {
   listSshHosts(): Promise<string[]>;
   listDockerContainers(target: { host: string; sshPort?: number }, password?: string): Promise<DockerContainer[]>;
@@ -51,6 +62,13 @@ export interface WorkspaceBridge {
   reconnect(): Promise<Workspace>;
   getWorkspace(): Promise<Workspace | undefined>;
   listTree(id: string, directory?: string): Promise<WorkspaceNode[]>;
+  showFileMenu(
+    id: string,
+    file: string,
+    position: { x: number; y: number },
+    labels: WorkspaceFileMenuLabels,
+  ): Promise<WorkspaceFileAction | null>;
+  mutateFile(id: string, file: string, mutation: WorkspaceFileMutation): Promise<void>;
   readFile(id: string, file: string): Promise<WorkspaceFile>;
   writeFile(id: string, file: string, content: string, version?: string): Promise<WorkspaceFile>;
   onDisconnected(listener: (id: string) => void): () => void;

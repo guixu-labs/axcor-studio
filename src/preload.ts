@@ -47,6 +47,9 @@ const workbench: WorkspaceBridge = {
   reconnect: () => ipcRenderer.invoke('workspace:reconnect'),
   getWorkspace: () => ipcRenderer.invoke('workspace:get'),
   listTree: (id, directory) => ipcRenderer.invoke('workspace:list-tree', id, directory),
+  showFileMenu: (id, file, position, labels) =>
+    ipcRenderer.invoke('workspace:show-file-menu', id, file, position, labels),
+  mutateFile: (id, file, mutation) => ipcRenderer.invoke('workspace:mutate-file', id, file, mutation),
   readFile: (id, file) => ipcRenderer.invoke('workspace:read-file', id, file),
   writeFile: (id, file, content, version) => ipcRenderer.invoke('workspace:write-file', id, file, content, version),
   onDisconnected: listener => {

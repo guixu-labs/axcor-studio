@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import http from 'node:http';
 import net, { type AddressInfo } from 'node:net';
 import path from 'node:path';
-import { launchWorkbench, workbenchPage } from './launch';
+import { launchWorkbench, selectFileMenuItem, workbenchPage } from './launch';
 
 test('opens an SSH workspace, saves and runs remotely, then reconnects with its draft and log cursor', async () => {
   await exerciseRemoteWorkspace(false);
@@ -470,7 +470,39 @@ net.createServer(socket => {
     await explorer.getByRole('button', { name: 'workflow.yaml', exact: true }).click();
     await expect(page.getByRole('tab', { name: 'workflow.yaml' })).toBeVisible();
     await folder.click();
-    await expect(explorer.getByRole('button', { name: 'existing.txt' })).toBeVisible();
+    const existingFile = explorer.getByRole('button', { name: 'existing.txt' });
+    await expect(existingFile).toBeVisible();
+    const copied = await selectFileMenuItem(app, '复制路径', () => existingFile.click({ button: 'right' }));
+    expect(copied.copied).toBe(path.posix.join(workspace, 'nested', 'existing.txt'));
+    await existingFile.click();
+    await expect(page.getByRole('tab', { name: 'existing.txt', exact: true })).toBeVisible();
+    await selectFileMenuItem(app, '重命名', () => existingFile.click({ button: 'right' }));
+    const renameField = explorer.getByRole('textbox', { name: '文件名' });
+    await renameField.fill('renamed.txt');
+    await renameField.press('Enter');
+    await expect(renameField).toHaveCount(0);
+    await expect(existingFile).toHaveCount(0);
+    const renamed = explorer.getByRole('button', { name: 'renamed.txt', exact: true });
+    await expect(renamed).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'renamed.txt', exact: true })).toBeVisible();
+    await page.locator('.monaco-editor').click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.insertText('edited after rename');
+    await expect(page.locator('.view-lines')).toHaveText('edited after rename');
+    await expect(page.getByRole('tab', { name: 'renamed.txt', exact: true })).toHaveAttribute(
+      'aria-description',
+      '有未保存的修改',
+    );
+    await page.keyboard.press('ControlOrMeta+s');
+    await expect
+      .poll(() => readFile(path.join(workspace, 'nested', 'renamed.txt'), 'utf8'))
+      .toBe('edited after rename');
+    await selectFileMenuItem(app, '删除', () => renamed.click({ button: 'right' }));
+    const remove = page.getByRole('dialog', { name: '删除', exact: true });
+    await remove.getByRole('button', { name: '删除', exact: true }).click();
+    await expect(remove).toBeHidden();
+    await expect(renamed).toHaveCount(0);
+    await expect(stat(path.join(workspace, 'nested', 'renamed.txt'))).rejects.toMatchObject({ code: 'ENOENT' });
     await writeFile(file, 'name: changed outside Axcor');
     await writeFile(path.join(workspace, 'new-remote.md'), '# New remote file');
     await explorer.getByRole('button', { name: '同步', exact: true }).click();
