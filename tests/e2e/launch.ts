@@ -93,3 +93,45 @@ export async function launchWorkbench({
     throw error;
   }
 }
+
+interface FileMenuResult {
+  labels: string[];
+  copied?: string;
+}
+
+/** Select an Electron menu item at the native popup boundary and capture clipboard writes. */
+export async function selectFileMenuItem(
+  app: ElectronApplication,
+  label: string,
+  trigger: () => Promise<void>,
+): Promise<FileMenuResult> {
+  await app.evaluate(({ Menu, clipboard }, selectedLabel) => {
+    const fixture = process as typeof process & { fileMenuResult?: FileMenuResult };
+    delete fixture.fileMenuResult;
+    const popup = Menu.prototype.popup;
+    Menu.prototype.popup = function (options) {
+      Menu.prototype.popup = popup;
+      const result: FileMenuResult = {
+        labels: this.items.filter(item => item.type !== 'separator').map(item => item.label),
+      };
+      const writeText = clipboard.writeText;
+      clipboard.writeText = text => {
+        result.copied = text;
+      };
+      try {
+        this.items.find(item => item.label === selectedLabel)?.click({}, options?.window);
+      } finally {
+        clipboard.writeText = writeText;
+        fixture.fileMenuResult = result;
+        options?.callback?.();
+      }
+    };
+  }, label);
+  await trigger();
+  const readResult = () =>
+    app.evaluate(() => (process as typeof process & { fileMenuResult?: FileMenuResult }).fileMenuResult);
+  await expect.poll(readResult).toBeDefined();
+  const result = await readResult();
+  if (!result) throw new Error('The file menu did not open.');
+  return result;
+}

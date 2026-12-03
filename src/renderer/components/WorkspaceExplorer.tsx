@@ -1,5 +1,14 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import type { WorkspaceEntry } from '../../shared/workspace';
 import type { WorkspaceNode } from '../../workspaceFiles';
+
+interface FileRename {
+  file: string;
+  label: string;
+  blockedMessage?: string;
+  onRename: (name: string) => Promise<void>;
+  onDismiss: () => void;
+}
 
 interface WorkspaceExplorerProps {
   tree: WorkspaceNode[];
@@ -7,6 +16,8 @@ interface WorkspaceExplorerProps {
   workspacePath?: string;
   activeFile: string;
   onSelect: (filePath: string) => void;
+  rename?: FileRename;
+  onEntryMenu: (entry: WorkspaceEntry, position: { x: number; y: number }) => void;
   onExpand?: (directory: string) => void;
   syncLabel: string;
   onSync?: () => void;
@@ -53,17 +64,99 @@ const FILE_ICONS = [
 ];
 const DEFAULT_FILE_ICON = { glyph: '\uea7b', tone: 'muted' };
 
+function InlineFileRename({
+  originalName,
+  folder,
+  className,
+  style,
+  icon,
+  rename,
+  onCancel,
+}: {
+  originalName: string;
+  folder: boolean;
+  className: string;
+  style: CSSProperties;
+  icon: ReactNode;
+  rename: FileRename;
+  onCancel: () => void;
+}): JSX.Element {
+  const input = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState(originalName);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const message = rename.blockedMessage ?? error;
+
+  useEffect(() => {
+    const field = input.current;
+    if (!field) return;
+    field.focus();
+    const extension = folder ? -1 : originalName.lastIndexOf('.');
+    field.setSelectionRange(0, extension > 0 ? extension : originalName.length);
+  }, [folder, originalName]);
+
+  return (
+    <div className="file-rename" style={style} aria-busy={busy}>
+      <div className={className + ' file-entry-rename'}>
+        {icon}
+        <input
+          ref={input}
+          aria-label={rename.label}
+          aria-invalid={Boolean(message)}
+          aria-describedby={message ? 'workspace-rename-error' : undefined}
+          value={name}
+          readOnly={busy}
+          onBlur={() => {
+            if (!busy) rename.onDismiss();
+          }}
+          onChange={event => {
+            setName(event.target.value);
+            setError('');
+          }}
+          onKeyDown={async event => {
+            if (event.nativeEvent.isComposing || (event.key !== 'Escape' && event.key !== 'Enter')) return;
+            event.preventDefault();
+            if (busy) return;
+            if (event.key === 'Escape' || name === originalName) {
+              onCancel();
+              return;
+            }
+            if (!name.trim() || rename.blockedMessage) return;
+            setBusy(true);
+            setError('');
+            try {
+              await rename.onRename(name);
+              rename.onDismiss();
+            } catch (failure) {
+              setError(failure instanceof Error ? failure.message : String(failure));
+              setBusy(false);
+            }
+          }}
+        />
+      </div>
+      {message && (
+        <p id="workspace-rename-error" className="file-rename-error" role="alert">
+          {message}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function WorkspaceExplorer({
   tree,
   hasWorkspace,
   activeFile,
   onSelect,
+  rename,
+  onEntryMenu,
   onExpand,
   onSync,
   syncLabel,
   workspacePath,
   messages,
 }: WorkspaceExplorerProps): JSX.Element {
+  const focusFile = useRef<string>();
   const roots = useMemo(() => buildTree(tree), [tree]);
   const topLevelDirs = new Set(roots.filter(node => node.type === 'dir').map(node => node.path));
   const [expanded, setExpanded] = useState<Set<string>>(() => (onExpand ? new Set() : topLevelDirs));
@@ -79,47 +172,76 @@ export function WorkspaceExplorer({
   };
 
   const renderNode = (node: TreeNode, depth: number): JSX.Element => {
-    const style = { '--tree-depth': depth } as React.CSSProperties;
-    if (node.type === 'dir') {
-      const isExpanded = expanded.has(node.path);
-      return (
-        <Fragment key={node.path}>
-          <button
-            className="file-entry file-entry-dir"
-            style={style}
-            type="button"
-            onClick={() => toggle(node.path)}
-            aria-expanded={isExpanded}
-            title={node.path}
-          >
-            <span className="workspace-glyph tree-disclosure" aria-hidden="true">
-              {isExpanded ? '\ueab4' : '\ueab6'}
-            </span>
-            <span className="workspace-glyph tree-icon" data-tone="folder" aria-hidden="true">
-              {isExpanded ? '\ueaf7' : '\uea83'}
-            </span>
-            <span className="tree-name">{node.name}</span>
-          </button>
-          {isExpanded && node.children.map(child => renderNode(child, depth + 1))}
-        </Fragment>
-      );
-    }
+    const style = { '--tree-depth': depth } as CSSProperties;
+    const folder = node.type === 'dir';
+    const isExpanded = expanded.has(node.path);
     const extension = node.name.split('.').at(-1)?.toLowerCase() ?? '';
-    const icon = FILE_ICONS.find(item => item.extensions.includes(extension)) ?? DEFAULT_FILE_ICON;
-    return (
-      <button
-        className={'file-entry' + (node.path === activeFile ? ' active' : '')}
-        style={style}
-        key={node.path}
-        type="button"
-        title={node.path}
-        onClick={() => onSelect(node.path)}
-      >
+    const icon = folder
+      ? { glyph: isExpanded ? '\ueaf7' : '\uea83', tone: 'folder' }
+      : (FILE_ICONS.find(item => item.extensions.includes(extension)) ?? DEFAULT_FILE_ICON);
+    const rowIcons = (
+      <>
+        {folder && (
+          <span className="workspace-glyph tree-disclosure" aria-hidden="true">
+            {isExpanded ? '\ueab4' : '\ueab6'}
+          </span>
+        )}
         <span className="workspace-glyph tree-icon" data-tone={icon.tone} aria-hidden="true">
           {icon.glyph}
         </span>
-        <span className="tree-name">{node.name}</span>
-      </button>
+      </>
+    );
+    const className = 'file-entry' + (folder ? ' file-entry-dir' : node.path === activeFile ? ' active' : '');
+    const showMenu = (x: number, y: number): void => {
+      onEntryMenu({ path: node.path, type: node.type }, { x: Math.floor(x), y: Math.floor(y) });
+    };
+    return (
+      <Fragment key={node.path}>
+        {rename?.file === node.path ? (
+          <InlineFileRename
+            originalName={node.name}
+            folder={folder}
+            className={className}
+            style={style}
+            icon={rowIcons}
+            rename={rename}
+            onCancel={() => {
+              focusFile.current = node.path;
+              rename.onDismiss();
+            }}
+          />
+        ) : (
+          <button
+            ref={element => {
+              if (element && focusFile.current === node.path) {
+                focusFile.current = undefined;
+                element.focus();
+              }
+            }}
+            className={className}
+            style={style}
+            type="button"
+            title={node.path}
+            aria-expanded={folder ? isExpanded : undefined}
+            aria-haspopup="menu"
+            onClick={() => (folder ? toggle(node.path) : onSelect(node.path))}
+            onContextMenu={event => {
+              event.preventDefault();
+              showMenu(event.clientX, event.clientY);
+            }}
+            onKeyDown={event => {
+              if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+              event.preventDefault();
+              const bounds = event.currentTarget.getBoundingClientRect();
+              showMenu(bounds.left, bounds.bottom);
+            }}
+          >
+            {rowIcons}
+            <span className="tree-name">{node.name}</span>
+          </button>
+        )}
+        {folder && isExpanded && node.children.map(child => renderNode(child, depth + 1))}
+      </Fragment>
     );
   };
 

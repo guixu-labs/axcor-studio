@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import http from 'node:http';
 import net, { type AddressInfo } from 'node:net';
 import path from 'node:path';
-import { launchWorkbench, workbenchPage } from './launch';
+import { launchWorkbench, selectFileMenuItem, workbenchPage } from './launch';
 
 test('opens an SSH workspace, saves and runs remotely, then reconnects with its draft and log cursor', async () => {
   await exerciseRemoteWorkspace(false);
@@ -91,6 +91,8 @@ child.on('exit', code => process.exit(code ?? 1));
   const file = path.join(workspace, 'workflow.yaml');
   await writeFile(file, 'name: initial\n');
   await mkdir(path.join(workspace, 'nested'));
+  await mkdir(path.join(workspace, 'folder-menu', 'child'), { recursive: true });
+  await writeFile(path.join(workspace, 'folder-menu', 'child', 'leaf.txt'), 'leaf');
   await writeFile(path.join(workspace, 'nested', 'existing.txt'), 'existing');
   // Exercise the desktop SSH process boundary with the real file helper and a
   // TCP forwarder. A real host and SSH credentials are not required in CI.
@@ -470,7 +472,70 @@ net.createServer(socket => {
     await explorer.getByRole('button', { name: 'workflow.yaml', exact: true }).click();
     await expect(page.getByRole('tab', { name: 'workflow.yaml' })).toBeVisible();
     await folder.click();
-    await expect(explorer.getByRole('button', { name: 'existing.txt' })).toBeVisible();
+    const existingFile = explorer.getByRole('button', { name: 'existing.txt' });
+    await expect(existingFile).toBeVisible();
+    const copied = await selectFileMenuItem(app, '复制路径', () => existingFile.click({ button: 'right' }));
+    expect(copied.copied).toBe(path.posix.join(workspace, 'nested', 'existing.txt'));
+    await existingFile.click();
+    await expect(page.getByRole('tab', { name: 'existing.txt', exact: true })).toBeVisible();
+    await selectFileMenuItem(app, '重命名', () => existingFile.click({ button: 'right' }));
+    const renameField = explorer.getByRole('textbox', { name: '文件名' });
+    await renameField.fill('renamed.txt');
+    await renameField.press('Enter');
+    await expect(renameField).toHaveCount(0);
+    await expect(existingFile).toHaveCount(0);
+    const renamed = explorer.getByRole('button', { name: 'renamed.txt', exact: true });
+    await expect(renamed).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'renamed.txt', exact: true })).toBeVisible();
+    await page.locator('.monaco-editor').click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.insertText('edited after rename');
+    await expect(page.locator('.view-lines')).toHaveText('edited after rename');
+    await expect(page.getByRole('tab', { name: 'renamed.txt', exact: true })).toHaveAttribute(
+      'aria-description',
+      '有未保存的修改',
+    );
+    await page.keyboard.press('ControlOrMeta+s');
+    await expect
+      .poll(() => readFile(path.join(workspace, 'nested', 'renamed.txt'), 'utf8'))
+      .toBe('edited after rename');
+    await selectFileMenuItem(app, '删除', () => renamed.click({ button: 'right' }));
+    const remove = page.getByRole('dialog', { name: '删除', exact: true });
+    await remove.getByRole('button', { name: '删除', exact: true }).click();
+    await expect(remove).toBeHidden();
+    await expect(renamed).toHaveCount(0);
+    await expect(stat(path.join(workspace, 'nested', 'renamed.txt'))).rejects.toMatchObject({ code: 'ENOENT' });
+    const folderMenu = explorer.getByRole('button', { name: 'folder-menu', exact: true });
+    const absoluteFolder = await selectFileMenuItem(app, '复制路径', () => folderMenu.click({ button: 'right' }));
+    expect(absoluteFolder.copied).toBe(path.posix.join(workspace, 'folder-menu'));
+    await folderMenu.click();
+    await explorer.getByRole('button', { name: 'child', exact: true }).click();
+    await explorer.getByRole('button', { name: 'leaf.txt', exact: true }).click();
+    const leafTab = page.getByRole('tab', { name: 'leaf.txt', exact: true });
+    await expect(leafTab).toBeVisible();
+    await page.locator('.monaco-editor').click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.insertText('remote draft');
+    await expect(leafTab).toHaveAttribute('aria-description', '有未保存的修改');
+    await selectFileMenuItem(app, '重命名', () => folderMenu.click({ button: 'right' }));
+    const folderName = explorer.getByRole('textbox', { name: '文件夹名称' });
+    await folderName.fill('folder-moved');
+    await folderName.press('Enter');
+    const movedFolder = explorer.getByRole('button', { name: 'folder-moved', exact: true });
+    await expect(movedFolder).toBeVisible();
+    await expect(leafTab).toHaveAttribute('aria-description', '有未保存的修改');
+    await expect(page.locator('.view-lines')).toHaveText('remote draft');
+    const leaf = path.join(workspace, 'folder-moved', 'child', 'leaf.txt');
+    expect(await readFile(leaf, 'utf8')).toBe('leaf');
+    await page.locator('.monaco-editor').click();
+    await page.keyboard.press('ControlOrMeta+s');
+    await expect.poll(() => readFile(leaf, 'utf8')).toBe('remote draft');
+    await selectFileMenuItem(app, '删除文件夹', () => movedFolder.click({ button: 'right' }));
+    const folderDelete = page.getByRole('dialog', { name: '删除文件夹', exact: true });
+    await folderDelete.getByRole('button', { name: '删除文件夹', exact: true }).click();
+    await expect(folderDelete).toBeHidden();
+    await expect(movedFolder).toHaveCount(0);
+    await expect(stat(path.join(workspace, 'folder-moved'))).rejects.toMatchObject({ code: 'ENOENT' });
     await writeFile(file, 'name: changed outside Axcor');
     await writeFile(path.join(workspace, 'new-remote.md'), '# New remote file');
     await explorer.getByRole('button', { name: '同步', exact: true }).click();

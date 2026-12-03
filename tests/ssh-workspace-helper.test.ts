@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -81,6 +81,33 @@ test(
         { name: 'ci.yml', path: '.github/workflows/ci.yml', type: 'file' },
       ]);
       assert.equal((await request('read', { path: '.github/workflows/ci.yml' })).value.content, 'name: CI');
+      const hiddenFile = '.github/workflows/ci.yml';
+      assert.match(
+        (await request('rename', { path: hiddenFile, name: '../moved.yml' })).error,
+        /valid file name|Invalid/,
+      );
+      assert.match((await request('delete', { path: 'alias.yml' })).error, /regular files/);
+      await writeFile(path.join(scratch, '.github', 'workflows', 'exists.yml'), 'exists');
+      assert.match((await request('rename', { path: hiddenFile, name: 'exists.yml' })).error, /already exists/);
+      assert.equal((await request('read', { path: hiddenFile })).value.content, 'name: CI');
+      assert.equal((await request('read', { path: '.github/workflows/exists.yml' })).value.content, 'exists');
+      assert.deepEqual(await request('rename', { path: hiddenFile, name: 'CI.yml' }), { value: null });
+      assert.ok((await readdir(path.join(scratch, '.github', 'workflows'))).includes('CI.yml'));
+      assert.deepEqual(await request('delete', { path: '.github/workflows/CI.yml' }), { value: null });
+      assert.ok((await request('read', { path: '.github/workflows/CI.yml' })).error);
+      await mkdir(path.join(scratch, 'folder', 'nested'), { recursive: true });
+      await writeFile(path.join(scratch, 'folder', 'nested', 'note.txt'), 'note');
+      await symlink(path.join(scratch, 'sibling'), path.join(scratch, 'folder', 'link'));
+      assert.match(
+        (await request('rename', { path: 'folder', name: 'sibling', type: 'dir' })).error,
+        /already exists/,
+      );
+      const beforeFolderRename = await request('read', { path: 'folder/nested/note.txt' });
+      assert.deepEqual(await request('rename', { path: 'folder', name: 'renamed', type: 'dir' }), { value: null });
+      assert.deepEqual(await request('read', { path: 'renamed/nested/note.txt' }), beforeFolderRename);
+      assert.deepEqual(await request('delete', { path: 'renamed', type: 'dir' }), { value: null });
+      assert.ok((await request('list', { path: 'renamed' })).error);
+      assert.deepEqual(await request('list', { path: 'sibling' }), { value: [] });
       assert.ok((await request('list', { path: '../' })).error);
       const { value: original } = await request('read', { path: 'workflow.yml' });
       assert.equal(original.content, 'original');

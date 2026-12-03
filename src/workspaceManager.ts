@@ -1,4 +1,4 @@
-import { dialog, ipcMain, type WebContents } from 'electron';
+import { BrowserWindow, clipboard, dialog, ipcMain, Menu, type WebContents } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { stopAllExecutionPolls } from './executionBackend/events';
@@ -10,7 +10,11 @@ import {
   type SshHostEntry,
   type Workspace,
   type WorkspaceFile,
+  type WorkspaceEntry,
+  type WorkspaceEntryAction,
   type WorkspaceFileChange,
+  type WorkspaceEntryMenuLabels,
+  type WorkspaceEntryMutation,
 } from './shared/workspace';
 import { hideInsight, localInsightTarget, type InsightTarget } from './observability/insightView';
 import { listSshHosts, saveSshHost } from './remoteWorkspace/sshConfig';
@@ -18,7 +22,7 @@ import { listDockerContainers } from './remoteWorkspace/dockerWorkspace';
 import { resolveSshPassword, validateSshPassword } from './remoteWorkspace/sshPassword';
 import { validateSshTarget, type SshTarget } from './remoteWorkspace/sshTransport';
 import { SshWorkspace, validateRemoteConfig, type RemoteWorkspaceScripts } from './remoteWorkspace/sshWorkspace';
-import { listWorkspaceDirectory, type WorkspaceNode } from './workspaceFiles';
+import { listWorkspaceDirectory, mutateLocalWorkspaceEntry, type WorkspaceNode } from './workspaceFiles';
 
 function localWorkspace(root: string): Workspace {
   return { kind: 'local', id: 'local:' + root, root };
@@ -172,6 +176,33 @@ export class WorkspaceManager {
     return listWorkspaceDirectory(workspace.root, localDirectory.split(path.sep).join('/'));
   }
 
+  async mutateEntry(id: string, entry: WorkspaceEntry, mutation: WorkspaceEntryMutation): Promise<void> {
+    const workspace = this.assertCurrent(id);
+    const { path: file, type } = entry;
+    if (type !== 'file' && type !== 'dir') throw new Error('Invalid workspace entry type.');
+    if (mutation.kind !== 'rename' && mutation.kind !== 'delete') throw new Error('Invalid file action.');
+    const name = mutation.kind === 'rename' ? mutation.name : undefined;
+    if (
+      mutation.kind === 'rename' &&
+      (typeof name !== 'string' ||
+        !name.trim() ||
+        name === '.' ||
+        name === '..' ||
+        name.includes('/') ||
+        name.includes('\\') ||
+        name.includes('\0') ||
+        (workspace.kind === 'local' && process.platform === 'win32' && /[<>:"|?*]|[. ]$/.test(name)))
+    ) {
+      throw new Error('Enter a valid file name without a path.');
+    }
+    if (workspace.kind === 'ssh') {
+      await this.remote(id, mutation.kind, { path: file, name, type });
+      return;
+    }
+    const relative = path.relative(workspace.root, this.localPath(workspace.root, file));
+    await mutateLocalWorkspaceEntry(workspace.root, { path: relative, type }, name);
+  }
+
   async read(id: string, file: string): Promise<WorkspaceFile> {
     const workspace = this.assertCurrent(id);
     if (workspace.kind === 'ssh') return this.remote(id, 'read', { path: file });
@@ -290,6 +321,40 @@ export class WorkspaceManager {
       guard(event);
       return this.list(id, directory);
     });
+    ipcMain.handle(
+      'workspace:show-entry-menu',
+      (event, id: string, file: string, position: { x: number; y: number }, labels: WorkspaceEntryMenuLabels) => {
+        guard(event);
+        const workspace = this.assertCurrent(id);
+        const window = BrowserWindow.fromWebContents(event.sender);
+        if (!window) return null;
+        if (file.split('/').some(part => !part || part === '.' || part === '..' || part.includes('\0'))) {
+          throw new Error('Invalid workspace file path.');
+        }
+        const absolutePath =
+          workspace.kind === 'local' ? this.localPath(workspace.root, file) : path.posix.join(workspace.root, file);
+        return new Promise<WorkspaceEntryAction | null>(resolve => {
+          const menu = Menu.buildFromTemplate([
+            ...(labels.open
+              ? [{ label: labels.open, click: () => resolve('open') }, { type: 'separator' as const }]
+              : []),
+            { label: labels.copyPath, click: () => clipboard.writeText(absolutePath) },
+            { label: labels.copyRelativePath, click: () => clipboard.writeText(file) },
+            { type: 'separator' },
+            { label: labels.rename, click: () => resolve('rename') },
+            { label: labels.delete, click: () => resolve('delete') },
+          ]);
+          menu.popup({ window, x: position.x, y: position.y, callback: () => resolve(null) });
+        });
+      },
+    );
+    ipcMain.handle(
+      'workspace:mutate-entry',
+      (event, id: string, entry: WorkspaceEntry, mutation: WorkspaceEntryMutation) => {
+        guard(event);
+        return this.mutateEntry(id, entry, mutation);
+      },
+    );
     ipcMain.handle('workspace:read-file', (event, id: string, file: string) => {
       guard(event);
       return this.read(id, file);

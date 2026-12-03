@@ -64,6 +64,19 @@ export interface Messages {
   chooseImage: string;
   removeImage: string;
   emptyWorkspace: string;
+  openFile: string;
+  folderNameInput: string;
+  deleteFolder: string;
+  deleteFolderMessage: string;
+  deleteFolderDrafts: string;
+  copyPath: string;
+  copyRelativePath: string;
+  renameFile: string;
+  deleteFile: string;
+  fileNameInput: string;
+  deleteFileMessage: string;
+  saveBeforeFileAction: string;
+  waitForFileOperation: string;
   openFileHint: string;
   graphAdvanced: string;
   cliWrapper: string;
@@ -305,6 +318,19 @@ export const messages: Record<LocaleId, Messages> = {
     chooseImage: '选择图片',
     removeImage: '移除',
     emptyWorkspace: '工作区为空',
+    openFile: '打开文件',
+    folderNameInput: '文件夹名称',
+    deleteFolder: '删除文件夹',
+    deleteFolderMessage: '此操作将永久删除该文件夹及其中的所有内容。',
+    deleteFolderDrafts: '文件夹内的未保存改动也会丢弃。',
+    copyPath: '复制路径',
+    copyRelativePath: '复制相对路径',
+    renameFile: '重命名',
+    deleteFile: '删除',
+    fileNameInput: '文件名',
+    deleteFileMessage: '此操作将永久删除该文件。',
+    saveBeforeFileAction: '请先保存或放弃该文件的未保存改动。',
+    waitForFileOperation: '请等待正在进行的文件操作结束后再试。',
     runProgramPath: '运行文件',
     graphDefault: '使用 Graph 配置',
     graphReviewer: 'Reviewer',
@@ -486,6 +512,19 @@ export const messages: Record<LocaleId, Messages> = {
     chooseImage: 'Choose image',
     removeImage: 'Remove',
     emptyWorkspace: 'Workspace is empty',
+    openFile: 'Open File',
+    folderNameInput: 'Folder name',
+    deleteFolder: 'Delete Folder',
+    deleteFolderMessage: 'This permanently deletes the folder and everything in it.',
+    deleteFolderDrafts: 'Unsaved changes in this folder will also be discarded.',
+    copyPath: 'Copy Path',
+    copyRelativePath: 'Copy Relative Path',
+    renameFile: 'Rename',
+    deleteFile: 'Delete',
+    fileNameInput: 'File name',
+    deleteFileMessage: 'This permanently deletes the file.',
+    saveBeforeFileAction: 'Save or discard the file’s unsaved changes first.',
+    waitForFileOperation: 'Wait for the current file operation to finish and try again.',
     runProgramPath: 'Program file',
     graphDefault: 'Use Graph configuration',
     graphReviewer: 'Reviewer',
