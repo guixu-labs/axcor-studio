@@ -29,6 +29,8 @@ uv tool install --python 3.12 "$axcor_release_url/workflow_controller_kernel-1.0
 
 升级由 uv 管理的旧工具时，可在安装命令中加 `--force` 替换旧的命令入口。确认运行服务的用户能在 `PATH` 找到新命令，并能执行 `workflow-controller serve --help`。如果旧 Controller 仍在运行，先停止它，再连接 Studio。
 
+Studio 自动启动本地 Workflow Controller 时，首次会创建并使用 `~/Axcor Studio` 作为服务工作目录。Controller 从该目录读取可选的 `workflow-controller-config.yaml`，并将日志和运行记录写入该目录下的 `.workflow-controller/`。用户主目录里的旧配置和运行记录保留在原处，需要继续使用时可按当前 Controller 版本单独迁移。
+
 ### 运行第一个 Agent 会话
 
 1. 在启动页点击「打开本地工作区」，选择一个本地目录。在「设置 → 模型供应商」配置一个可用模型。

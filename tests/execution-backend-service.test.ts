@@ -14,6 +14,7 @@ import { serviceSpawnError } from '../src/serviceStartupError';
 
 const FAKE_SERVER = `
 const http = require('http');
+if (require('node:fs').existsSync('workflow-controller-config.yaml')) process.exit(8);
 const args = process.argv.slice(2);
 const [command, hostFlag, host, portFlag, portValue] = args;
 const port = Number(portValue);
@@ -21,6 +22,7 @@ if (args.length !== 5 || command !== 'serve' || hostFlag !== '--host' || host !=
     || portFlag !== '--port' || !Number.isInteger(port) || port < 1 || port > 65535) process.exit(1);
 const server = http.createServer((req, res) => {
   res.setHeader('Content-Type', 'application/json');
+  if (req.url === '/fixture/cwd') { res.end(JSON.stringify(process.cwd())); return; }
   if (req.method === 'GET' && req.url === '/api/v1/runs') { res.end(JSON.stringify({ runs: [] })); return; }
   if (req.method === 'GET' && req.url === '/api/v1/sessions') { res.end(JSON.stringify([])); return; }
   res.statusCode = 404; res.end(JSON.stringify({ detail: 'nf' }));
@@ -85,6 +87,11 @@ test('execution backend lifecycle', async t => {
     `#!/bin/sh\nexec node "${path.join(binDir, 'fake-server.js')}" "$@"\n`,
     { mode: 0o755 },
   );
+  const home = path.join(binDir, 'home');
+  const cwd = path.join(home, 'Axcor Studio');
+  await fs.mkdir(home);
+  await fs.writeFile(path.join(home, 'workflow-controller-config.yaml'), 'legacy config');
+  t.mock.method(os, 'homedir', () => home);
   const originalPath = process.env.PATH;
   t.after(async () => {
     stopExecutionBackendIfStarted();
@@ -92,12 +99,27 @@ test('execution backend lifecycle', async t => {
     await fs.rm(binDir, { recursive: true, force: true });
   });
 
-  await t.test('stops the instance it started on quit', async () => {
+  await t.test('reports a startup directory error before spawning', async () => {
+    await fs.writeFile(cwd, 'occupied');
+    try {
+      await assert.rejects(ensureExecutionBackendRunning(undefined, String(await freePort())), {
+        reason: 'launch-error',
+        detail: /Axcor Studio/,
+      });
+    } finally {
+      await fs.unlink(cwd);
+    }
+  });
+
+  await t.test('creates its dedicated directory on retry and stops the instance on quit', async () => {
     process.env.PATH = binDir + ':' + (process.env.PATH ?? '');
     const port = String(await freePort());
     const url = `http://127.0.0.1:${port}`;
     assert.equal(await ensureExecutionBackendRunning(undefined, port), true);
     assert.equal(await isExecutionBackendReachable(url), true);
+    const response = await fetch(url + '/fixture/cwd');
+    assert.equal(await response.json(), await fs.realpath(cwd));
+    assert.equal(await fs.readFile(path.join(home, 'workflow-controller-config.yaml'), 'utf8'), 'legacy config');
     stopExecutionBackendIfStarted();
     assert.equal(await unreachable(url), true);
   });

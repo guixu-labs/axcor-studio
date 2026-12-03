@@ -9,6 +9,9 @@ import type { AddressInfo } from 'node:net';
 
 const FAKE_BACKEND_SERVER = `
 const http = require('http');
+const fs = require('node:fs');
+if (fs.existsSync('workflow-controller-config.yaml')) process.exit(8);
+fs.writeFileSync('fixture-cwd', process.cwd());
 const args = process.argv.slice(2);
 if (args[0] !== 'serve' || args[1] !== '--host' || args[2] !== '127.0.0.1' || args.length !== 5) process.exit(2);
 const portIndex = args.indexOf('--port');
@@ -50,6 +53,7 @@ test.describe('execution backend auto-start', () => {
   let window: Page;
   let binDir: string;
   let backendPort: number;
+  let home: string;
 
   test.beforeAll(async () => {
     binDir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-autostart-'));
@@ -75,7 +79,15 @@ test.describe('execution backend auto-start', () => {
   });
 
   test.beforeEach(async () => {
-    const env = { ...process.env, PATH: binDir + path.delimiter + (process.env.PATH ?? '') };
+    home = test.info().outputPath('home');
+    await fs.mkdir(home, { recursive: true });
+    await fs.writeFile(path.join(home, 'workflow-controller-config.yaml'), 'legacy config');
+    const env = {
+      ...process.env,
+      HOME: home,
+      USERPROFILE: home,
+      PATH: binDir + path.delimiter + (process.env.PATH ?? ''),
+    };
     app = await launchWorkbench({
       args: ['--no-sandbox', `--user-data-dir=${test.info().outputPath('profile')}`],
       executionUrl: `http://127.0.0.1:${backendPort}`,
@@ -98,6 +110,9 @@ test.describe('execution backend auto-start', () => {
     await window.getByRole('button', { name: '运行', exact: true }).click();
     await expect(window.getByRole('option', { name: /auto-started/ })).toBeVisible({ timeout: 20_000 });
     await expect(window.locator('.run-list-error')).toHaveCount(0);
+    const cwd = path.join(home, 'Axcor Studio');
+    expect(await fs.readFile(path.join(cwd, 'fixture-cwd'), 'utf8')).toBe(await fs.realpath(cwd));
+    expect(await fs.readFile(path.join(home, 'workflow-controller-config.yaml'), 'utf8')).toBe('legacy config');
     // Quitting the workbench must stop the instance it started.
     await app.close();
     app = undefined as unknown as ElectronApplication;
