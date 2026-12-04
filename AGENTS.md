@@ -35,3 +35,17 @@ Git 提交信息的首行和 PR 标题统一使用 `type: subject`。需要说�
 带范围的示例为 `fix(ssh): 修复远程工作区重连失败`。
 
 Git 提交信息不得包含 `Co-authored-by` 等 Agent 协作署名。
+
+## Agent skills
+
+### Issue tracker
+
+使用 `guixu-labs/axcor-studio` 的 GitHub Issues 跟踪任务。详见 [Issue tracker](docs/agents/issue-tracker.md)。
+
+### Triage labels
+
+使用默认的五个分诊标签。详见[分诊标签](docs/agents/triage-labels.md)。
+
+### Domain docs
+
+采用单上下文布局。详见[领域文档](docs/agents/domain.md)。
