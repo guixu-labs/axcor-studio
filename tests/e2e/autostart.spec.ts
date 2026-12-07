@@ -14,6 +14,7 @@ if (fs.existsSync('workflow-controller-config.yaml')) process.exit(8);
 fs.writeFileSync('fixture-cwd', process.cwd());
 const args = process.argv.slice(2);
 if (args[0] !== 'serve' || args[1] !== '--host' || args[2] !== '127.0.0.1' || args.length !== 5) process.exit(2);
+if (args.includes('--insight') || process.env.WORKFLOW_CONTROLLER_INSIGHT_PORT !== undefined) process.exit(2);
 const portIndex = args.indexOf('--port');
 const port = Number(portIndex >= 0 ? args[portIndex + 1] : 18600);
 const server = http.createServer((req, res) => {

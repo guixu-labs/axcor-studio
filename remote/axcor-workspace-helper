@@ -264,6 +264,11 @@ def remote_service(action, port):
         env['PATH'] = os.pathsep.join((env.get('PATH', os.defpath), os.path.join(home, '.local', 'bin')))
         if service == 'insight':
             env['PATH'] = insight_launch_path(home, env)
+        else:
+            data_home = env.get('XDG_DATA_HOME') or os.path.join(home, '.local', 'share')
+            uv_tools = env.get('UV_TOOL_DIR') or os.path.join(data_home, 'uv', 'tools')
+            env['PATH'] = os.pathsep.join((env['PATH'], os.path.join(uv_tools, 'workflow-controller-kernel', 'bin'),
+                                          os.path.join(uv_tools, 'workflow-controller', 'bin')))
         executable = shutil.which(executable_name, path=env['PATH'])
         if not executable:
             return 'missing-command'

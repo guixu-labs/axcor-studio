@@ -49,10 +49,20 @@ function spawnExecutionBackend(port: string): Promise<BackendProcess> {
   // GUI-launched Electron has a minimal PATH, so append the well-known user
   // tool locations after the inherited PATH (which may itself be augmented,
   // e.g. by tests injecting a fixture binary first).
-  const pathPrefix = [home + '/.local/bin', '/usr/local/bin'].join(':');
+  const uvTools =
+    process.env.UV_TOOL_DIR ||
+    path.join(process.env.XDG_DATA_HOME || path.join(home, '.local', 'share'), 'uv', 'tools');
   const env = {
     ...process.env,
-    PATH: (process.env.PATH ?? '') + ':' + pathPrefix,
+    PATH: [
+      process.env.PATH,
+      path.join(home, '.local', 'bin'),
+      '/usr/local/bin',
+      path.join(uvTools, 'workflow-controller-kernel', 'bin'),
+      path.join(uvTools, 'workflow-controller', 'bin'),
+    ]
+      .filter(Boolean)
+      .join(path.delimiter),
   };
   return new Promise((resolve, reject) => {
     const child = spawn(EXECUTION_BACKEND_COMMAND, ['serve', '--host', '127.0.0.1', '--port', port], {
