@@ -3,15 +3,17 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { stopAllExecutionPolls } from './executionBackend/events';
-import { setRemoteBackend } from './executionBackend/http';
+import { hasActiveRunInWorkspace, setRemoteBackend } from './executionBackend/http';
 import type { CreateRunInput, WorkflowVersion } from './shared/protocol';
 import {
   DEFAULT_REMOTE_INSIGHT_PORT,
   type RemoteWorkspaceConfig,
   type SshHostEntry,
   type Workspace,
+  type WorkspaceCommitResult,
   type WorkspaceFile,
   type WorkspaceFileChange,
+  type WorkspaceVersions,
 } from './shared/workspace';
 import { hideInsight, localInsightTarget, type InsightTarget } from './observability/insightView';
 import { listSshHosts, saveSshHost } from './remoteWorkspace/sshConfig';
@@ -20,6 +22,13 @@ import { resolveSshPassword, validateSshPassword } from './remoteWorkspace/sshPa
 import { validateSshTarget, type SshTarget } from './remoteWorkspace/sshTransport';
 import { SshWorkspace, validateRemoteConfig, type RemoteWorkspaceScripts } from './remoteWorkspace/sshWorkspace';
 import { listWorkspaceDirectory, type WorkspaceNode } from './workspaceFiles';
+import {
+  checkoutWorkspaceVersion,
+  commitWorkspaceVersion,
+  initWorkspaceGit,
+  listWorkspaceVersions,
+  stageWorkspaceChanges,
+} from './workflowCheckout';
 
 function localWorkspace(root: string): Workspace {
   return { kind: 'local', id: 'local:' + root, root };
@@ -322,6 +331,57 @@ export class WorkspaceManager {
     ipcMain.handle('workspace:get', event => {
       guard(event);
       return this.workspace;
+    });
+    ipcMain.handle('workspace:list-versions', async (event, id: string) => {
+      guard(event);
+      const workspace = this.assertCurrent(id);
+      if (workspace.kind === 'ssh') return this.remote<WorkspaceVersions | null>(id, 'list-versions');
+      return listWorkspaceVersions(workspace.root);
+    });
+    ipcMain.handle('workspace:init-git', (event, id: string) => {
+      guard(event);
+      return this.change(async () => {
+        const workspace = this.assertCurrent(id);
+        if (workspace.kind === 'ssh') await this.remote(id, 'init-git');
+        else await initWorkspaceGit(workspace.root);
+      });
+    });
+    ipcMain.handle('workspace:stage-changes', (event, id: string) => {
+      guard(event);
+      return this.change(async () => {
+        const workspace = this.assertCurrent(id);
+        if (workspace.kind === 'ssh') await this.remote(id, 'stage-changes');
+        else await stageWorkspaceChanges(workspace.root);
+      });
+    });
+    ipcMain.handle(
+      'workspace:commit-version',
+      (event, id: string, message: string, branch?: string, tag?: string) => {
+        guard(event);
+        return this.change(async () => {
+          const workspace = this.assertCurrent(id);
+          if (workspace.kind === 'ssh')
+            return this.remote<WorkspaceCommitResult>(id, 'commit-version', { message, branch, tag });
+          return commitWorkspaceVersion(workspace.root, message, branch, tag);
+        });
+      },
+    );
+    ipcMain.handle('workspace:checkout-version', (event, id: string, kind: string, name: string) => {
+      guard(event);
+      return this.change(async () => {
+        const workspace = this.assertCurrent(id);
+        const paths = workspace.kind === 'ssh' ? path.posix : path;
+        if (
+          await hasActiveRunInWorkspace(directory => {
+            const relative = paths.relative(workspace.root, directory);
+            return !paths.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + paths.sep);
+          })
+        ) {
+          throw new Error('Wait for active runs in this workspace to finish before checking out a version.');
+        }
+        if (workspace.kind === 'ssh') await this.remote(id, 'checkout-version', { kind, name });
+        else await checkoutWorkspaceVersion(workspace.root, kind, name);
+      });
     });
     ipcMain.handle('workspace:list-tree', (event, id: string, directory?: string) => {
       guard(event);
