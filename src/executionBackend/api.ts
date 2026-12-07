@@ -1,4 +1,5 @@
-import type { Run, RunEvent, RunStatus } from '../shared/protocol';
+import type { Run, RunEvent, RunStatus, WorkflowVersion } from '../shared/protocol';
+import { eventPayloadRecord } from '../shared/run';
 import type { RunSession } from '../shared/executionBackendIpc';
 
 // API v1 wire types consumed by the workbench and their mappings to the shared protocol.
@@ -22,6 +23,7 @@ export interface BackendRun {
   error: string | null;
   member_count: number;
   running_count: number;
+  workflow_version?: unknown;
 }
 
 export interface BackendRunListResponse {
@@ -71,15 +73,63 @@ export function mapRunStatus(status: string): RunStatus {
 }
 
 export function mapRun(record: BackendRun): Run {
+  const workflowVersion = mapWorkflowVersion(record.workflow_version);
   return {
     id: record.run_id,
-    workflowId: record.label || record.program_ref || record.run_id,
+    workflowId: record.label || workflowVersion?.path || record.program_ref || record.run_id,
     status: mapRunStatus(record.status),
     createdAt: record.created_at,
     updatedAt: record.finished_at ?? record.reopened_at ?? record.created_at,
     runtimeId: 'workflow',
     memberCount: record.member_count,
     runningCount: record.running_count,
+    ...(workflowVersion && { workflowVersion }),
+  };
+}
+
+function nonemptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value : undefined;
+}
+
+function gitCommit(value: unknown): string | undefined {
+  return typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(value) ? value : undefined;
+}
+
+function gitPath(value: unknown): string | undefined {
+  const path = nonemptyString(value);
+  if (path?.includes('\0')) return undefined;
+  return path?.split('/').some(part => part === '' || part === '.' || part === '..') ? undefined : path;
+}
+
+function mapWorkflowVersion(raw: unknown): WorkflowVersion | undefined {
+  const record = eventPayloadRecord(raw);
+  if (!record) return undefined;
+  const { kind } = record;
+  if (kind !== 'commit' && kind !== 'draft' && kind !== 'unverified') return undefined;
+  const commit = gitCommit(record.commit);
+  const path = gitPath(record.path);
+  const repository = nonemptyString(record.repository);
+  const baseCommit = gitCommit(record.base_commit);
+  const reason = nonemptyString(record.reason);
+  const dependencies = Array.isArray(record.dependencies)
+    ? record.dependencies.flatMap(value => {
+        const dependency = eventPayloadRecord(value);
+        const path = gitPath(dependency?.path);
+        if (!path) return [];
+        const repository = nonemptyString(dependency?.repository);
+        const commit = gitCommit(dependency?.commit);
+        return [{ path, ...(repository && { repository }), ...(commit && { commit }) }];
+      })
+    : undefined;
+  const pinned = kind === 'commit' && commit && path && repository;
+  return {
+    kind: kind === 'commit' && !pinned ? 'unverified' : kind,
+    ...(pinned && { commit }),
+    ...(path && { path }),
+    ...(repository && { repository }),
+    ...(baseCommit && { baseCommit }),
+    ...(reason && { reason }),
+    ...(dependencies?.length && { dependencies }),
   };
 }
 

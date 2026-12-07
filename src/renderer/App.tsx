@@ -10,6 +10,7 @@ import {
   type SessionStartOptions,
 } from '../shared/protocol';
 import { isTerminalRun, runEventKey } from '../shared/run';
+import { EVIDENCE_DIRTY_WORKSPACE } from '../shared/runEvidence';
 import type { WorkspaceNode } from '../workspaceFiles';
 import { remoteWorkspaceLabel, type Workspace, type WorkspaceFileChange } from '../shared/workspace';
 import { remoteWorkspaceCopy } from './components/RemoteWorkspaceForm';
@@ -53,6 +54,12 @@ export default function App(): JSX.Element {
   const [workspaceError, setWorkspaceError] = useState<string>();
   const [startingRun, setStartingRun] = useState(false);
   const [exclusiveRun, setExclusiveRun] = useState(false);
+  const [isolationWarning, setIsolationWarning] = useState<'unsaved' | 'uncommitted'>();
+  const isolationWarningDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = isolationWarningDialog.current;
+    if (isolationWarning && dialog && !dialog.open) dialog.showModal();
+  }, [isolationWarning]);
   const [testCommand, setTestCommand] = useState('');
   const runInFlight = useRef(false);
   const [reviewRuns, setReviewRuns] = useState(false);
@@ -693,11 +700,17 @@ export default function App(): JSX.Element {
   const startRun = async (): Promise<void> => {
     if (!workspace) return;
     if (changingWorkspace.current || runInFlight.current || disconnected || reviewRuns) return;
+    const isolated = exclusiveRun && workspace.kind === 'local';
+    setExecutionError(undefined);
+    setIsolationWarning(undefined);
+    if (isolated && Object.keys(contents).some(isFileDirty)) {
+      setIsolationWarning('unsaved');
+      return;
+    }
     const scope = generation.current;
     runInFlight.current = true;
     setStartingRun(true);
     let submitted = false;
-    setExecutionError(undefined);
     let created: Run;
     try {
       if (runtime === 'session') {
@@ -723,7 +736,7 @@ export default function App(): JSX.Element {
         submitted = true;
         created = await client.createRun({
           workflowId: '',
-          ...(exclusiveRun && workspace.kind === 'local' ? { evidence: { testCommand } } : {}),
+          ...(isolated ? { evidence: { testCommand } } : {}),
           workspacePath: workspace.root,
           workspaceId: workspace.id,
           runtime,
@@ -753,7 +766,7 @@ export default function App(): JSX.Element {
         const relativeProgram = programPath.startsWith(workspace.root + '/')
           ? programPath.slice(workspace.root.length + 1)
           : programPath;
-        if (relativeProgram) await saveFile(relativeProgram);
+        if (!isolated && relativeProgram) await saveFile(relativeProgram);
         const variables = Object.fromEntries(
           graphVariables.filter(row => row.key.trim()).map(row => [row.key.trim(), row.value]),
         );
@@ -770,7 +783,7 @@ export default function App(): JSX.Element {
           workflowId: file,
           programPath: remote ? relativeProgram : programPath,
           format: GRAPH_WORKFLOW_FORMAT,
-          ...(exclusiveRun && workspace.kind === 'local' ? { evidence: { testCommand } } : {}),
+          ...(isolated ? { evidence: { testCommand } } : {}),
           workspacePath: workspace.root,
           workspaceId: workspace.id,
           content,
@@ -784,8 +797,10 @@ export default function App(): JSX.Element {
       }
     } catch (error) {
       if (scope === generation.current) {
-        setExecutionError(errorMessage(error));
-        if (remote && submitted && errorMessage(error).includes('AXCOR_RUN_UNCERTAIN')) {
+        const message = errorMessage(error);
+        if (isolated && message.includes(EVIDENCE_DIRTY_WORKSPACE)) setIsolationWarning('uncommitted');
+        else setExecutionError(message);
+        if (remote && submitted && message.includes('AXCOR_RUN_UNCERTAIN')) {
           setReviewRuns(true);
           setExecutionError(remoteCopy.checkRuns);
           await refreshRuns().catch(() => {});
@@ -1239,6 +1254,21 @@ export default function App(): JSX.Element {
             {t.save}
           </button>
         </div>
+      </dialog>
+      <dialog
+        className="workbench-dialog"
+        ref={isolationWarningDialog}
+        aria-labelledby="isolation-warning-title"
+        aria-describedby="isolation-warning-message"
+        onClose={() => setIsolationWarning(undefined)}
+      >
+        <h2 id="isolation-warning-title">{t.evidence.isolationBlocked}</h2>
+        <p id="isolation-warning-message">{isolationWarning && t.evidence[isolationWarning]}</p>
+        <form className="workbench-dialog-actions" method="dialog">
+          <button className="primary-button" type="submit">
+            {t.evidence.isolationHelpClose}
+          </button>
+        </form>
       </dialog>
       {settingsOpen && (
         <SettingsModal

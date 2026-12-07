@@ -2,6 +2,7 @@ import { launchWorkbench, workbenchPage } from './launch';
 import { test, expect } from '@playwright/test';
 import { type ElectronApplication, type Page } from 'playwright';
 import fs from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -35,6 +36,11 @@ test.describe('run configuration', () => {
       ].join('\n'),
     );
     await fs.writeFile(path.join(workspaceDir, 'notes.md'), '# Not a workflow\n');
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-C', workspaceDir, ...args], { encoding: 'utf8' }).trim();
+    git('init', '-q');
+    git('add', '.');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'first commit');
     backendServer = http.createServer((req, res) => {
       res.setHeader('Content-Type', 'application/json');
       let raw = '';
@@ -155,7 +161,8 @@ test.describe('run configuration', () => {
             kind: 'workflow',
             format: 'graph-yaml@1',
             status: isolated ? 'completed' : 'running',
-            program_ref: 'workflow.yaml',
+            program_ref:
+              capturedBodies.find(body => typeof body.program_path === 'string')?.program_path ?? 'workflow.yaml',
             params: {},
             label: postedLabel,
             work_dir: workDir,
@@ -229,6 +236,43 @@ test.describe('run configuration', () => {
     if (app) await app.close();
   });
 
+  test('explains unsaved and uncommitted changes before starting an isolated run', async () => {
+    const workflow = path.join(workspaceDir, 'workflow.yaml');
+    const original = await fs.readFile(workflow, 'utf8');
+    try {
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 640));
+      await window.locator('.file-list').getByRole('button', { name: 'workflow.yaml', exact: true }).click();
+      await window.locator('.monaco-editor').click();
+      await window.keyboard.press('ControlOrMeta+a');
+      await window.keyboard.insertText('workflow: isolated-draft');
+      await window.getByRole('button', { name: '运行', exact: true }).click();
+      await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
+      const run = window.getByRole('button', { name: '运行工作流' });
+      const warning = window.getByRole('dialog', { name: '无法启动隔离运行' });
+      await run.click();
+      await expect(warning).toContainText('编辑器中有未保存的改动');
+      await expect(warning).toBeInViewport();
+      await expect(warning.getByRole('button', { name: '关闭', exact: true })).toBeFocused();
+      expect(capturedBodies).toHaveLength(0);
+      expect(await fs.readFile(workflow, 'utf8')).toBe(original);
+      await window.keyboard.press('Escape');
+      await expect(warning).toBeHidden();
+      await expect(run).toBeFocused();
+
+      await window.locator('.monaco-editor').click();
+      await window.keyboard.press('ControlOrMeta+s');
+      await expect.poll(() => fs.readFile(workflow, 'utf8')).toContain('workflow: isolated-draft');
+      await run.click();
+      await expect(warning).toContainText('工作区有未提交的改动');
+      await expect(warning).toBeInViewport();
+      await warning.getByRole('button', { name: '关闭', exact: true }).click();
+      await expect(warning).toBeHidden();
+      expect(capturedBodies).toHaveLength(0);
+    } finally {
+      await fs.writeFile(workflow, original);
+    }
+  });
+
   test('shows exclusive changes and acceptance output for the submitted run', async () => {
     await window
       .locator('.file-list')
@@ -246,8 +290,8 @@ test.describe('run configuration', () => {
     await help.press('Enter');
     await expect(isolationHelp).toBeInViewport();
     await expect(isolationHelp).toContainText('绝对路径会原样使用');
-    await expect(isolationHelp).toContainText('相对路径从副本根目录解析');
-    await expect(isolationHelp).toContainText('.git、node_modules 和 .venv');
+    await expect(isolationHelp).toContainText('相对路径从检出的项目目录解析');
+    await expect(isolationHelp).toContainText('请先提交或暂存工作区改动');
     await window.keyboard.press('Escape');
     await expect(isolationHelp).toBeHidden();
     await expect(help).toBeFocused();

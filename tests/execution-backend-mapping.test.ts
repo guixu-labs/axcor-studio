@@ -50,6 +50,46 @@ test('mapRun prefers finished_at for updatedAt', () => {
   assert.equal(run.updatedAt, '2026-11-03T11:00:00+00:00');
 });
 
+test('mapRun uses the recorded commit and repository-relative paths', () => {
+  const commit = 'a'.repeat(40);
+  const workflow = mapRun({
+    ...baseRecord,
+    label: null,
+    workflow_version: {
+      kind: 'commit',
+      repository: 'https://github.com/team/workflows',
+      path: 'graphs/example.yaml',
+      commit,
+      dependencies: [{ path: 'graphs/agents/executor.yaml', commit }, { path: '../unsafe' }],
+    },
+  });
+  assert.equal(workflow.workflowId, 'graphs/example.yaml');
+  assert.deepEqual(workflow.workflowVersion, {
+    kind: 'commit',
+    repository: 'https://github.com/team/workflows',
+    path: 'graphs/example.yaml',
+    commit,
+    dependencies: [{ path: 'graphs/agents/executor.yaml', commit }],
+  });
+});
+
+test('mapRun preserves draft provenance and never promotes an incomplete version', () => {
+  const baseCommit = 'b'.repeat(64);
+  assert.deepEqual(
+    mapRun({
+      ...baseRecord,
+      workflow_version: { kind: 'draft', path: 'workflow.yaml', base_commit: baseCommit, commit: baseCommit },
+    }).workflowVersion,
+    { kind: 'draft', path: 'workflow.yaml', baseCommit },
+  );
+  assert.deepEqual(
+    mapRun({ ...baseRecord, workflow_version: { kind: 'commit', path: 'workflow.yaml', commit: 'abc123' } })
+      .workflowVersion,
+    { kind: 'unverified', path: 'workflow.yaml' },
+  );
+  assert.equal(mapRun(baseRecord).workflowVersion, undefined);
+});
+
 test('mapEvent parses JSON string payloads and maps fields', () => {
   const raw: BackendEvent = {
     id: 42,

@@ -226,6 +226,8 @@ app.whenReady().then(() => {
     input => workspaces.prepareRun(input),
     () => workspaces.insightTarget(),
     () => (workspaces.workspace?.kind === 'local' ? workspaces.workspace.root : undefined),
+    () => workspaces.workflowVersionLookup(),
+    (workDir, programRef, version) => workspaces.rememberWorkflowVersion(workDir, programRef, version),
   );
   ipcMain.handle('insight:show', (_event, path: string, bounds: InsightBounds, isDark: boolean) => {
     return showInsight(path, bounds, isDark, workspaces.insightTarget());

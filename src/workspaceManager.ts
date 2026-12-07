@@ -1,9 +1,10 @@
-import { dialog, ipcMain, type WebContents } from 'electron';
+import { app, dialog, ipcMain, type WebContents } from 'electron';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { stopAllExecutionPolls } from './executionBackend/events';
 import { setRemoteBackend } from './executionBackend/http';
-import type { CreateRunInput } from './shared/protocol';
+import type { CreateRunInput, WorkflowVersion } from './shared/protocol';
 import {
   DEFAULT_REMOTE_INSIGHT_PORT,
   type RemoteWorkspaceConfig,
@@ -191,6 +192,7 @@ export class WorkspaceManager {
   }
 
   async prepareRun(input: CreateRunInput): Promise<CreateRunInput> {
+    if (this.changing) throw new Error('Workspace connection is busy.');
     const workspace = input.workspaceId ? this.assertCurrent(input.workspaceId) : this.current;
     if (input.evidence) {
       if (workspace?.kind !== 'local' || !input.workspaceId) {
@@ -198,14 +200,43 @@ export class WorkspaceManager {
       }
       return { ...input, workspacePath: workspace.root };
     }
-    if (workspace?.kind !== 'ssh') return input;
-    if (!input.workspaceId) throw new Error('A remote workspace ID is required.');
+    if (workspace?.kind === 'ssh' && !input.workspaceId) throw new Error('A remote workspace ID is required.');
+    if (!workspace) throw new Error('Open a workspace before starting a run.');
+    if (workspace.kind === 'local') {
+      if (input.runtime === 'workflow' && input.programPath) this.localPath(workspace.root, input.programPath);
+      return { ...input, workspacePath: workspace.root };
+    }
     const programPath =
       input.runtime === 'workflow'
         ? await this.remote<string>(workspace.id, 'program', { path: input.programPath })
         : undefined;
     const root = await this.remote<string>(workspace.id, 'root');
     return { ...input, workspacePath: root, programPath };
+  }
+
+  private workflowVersionFile(workspaceId: string, workDir: string, programRef: string): string {
+    const key = createHash('sha256')
+      .update(JSON.stringify([workspaceId, workDir, programRef]))
+      .digest('hex');
+    return path.join(app.getPath('userData'), 'workflow-versions', key + '.json');
+  }
+
+  async rememberWorkflowVersion(workDir: string, programRef: string, version: WorkflowVersion): Promise<void> {
+    if (!this.current) throw new Error('The active workspace changed.');
+    const record = this.workflowVersionFile(this.current.id, workDir, programRef);
+    await fs.mkdir(path.dirname(record), { recursive: true, mode: 0o700 });
+    await fs.writeFile(record, JSON.stringify(version), { flag: 'wx', mode: 0o600 });
+  }
+
+  workflowVersionLookup(): (workDir: string, programRef: string) => Promise<WorkflowVersion | undefined> {
+    const workspace = this.current;
+    return async (workDir, programRef) => {
+      if (!workspace || workspace !== this.current) return undefined;
+      return fs
+        .readFile(this.workflowVersionFile(workspace.id, workDir, programRef), 'utf8')
+        .then(raw => JSON.parse(raw) as WorkflowVersion)
+        .catch(() => undefined);
+    };
   }
 
   insightTarget(): InsightTarget {

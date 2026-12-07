@@ -737,7 +737,7 @@ export function RunsList({
             <ul className="run-evidence-help">
               <li>{evidenceConfig.labels.isolationDirectory}</li>
               <li>{evidenceConfig.labels.isolationPaths}</li>
-              <li>{evidenceConfig.labels.isolationCopy}</li>
+              <li>{evidenceConfig.labels.isolationSource}</li>
               <li>{evidenceConfig.labels.isolationLimit}</li>
               {runtime === 'workflow' && <li>{evidenceConfig.labels.isolationGraph}</li>}
               <li>{evidenceConfig.labels.isolationOutput}</li>
