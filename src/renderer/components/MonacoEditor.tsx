@@ -18,6 +18,7 @@ interface MonacoEditorProps {
   splitDirection: 'none' | 'horizontal' | 'vertical';
   onSplit: (direction: 'none' | 'horizontal' | 'vertical') => void;
   showSplitActions?: boolean;
+  readOnly?: boolean;
   colorScheme: 'light' | 'dark';
   tokens: Record<string, string>;
   fontFamily: string;
@@ -82,6 +83,7 @@ export function MonacoEditor({
   splitDirection,
   onSplit,
   showSplitActions = true,
+  readOnly = false,
   colorScheme,
   tokens,
   fontFamily,
@@ -132,8 +134,8 @@ export function MonacoEditor({
   }, [colorScheme, tokens]);
 
   useEffect(() => {
-    editor.current?.updateOptions({ fontFamily });
-  }, [fontFamily]);
+    editor.current?.updateOptions({ fontFamily, readOnly });
+  }, [fontFamily, readOnly]);
 
   return (
     <section className="editor-pane">

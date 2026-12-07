@@ -180,10 +180,7 @@ export function RunsList({
     omitted: messages.reviewerThinkingOmitted,
   };
   return (
-    <aside className="runs-panel">
-      <div className="explorer-heading">
-        <h2>{messages.runs}</h2>
-      </div>
+    <div className="runs-panel">
       <div className="run-list" role="listbox" aria-label={messages.runs}>
         {runs.length ? (
           runs.map(run => (
@@ -773,6 +770,6 @@ export function RunsList({
         <span>{messages.runWorkflow}</span>
         <b>⌘ ↵</b>
       </button>
-    </aside>
+    </div>
   );
 }

@@ -579,7 +579,7 @@ test.describe('execution runs', () => {
 
   test('keeps the workspace chosen at startup fixed inside the workbench', async () => {
     await window.getByRole('button', { name: '工作台', exact: true }).click();
-    const explorer = window.locator('.workspace-explorer');
+    const explorer = window.getByRole('complementary', { name: '工作区', exact: true });
     await expect(explorer.locator('.explorer-workspace-path')).toContainText('axcor-e2e-workspace-');
     await expect(explorer.getByRole('button', { name: /打开.*工作区/ })).toHaveCount(0);
     await expect(window.locator('.status-live')).toHaveText('工作区已就绪');

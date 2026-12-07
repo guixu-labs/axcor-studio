@@ -8,9 +8,7 @@ interface WorkspaceExplorerProps {
   activeFile: string;
   onSelect: (filePath: string) => void;
   onExpand?: (directory: string) => void;
-  syncLabel: string;
-  onSync?: () => void;
-  messages: { workspace: string; emptyWorkspace: string; noWorkspace: string };
+  messages: { emptyWorkspace: string; noWorkspace: string };
 }
 
 interface TreeNode {
@@ -59,8 +57,6 @@ export function WorkspaceExplorer({
   activeFile,
   onSelect,
   onExpand,
-  onSync,
-  syncLabel,
   workspacePath,
   messages,
 }: WorkspaceExplorerProps): JSX.Element {
@@ -124,23 +120,7 @@ export function WorkspaceExplorer({
   };
 
   return (
-    <aside className="workspace-explorer">
-      <div className="explorer-heading">
-        <h2>{messages.workspace}</h2>
-        {onSync && (
-          <button
-            className="icon-button explorer-sync"
-            type="button"
-            onClick={onSync}
-            aria-label={syncLabel}
-            title={syncLabel}
-          >
-            <span className="workspace-glyph" aria-hidden="true">
-              &#xeb37;
-            </span>
-          </button>
-        )}
-      </div>
+    <>
       {roots.length === 0 && (
         <div className="workspace-empty">
           <p>{hasWorkspace ? messages.emptyWorkspace : messages.noWorkspace}</p>
@@ -152,6 +132,6 @@ export function WorkspaceExplorer({
         </p>
       )}
       {roots.length > 0 && <div className="file-list">{roots.map(node => renderNode(node, 0))}</div>}
-    </aside>
+    </>
   );
 }
