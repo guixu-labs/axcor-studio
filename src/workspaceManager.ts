@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { stopAllExecutionPolls } from './executionBackend/events';
-import { hasActiveRunInWorkspace, setRemoteBackend } from './executionBackend/http';
+import { setRemoteBackend } from './executionBackend/http';
 import type { CreateRunInput, WorkflowVersion } from './shared/protocol';
 import {
   DEFAULT_REMOTE_INSIGHT_PORT,
@@ -32,6 +32,20 @@ import {
 
 function localWorkspace(root: string): Workspace {
   return { kind: 'local', id: 'local:' + root, root };
+}
+
+function remoteWorkspaceId(config: RemoteWorkspaceConfig): string {
+  return (
+    'ssh:' +
+    JSON.stringify([
+      config.host,
+      config.root,
+      config.controllerPort,
+      config.insightPort ?? DEFAULT_REMOTE_INSIGHT_PORT,
+      config.sshPort,
+      ...(config.container ? [config.container.id] : []),
+    ])
+  );
 }
 
 export class WorkspaceManager {
@@ -112,16 +126,7 @@ export class WorkspaceManager {
     return this.change(async () => {
       const attempt = ++this.connectionAttempt;
       const config = validateRemoteConfig(input);
-      const id =
-        'ssh:' +
-        JSON.stringify([
-          config.host,
-          config.root,
-          config.controllerPort,
-          config.insightPort ?? DEFAULT_REMOTE_INSIGHT_PORT,
-          config.sshPort,
-          ...(config.container ? [config.container.id] : []),
-        ]);
+      const id = remoteWorkspaceId(config);
       if (this.locked && this.current?.id !== id) throw new Error('The workspace is fixed for this window.');
       const connecting = new AbortController();
       this.connecting = connecting;
@@ -134,12 +139,13 @@ export class WorkspaceManager {
         config,
         this.remoteScripts,
         disconnected => {
-          if (this.ssh !== disconnected) return;
+          const workspace = this.current;
+          if (this.ssh !== disconnected || workspace?.kind !== 'ssh') return;
           this.ssh = undefined;
-          this.current = { kind: 'ssh', id, root: config.root, config, connected: false };
+          this.current = { ...workspace, connected: false };
           setRemoteBackend(true);
           hideInsight();
-          this.notifyDisconnect(id);
+          this.notifyDisconnect(workspace.id);
         },
         onStarting,
         connecting.signal,
@@ -155,7 +161,7 @@ export class WorkspaceManager {
       const previous = this.ssh;
       this.ssh = session;
       session.onFilesChanged = change => {
-        if (this.ssh === session) this.notifyFilesChanged(id, change);
+        if (this.ssh === session && this.current) this.notifyFilesChanged(this.current.id, change);
       };
       this.current = { kind: 'ssh', id, root: config.root, config, connected: true };
       if (switched) stopAllExecutionPolls();
@@ -370,17 +376,24 @@ export class WorkspaceManager {
       guard(event);
       return this.change(async () => {
         const workspace = this.assertCurrent(id);
-        const paths = workspace.kind === 'ssh' ? path.posix : path;
-        if (
-          await hasActiveRunInWorkspace(directory => {
-            const relative = paths.relative(workspace.root, directory);
-            return !paths.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + paths.sep);
-          })
-        ) {
-          throw new Error('Wait for active runs in this workspace to finish before checking out a version.');
+        const root =
+          workspace.kind === 'ssh'
+            ? await this.remote<string>(id, 'checkout-version', { kind, name })
+            : await checkoutWorkspaceVersion(
+                workspace.root,
+                kind,
+                name,
+                path.join(app.getPath('userData'), 'workflow-worktrees'),
+              );
+        this.assertCurrent(id);
+        if (root === workspace.root) return this.current;
+        if (workspace.kind === 'ssh') {
+          const config = { ...workspace.config, root };
+          this.current = { ...workspace, id: remoteWorkspaceId(config), root, config };
+        } else {
+          this.current = localWorkspace(root);
         }
-        if (workspace.kind === 'ssh') await this.remote(id, 'checkout-version', { kind, name });
-        else await checkoutWorkspaceVersion(workspace.root, kind, name);
+        return this.current;
       });
     });
     ipcMain.handle('workspace:list-tree', (event, id: string, directory?: string) => {

@@ -1,5 +1,4 @@
 import { DEFAULT_EXECUTION_BACKEND_URL, EXECUTION_BACKEND_NAME } from '../shared/executionBackendConfig';
-import { isTerminalRun } from '../shared/run';
 import { findInsightSession, importInsightTranscript } from '../observability/insightService';
 import { REVIEWER_THINKING_MODES, type CreateRunInput, type Run, type WorkflowVersion } from '../shared/protocol';
 import {
@@ -192,19 +191,6 @@ export async function startSessionRun(input: CreateRunInput, onAccepted?: (id: s
   return getRun(started.session_id).catch(() => {
     throw new ExecutionBackendApiError(0, 'Session was submitted, but its details could not be loaded.');
   });
-}
-
-export async function hasActiveRunInWorkspace(matches: (directory: string) => boolean): Promise<boolean> {
-  const [workflows, sessions] = await Promise.all([
-    backendRequest<BackendRunListResponse>('GET', '/api/v1/runs'),
-    backendRequest<BackendSessionRecord[]>('GET', '/api/v1/sessions'),
-  ]);
-  return (
-    workflows.runs.some(run => run.work_dir && matches(run.work_dir) && !isTerminalRun(mapRun(run))) ||
-    sessions.some(
-      session => session.project_dir && matches(session.project_dir) && !isTerminalRun(mapSession(session)),
-    )
-  );
 }
 
 export async function listRuns(lookup?: WorkflowVersionLookup): Promise<Run[]> {

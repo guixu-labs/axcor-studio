@@ -59,7 +59,7 @@ export interface WorkspaceCommitResult {
 export interface WorkspaceBridge {
   listVersions(id: string): Promise<WorkspaceVersions | null>;
   initWorkspaceGit(id: string): Promise<void>;
-  checkoutVersion(id: string, kind: 'branch' | 'tag' | 'commit', name: string): Promise<void>;
+  checkoutVersion(id: string, kind: 'branch' | 'tag' | 'commit', name: string): Promise<Workspace>;
   stageWorkspaceChanges(id: string): Promise<void>;
   commitWorkspaceVersion(id: string, message: string, branch?: string, tag?: string): Promise<WorkspaceCommitResult>;
   listSshHosts(): Promise<string[]>;

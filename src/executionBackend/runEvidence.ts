@@ -1,12 +1,17 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parse } from 'yaml';
 import type { CreateRunInput, Run, WorkflowVersion } from '../shared/protocol';
-import { assertCleanWorkspace, prepareGitCheckout, removeGitWorktree, type GitWorktree } from '../workflowCheckout';
+import {
+  assertCleanWorkspace,
+  prepareGitCheckout,
+  removeGitWorktree,
+  RUN_EVIDENCE_WORKTREES,
+  type GitWorktree,
+} from '../workflowCheckout';
 import { EVIDENCE_DIRTY_WORKSPACE, type EvidenceTest, type RunEvidence } from '../shared/runEvidence';
 import {
   ExecutionBackendApiError,
@@ -110,7 +115,7 @@ export class RunEvidenceCollector {
       input.workspacePath,
       input.runtime === 'workflow' ? input.programPath : undefined,
       'HEAD',
-      path.join(os.tmpdir(), 'axcor-run-evidence'),
+      RUN_EVIDENCE_WORKTREES,
     );
     const directory = checkout.workspacePath;
     let acceptedId: string | undefined;
