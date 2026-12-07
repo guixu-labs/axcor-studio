@@ -79,7 +79,7 @@ test.describe('run configuration', () => {
             return;
           }
           if (typeof body['label'] === 'string') postedLabel = body['label'];
-          const isolated = typeof body.work_dir === 'string' && body.work_dir !== workspaceDir;
+          const isolated = String(body.work_dir).includes('/axcor-run-evidence/');
           if (isolated) await fs.writeFile(path.join(String(body.work_dir), 'notes.md'), '# Workflow output\n');
           res.statusCode = 201;
           res.end(
@@ -127,7 +127,7 @@ test.describe('run configuration', () => {
         if (req.method === 'POST' && req.url === '/api/v1/sessions/start') {
           capturedBodies.push(body);
           if (typeof body['prompt'] === 'string') postedSessionPrompt = body['prompt'];
-          const isolated = typeof body.project_dir === 'string' && body.project_dir !== workspaceDir;
+          const isolated = String(body.project_dir).includes('/axcor-run-evidence/');
           sessionState = isolated ? 'idle' : 'running';
           if (isolated) await fs.writeFile(path.join(String(body.project_dir), 'first.txt'), 'first turn\n');
           res.statusCode = 201;
@@ -172,7 +172,7 @@ test.describe('run configuration', () => {
         }
         if (req.method === 'GET' && req.url?.startsWith('/api/v1/runs/run-params-1')) {
           const workDir = capturedBodies.find(body => typeof body.work_dir === 'string')?.work_dir ?? workspaceDir;
-          const isolated = workDir !== workspaceDir;
+          const isolated = String(workDir).includes('/axcor-run-evidence/');
           const record = {
             run_id: 'run-params-1',
             kind: 'workflow',
@@ -344,19 +344,23 @@ test.describe('run configuration', () => {
     await expect(panel).toBeHidden();
   });
 
-  async function checkoutHistoricalVersion(): Promise<void> {
+  async function checkoutVersion(name: string): Promise<string> {
     await window.getByRole('button', { name: '版本', exact: true }).click();
-    await window.getByRole('radio', { name: 'release-v1', exact: true }).check();
+    await window.getByRole('radio', { name, exact: true }).check();
     await window.getByRole('button', { name: '检出到编辑区' }).click();
     await expect(window.getByRole('button', { name: '工作台', exact: true })).toHaveAttribute('aria-current', 'page');
-    expect(execFileSync('git', ['-C', workspaceDir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()).toBe(
-      fullCommit,
-    );
+    const root = await window.evaluate(async () => (await globalThis.window.workbench.getWorkspace())?.root);
+    expect(root).toBeTruthy();
+    return root!;
   }
 
   test('checks out a historical version from navigation and runs the workspace file', async () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 640));
-    await checkoutHistoricalVersion();
+    const versionRoot = await checkoutVersion('release-v1');
+    expect(versionRoot).not.toBe(await fs.realpath(workspaceDir));
+    expect(execFileSync('git', ['-C', versionRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()).toBe(
+      fullCommit,
+    );
     await window.getByRole('button', { name: /historical/ }).click();
     await window.getByRole('button', { name: '流程.yaml', exact: true }).click();
     await expect(window.getByRole('heading', { name: 'historical/流程.yaml', exact: true })).toBeVisible();
@@ -368,18 +372,23 @@ test.describe('run configuration', () => {
     await window.getByRole('button', { name: '运行工作流' }).click();
     await expect.poll(() => capturedBodies.length).toBe(1);
     expect(capturedBodies[0]).toMatchObject({
-      program_path: path.join(workspaceDir, 'historical/流程.yaml'),
-      work_dir: workspaceDir,
+      program_path: path.join(versionRoot, 'historical/流程.yaml'),
+      work_dir: versionRoot,
     });
     expect(capturedBodies[0]).not.toHaveProperty('workflow_source');
-    expect(await fs.readFile(path.join(workspaceDir, 'historical/流程.yaml'), 'utf8')).toContain(
+    expect(await fs.readFile(path.join(versionRoot, 'historical/流程.yaml'), 'utf8')).toContain(
       'workflow: edited-in-current-workspace',
     );
-    await fs.writeFile(path.join(workspaceDir, 'historical/流程.yaml'), 'workflow: historical-release\n');
+    expect(await checkoutVersion(originalBranch)).toBe(await fs.realpath(workspaceDir));
+    await expect(fs.access(path.join(workspaceDir, 'historical/流程.yaml'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    expect(await checkoutVersion('release-v1')).toBe(versionRoot);
+    await fs.writeFile(path.join(versionRoot, 'historical/流程.yaml'), 'workflow: historical-release\n');
   });
 
   test('collects evidence from the current checked-out workspace HEAD', async () => {
-    await checkoutHistoricalVersion();
+    await checkoutVersion('release-v1');
     await window.getByRole('button', { name: '运行', exact: true }).click();
     await window.getByLabel('运行文件', { exact: true }).fill('historical/流程.yaml');
     await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();

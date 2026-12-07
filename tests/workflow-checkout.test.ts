@@ -5,16 +5,64 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
+  checkoutWorkspaceVersion,
   commitWorkspaceVersion,
   initWorkspaceGit,
   listWorkspaceVersions,
   prepareGitCheckout,
+  removeGitWorktree,
+  RUN_EVIDENCE_WORKTREES,
   stageWorkspaceChanges,
 } from '../src/workflowCheckout';
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
+
+test('opens and reuses version worktrees without switching or cleaning the source workspace', async t => {
+  const scratch = await mkdtemp(path.join(await realpath(tmpdir()), 'axcor-version-worktrees-'));
+  t.after(() => rm(scratch, { recursive: true, force: true }));
+  const repo = path.join(scratch, 'original');
+  const workspace = path.join(repo, 'flows');
+  const storage = path.join(scratch, 'worktrees');
+  await mkdir(workspace, { recursive: true });
+  git(repo, 'init', '--initial-branch=main');
+  git(repo, 'config', 'user.name', 'Fixture');
+  git(repo, 'config', 'user.email', 'fixture@example.invalid');
+  await writeFile(path.join(workspace, 'program.yaml'), 'first');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-m', 'first');
+  const first = git(repo, 'rev-parse', 'HEAD');
+  git(repo, 'tag', 'v1');
+  git(repo, 'branch', 'candidate');
+  await writeFile(path.join(workspace, 'program.yaml'), 'second');
+  git(repo, 'commit', '-am', 'second');
+  const second = git(repo, 'rev-parse', 'HEAD');
+  await writeFile(path.join(workspace, 'program.yaml'), 'source draft');
+  git(repo, 'add', '.');
+
+  const evidence = await prepareGitCheckout(workspace, undefined, first, RUN_EVIDENCE_WORKTREES);
+  const version = await checkoutWorkspaceVersion(workspace, 'tag', 'v1', storage).finally(() =>
+    removeGitWorktree(evidence.worktree),
+  );
+  assert.notEqual(version, evidence.workspacePath);
+  assert.notEqual(version, workspace);
+  assert.equal(path.basename(version), 'flows');
+  assert.equal(git(version, 'rev-parse', 'HEAD'), first);
+  assert.equal(await readFile(path.join(version, 'program.yaml'), 'utf8'), 'first');
+  assert.equal(git(workspace, 'rev-parse', 'HEAD'), second);
+  assert.equal(git(workspace, 'symbolic-ref', '--short', 'HEAD'), 'main');
+  assert.equal(git(workspace, 'diff', '--cached', '--name-only'), 'flows/program.yaml');
+
+  await writeFile(path.join(version, 'program.yaml'), 'version draft');
+  assert.equal(await checkoutWorkspaceVersion(workspace, 'commit', first, storage), version);
+  assert.equal(await readFile(path.join(version, 'program.yaml'), 'utf8'), 'version draft');
+  assert.equal(await checkoutWorkspaceVersion(version, 'branch', 'main', storage), workspace);
+  const candidate = await checkoutWorkspaceVersion(workspace, 'branch', 'candidate', storage);
+  assert.notEqual(candidate, version);
+  assert.equal(git(candidate, 'symbolic-ref', '--short', 'HEAD'), 'candidate');
+  assert.equal(await checkoutWorkspaceVersion(version, 'branch', 'candidate', storage), candidate);
+});
 
 test('initializes a plain workspace and reuses its repository when opened from a subdirectory', async t => {
   const repo = await mkdtemp(path.join(tmpdir(), 'axcor-init-git-'));

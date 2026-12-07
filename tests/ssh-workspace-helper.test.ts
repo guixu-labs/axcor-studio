@@ -136,7 +136,7 @@ test(
 );
 
 test(
-  'remote helper lists versions and checks out a tag in the current workspace',
+  'remote helper opens and reuses a worktree while retaining the source edits',
   {
     skip: !pythonAvailable || !gitAvailable,
   },
@@ -148,6 +148,7 @@ test(
     await mkdir(workspace, { recursive: true });
     const child = spawn('python3', ['remote/axcor-workspace-helper', '--stdio'], {
       stdio: ['pipe', 'pipe', 'inherit'],
+      env: { ...process.env, XDG_DATA_HOME: path.join(scratch, 'data') },
     });
     const exited = once(child, 'exit');
     const replies = createInterface({ input: child.stdout, crlfDelay: Infinity })[Symbol.asyncIterator]();
@@ -192,15 +193,19 @@ test(
         { kind: 'tag', name: 'release-v1', commit },
       );
       assert.equal(versions.commits.length, 2);
-      assert.match((await request('checkout-version', { kind: 'tag', name: 'release-v1' })).error, /Commit or stash/);
-      assert.equal(await readFile(path.join(workspace, 'dependency.txt'), 'utf8'), 'current draft');
-      await writeFile(path.join(workspace, 'dependency.txt'), 'historical dependency');
       assert.ok((await request('checkout-version', { kind: 'tag', name: '--help' })).error);
-      assert.equal((await request('checkout-version', { kind: 'tag', name: 'release-v1' })).error, undefined);
+      const switched = await request('checkout-version', { kind: 'tag', name: 'release-v1' });
+      const checkout = switched.value as string;
+      assert.ok(checkout && checkout !== workspace);
+      assert.deepEqual(await request('root', {}), { value: checkout });
       assert.equal((await request('list-versions', {})).value.commit, commit);
       assert.equal((await request('read', { path: 'historical.yml' })).value.content, 'original workflow');
-      assert.equal((await request('checkout-version', { kind: 'branch', name: versions.branch })).error, undefined);
+      assert.equal(await readFile(path.join(workspace, 'dependency.txt'), 'utf8'), 'current draft');
       assert.equal(git('rev-parse', 'HEAD'), current);
+      assert.deepEqual(await request('checkout-version', { kind: 'branch', name: versions.branch }), {
+        value: workspace,
+      });
+      assert.deepEqual(await request('checkout-version', { kind: 'commit', name: commit }), { value: checkout });
     } finally {
       child.stdin.end();
       await exited;

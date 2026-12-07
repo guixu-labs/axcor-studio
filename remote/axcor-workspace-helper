@@ -16,6 +16,7 @@ import subprocess
 import stat
 import struct
 import sys
+import tempfile
 import threading
 from contextlib import contextmanager
 
@@ -360,8 +361,6 @@ def workspace_versions(root_path):
 def checkout_workspace_version(root_path, kind, name):
     if not isinstance(name, str) or not name or name.startswith('-') or any(ord(char) < 32 for char in name):
         raise ValueError('Invalid Git version.')
-    if checkout_git(root_path, 'status', '--porcelain', '--untracked-files=all'):
-        raise ValueError('Commit or stash workspace changes before checking out a version.')
     if kind == 'branch':
         ref = 'refs/heads/' + name
         checkout_git(root_path, 'show-ref', '--verify', ref)
@@ -373,11 +372,79 @@ def checkout_workspace_version(root_path, kind, name):
     else:
         raise ValueError('Invalid Git version.')
     commit = checkout_git(root_path, 'rev-parse', '--verify', '--end-of-options', ref + '^{commit}')
-    prefix = checkout_git(root_path, 'rev-parse', '--show-prefix')
-    if prefix and checkout_git(root_path, 'cat-file', '-t', commit + ':' + prefix[:-1]) != 'tree':
-        raise ValueError('The selected version does not contain this workspace directory.')
-    args = ('--no-guess', '--', name) if kind == 'branch' else ('--detach', '--', commit)
-    checkout_git(root_path, 'switch', '--no-overwrite-ignore', *args, timeout=45)
+    repo = os.path.realpath(checkout_git(root_path, 'rev-parse', '--show-toplevel'))
+    common_dir = os.path.realpath(checkout_git(repo, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
+    prefix = checkout_git(root_path, 'rev-parse', '--show-prefix').rstrip('/')
+    if prefix:
+        try:
+            tree = checkout_git(repo, 'cat-file', '-t', commit + ':' + prefix)
+        except subprocess.CalledProcessError:
+            tree = ''
+        if tree != 'tree':
+            raise ValueError('The selected version does not contain this workspace directory.')
+    evidence_root = os.path.realpath(os.path.join(tempfile.gettempdir(), 'axcor-run-evidence'))
+
+    def workspace_at(directory):
+        directory = os.path.realpath(directory)
+        if os.path.commonpath([directory, evidence_root]) == evidence_root:
+            return None
+        target = os.path.join(directory, prefix) if prefix else directory
+        if not os.path.isdir(target) or os.path.realpath(target) != target:
+            return None
+        actual_repo = os.path.realpath(checkout_git(target, 'rev-parse', '--show-toplevel'))
+        actual_common = os.path.realpath(checkout_git(target, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
+        if actual_repo != directory or actual_common != common_dir:
+            return None
+        if kind == 'branch':
+            if checkout_git(target, 'symbolic-ref', '--quiet', 'HEAD') != ref:
+                return None
+        elif checkout_git(target, 'rev-parse', '--verify', 'HEAD') != commit:
+            return None
+        return target
+
+    def find_existing():
+        candidates = []
+        wanted = 'branch ' + ref if kind == 'branch' else 'HEAD ' + commit
+        for entry in checkout_git(repo, 'worktree', 'list', '--porcelain', '-z').split('\0\0'):
+            first, *fields = entry.split('\0')
+            if (first.startswith('worktree ') and wanted in fields and 'bare' not in fields
+                    and not any(field.startswith('prunable') for field in fields)):
+                candidates.append(('detached' not in fields, first[len('worktree '):]))
+        for _, directory in sorted(candidates):
+            try:
+                target = workspace_at(directory)
+            except (OSError, subprocess.CalledProcessError):
+                continue
+            if target:
+                return target
+        return None
+
+    existing = find_existing()
+    if existing:
+        return existing
+    data_home = os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share')
+    storage = os.path.realpath(os.path.join(data_home, 'axcor-studio', 'worktrees'))
+    if os.path.commonpath([repo, storage]) == repo:
+        storage = os.path.join(common_dir, 'axcor-studio-worktrees')
+    os.makedirs(storage, mode=0o700, exist_ok=True)
+    directory = tempfile.mkdtemp(prefix='version-', dir=storage)
+    try:
+        args = ('--', directory, name) if kind == 'branch' else ('--detach', '--', directory, commit)
+        checkout_git(repo, 'worktree', 'add', *args, timeout=45)
+        target = workspace_at(directory)
+        if not target:
+            raise ValueError('The selected workspace does not exist as a directory in the Git worktree.')
+        return target
+    except (ValueError, OSError, subprocess.SubprocessError):
+        try:
+            checkout_git(repo, 'worktree', 'remove', '--force', '--', directory)
+        except subprocess.SubprocessError:
+            pass
+        shutil.rmtree(directory, ignore_errors=True)
+        existing = find_existing()
+        if existing:
+            return existing
+        raise
 
 
 def commit_workspace_version(root_path, message, branch, tag):
@@ -439,7 +506,7 @@ def dispatch(root, root_path, request):
                 if not has_git_worktree(root_path):
                     checkout_git(root_path, 'init', timeout=45)
             elif action == 'checkout-version':
-                checkout_workspace_version(root_path, request.get('kind'), request.get('name'))
+                return checkout_workspace_version(root_path, request.get('kind'), request.get('name'))
             elif action == 'stage-changes':
                 checkout_git(root_path, 'add', '--all', '--', '.', timeout=45)
             else:
@@ -511,11 +578,14 @@ def serve():
                         response['value'] = watcher.list(fd, prefix) if watcher else list_directory(fd, prefix)
                 else:
                     response['value'] = dispatch(root, root_path, request)
-                    if request['action'] == 'checkout-version':
-                        with directory(slash, components(root_path, absolute=True)) as current:
+                    if request['action'] == 'checkout-version' and response['value'] != root_path:
+                        target = response.pop('value')
+                        with directory(slash, components(target, absolute=True)) as current:
                             checkout_root = os.dup(current)
                         os.close(root)
                         root = checkout_root
+                        root_path = target
+                        response['value'] = target
                         if watcher is not None:
                             watcher.close()
                             watcher = None

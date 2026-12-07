@@ -1,11 +1,13 @@
 import { execFile } from 'node:child_process';
 import { lstat, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { WorkspaceCommitResult, WorkspaceVersions } from './shared/workspace';
 import type { WorkflowVersion } from './shared/protocol';
 
 const execFileAsync = promisify(execFile);
+export const RUN_EVIDENCE_WORKTREES = path.join(os.tmpdir(), 'axcor-run-evidence');
 
 async function git(cwd: string, args: string[], env = process.env): Promise<string> {
   const { stdout } = await execFileAsync('git', args, { cwd, env, windowsHide: true, timeout: 60_000 });
@@ -276,29 +278,87 @@ export async function commitWorkspaceVersion(
   return {};
 }
 
-export async function checkoutWorkspaceVersion(root: string, kind: string, name: string): Promise<void> {
+export async function checkoutWorkspaceVersion(
+  root: string,
+  kind: string,
+  name: string,
+  storage: string,
+): Promise<string> {
   if (!name || name.startsWith('-') || /[\r\n\0]/.test(name)) throw new Error('Invalid Git version.');
-  await assertCleanWorkspace(root);
-  if (kind === 'branch') {
-    await git(root, ['show-ref', '--verify', 'refs/heads/' + name]);
-  } else if (kind === 'tag') {
-    await git(root, ['show-ref', '--verify', 'refs/tags/' + name]);
-  } else if (kind !== 'commit' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(name)) {
+  if (kind !== 'branch' && kind !== 'tag' && (kind !== 'commit' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(name))) {
     throw new Error('Invalid Git version.');
   }
+  const workspace = await realpath(root);
+  const repo = await realpath(await git(workspace, ['rev-parse', '--show-toplevel']));
+  const commonDir = await realpath(await git(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']));
+  const prefix = relativeWithin(repo, workspace);
   const ref = kind === 'tag' ? 'refs/tags/' + name : kind === 'branch' ? 'refs/heads/' + name : name;
-  const commit = await git(root, ['rev-parse', '--verify', '--end-of-options', ref + '^{commit}']);
-  const prefix = await git(root, ['rev-parse', '--show-prefix']);
-  if (prefix && (await git(root, ['cat-file', '-t', commit + ':' + prefix.slice(0, -1)])) !== 'tree') {
+  if (kind !== 'commit') await git(repo, ['show-ref', '--verify', ref]);
+  const commit = await git(repo, ['rev-parse', '--verify', '--end-of-options', ref + '^{commit}']);
+  const treePath = prefix.split(path.sep).join('/');
+  if (prefix && (await git(repo, ['cat-file', '-t', commit + ':' + treePath]).catch(() => '')) !== 'tree') {
     throw new Error('The selected version does not contain this workspace directory.');
   }
-  await git(root, [
-    '-c',
-    'core.hooksPath=' + (process.platform === 'win32' ? 'NUL' : '/dev/null'),
-    'switch',
-    '--no-overwrite-ignore',
-    ...(kind === 'branch' ? ['--no-guess', '--', name] : ['--detach', '--', commit]),
-  ]);
+  const evidenceRoot = await realpath(RUN_EVIDENCE_WORKTREES).catch(() => RUN_EVIDENCE_WORKTREES);
+  const workspaceAt = async (directory: string): Promise<string | undefined> => {
+    const dir = await realpath(directory);
+    if (dir === evidenceRoot || dir.startsWith(evidenceRoot + path.sep)) return undefined;
+    const target = path.join(dir, prefix);
+    if ((await realpath(target)) !== target || !(await lstat(target)).isDirectory()) return undefined;
+    const actualRepo = await realpath(await git(target, ['rev-parse', '--show-toplevel']));
+    const actualCommon = await realpath(
+      await git(target, ['rev-parse', '--path-format=absolute', '--git-common-dir']),
+    );
+    if (actualRepo !== dir || actualCommon !== commonDir) return undefined;
+    if (kind === 'branch') {
+      if ((await git(target, ['symbolic-ref', '--quiet', 'HEAD'])) !== ref) return undefined;
+    } else if ((await git(target, ['rev-parse', '--verify', 'HEAD'])) !== commit) {
+      return undefined;
+    }
+    return target;
+  };
+  const findExisting = async (): Promise<string | undefined> => {
+    const entries = (await git(repo, ['worktree', 'list', '--porcelain', '-z'])).split('\0\0');
+    const candidates = entries
+      .map(entry => entry.split('\0'))
+      .filter(
+        ([first, ...fields]) =>
+          first.startsWith('worktree ') &&
+          !fields.some(field => field === 'bare' || field.startsWith('prunable')) &&
+          (kind === 'branch' ? fields.includes('branch ' + ref) : fields.includes('HEAD ' + commit)),
+      )
+      .sort((a, b) => Number(b.includes('detached')) - Number(a.includes('detached')));
+    for (const [entry] of candidates) {
+      const target = await workspaceAt(entry.slice('worktree '.length)).catch(() => undefined);
+      if (target) return target;
+    }
+  };
+  const existing = await findExisting();
+  if (existing) return existing;
+  const storageRelative = path.relative(repo, path.resolve(storage));
+  const storageInRepo =
+    !path.isAbsolute(storageRelative) && storageRelative !== '..' && !storageRelative.startsWith('..' + path.sep);
+  const worktreeStorage = storageInRepo ? path.join(commonDir, 'axcor-studio-worktrees') : storage;
+  await mkdir(worktreeStorage, { recursive: true, mode: 0o700 });
+  const directory = await mkdtemp(path.join(await realpath(worktreeStorage), 'version-'));
+  try {
+    await git(repo, [
+      '-c',
+      'core.hooksPath=' + (process.platform === 'win32' ? 'NUL' : '/dev/null'),
+      'worktree',
+      'add',
+      ...(kind === 'branch' ? ['--', directory, name] : ['--detach', '--', directory, commit]),
+    ]);
+    const target = await workspaceAt(directory);
+    if (!target) throw new Error('The selected workspace does not exist as a directory in the Git worktree.');
+    return target;
+  } catch (error) {
+    await git(repo, ['worktree', 'remove', '--force', '--', directory]).catch(() => {});
+    await rm(directory, { recursive: true, force: true });
+    const concurrent = await findExisting().catch(() => undefined);
+    if (concurrent) return concurrent;
+    throw error;
+  }
 }
 
 export async function assertCleanWorkspace(

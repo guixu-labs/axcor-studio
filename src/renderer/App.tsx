@@ -612,8 +612,14 @@ export default function App(): JSX.Element {
   };
   const checkoutToEditor = (kind: 'branch' | 'tag' | 'commit', name: string): Promise<void> =>
     withSavedWorkspace(async target => {
-      await window.workbench.checkoutVersion(target.id, kind, name);
+      const next = await window.workbench.checkoutVersion(target.id, kind, name);
+      if (next.id === target.id) {
+        setActiveNavigation('workbench');
+        return;
+      }
       const scope = ++generation.current;
+      currentWorkspace.current = next;
+      setWorkspace(next);
       workspaceDirectories.current.clear();
       fileRequests.current.clear();
       changedFiles.current.clear();
@@ -628,9 +634,9 @@ export default function App(): JSX.Element {
       setWorkspaceError(undefined);
       setActiveNavigation('workbench');
       setLayout(previous => ({ ...previous, sidebarVisible: true }));
-      await loadWorkspaceTree(target, scope).catch(reportWorkspaceError);
+      await loadWorkspaceTree(next, scope).catch(reportWorkspaceError);
       if (file) {
-        const exists = await readFile(target, file, scope).then(
+        const exists = await readFile(next, file, scope).then(
           () => true,
           () => false,
         );

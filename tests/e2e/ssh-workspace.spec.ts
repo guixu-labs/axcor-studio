@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import type { BrowserWindow } from 'electron';
 import type { ElectronApplication, Page } from 'playwright';
 import { chmod, mkdir, readFile, readdir, realpath, rename, stat, symlink, writeFile } from 'node:fs/promises';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import http from 'node:http';
 import net, { type AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -148,6 +148,7 @@ Promise.all(forwards.map(forward => new Promise(resolve => {
     env: {
       ...process.env, HOME: ${JSON.stringify(scratch)}, PATH: ${JSON.stringify(bin)},
       GIT_CEILING_DIRECTORIES: ${JSON.stringify(scratch)},
+      XDG_DATA_HOME: ${JSON.stringify(path.join(scratch, '.local', 'share'))},
       FIXTURE_HOST: args.at(-2), FIXTURE_SSH_PID: String(process.pid),
     },
   });
@@ -473,7 +474,43 @@ net.createServer(socket => {
     await versions.getByRole('button', { name: '初始化 Git', exact: true }).click();
     await expect(versions.getByRole('status')).toContainText('当前分支还没有提交');
     expect((await stat(path.join(workspace, '.git'))).isDirectory()).toBe(true);
-    await page.getByRole('button', { name: '工作台', exact: true }).click();
+    const workspaceGit = (...args: string[]) =>
+      execFileSync(git.stdout.trim(), ['-C', workspace, ...args], { encoding: 'utf8' }).trim();
+    workspaceGit('add', '.');
+    workspaceGit('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'first');
+    workspaceGit('tag', 'remote-release');
+    workspaceGit(
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.test',
+      'commit',
+      '--allow-empty',
+      '-qm',
+      'second',
+    );
+    const branch = workspaceGit('symbolic-ref', '--short', 'HEAD');
+    const head = workspaceGit('rev-parse', 'HEAD');
+    const workbench = page.getByRole('button', { name: '工作台', exact: true });
+    const openVersion = async (name: string): Promise<string | undefined> => {
+      await versions.getByRole('button', { name: '刷新版本' }).click();
+      await versions.getByRole('radio', { name, exact: true }).check();
+      await versions.getByRole('button', { name: '检出到编辑区' }).click();
+      await expect(workbench).toHaveAttribute('aria-current', 'page');
+      return page.evaluate(async () => (await window.workbench.getWorkspace())?.root);
+    };
+    const switchToVersions = () => page.getByRole('button', { name: '版本', exact: true }).click();
+    const versionRoot = await openVersion('remote-release');
+    expect(versionRoot).toBeTruthy();
+    expect(versionRoot).not.toBe(workspace);
+    expect(await readFile(path.join(versionRoot!, 'workflow.yaml'), 'utf8')).toBe('name: initial\n');
+    expect(workspaceGit('rev-parse', 'HEAD')).toBe(head);
+    await switchToVersions();
+    expect(await openVersion(branch)).toBe(workspace);
+    await switchToVersions();
+    expect(await openVersion('remote-release')).toBe(versionRoot);
+    await switchToVersions();
+    expect(await openVersion(branch)).toBe(workspace);
     const explorer = page.getByRole('complementary', { name: '工作区', exact: true });
     const folder = explorer.getByRole('button', { name: 'nested', exact: true });
     await expect(folder).toHaveAttribute('aria-expanded', 'false');
