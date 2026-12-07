@@ -308,6 +308,7 @@ const { writeFileSync } = require('node:fs');
 const args = process.argv.slice(2);
 const port = Number(args[args.indexOf('--port') + 1]);
 if (args[0] !== 'serve' || args[1] !== '--host' || args[2] !== '127.0.0.1'
+    || process.env.WORKFLOW_CONTROLLER_INSIGHT_PORT !== undefined
     || args.length !== 5 || port !== ${Number(controllerPort)}) process.exit(2);
 net.createServer(socket => {
   const target = net.connect(${(server.address() as AddressInfo).port}, '127.0.0.1');

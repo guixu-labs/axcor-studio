@@ -14,7 +14,7 @@ Axcor Studio 是用于编写、运行和观察工作流的桌面工作台。你�
 
 在本地运行时，需要在桌面应用所在的机器上安装以下服务。使用远程工作区时，在服务器上准备运行环境，详见[远程工作区](#远程工作区)。
 
-- **Workflow Controller** 用于执行 Graph 和 Agent 会话。Studio 通过 Axcor 内核自带的 HTTP API 使用这些能力。
+- **Workflow Controller** 用于执行 Graph 和 Agent 会话。Studio 通过 `workflow-controller serve` 启动 Axcor 内核的 HTTP API。
 - **Context Insight** 用于查看会话轨迹。运行 `npm install -g context-insight` 安装。详见 [Context Insight npm 包](https://www.npmjs.com/package/context-insight)。
 
 自动启动 Context Insight 时，应用会检查当前 PATH、可用 npm 的全局安装目录以及 NVM 的 Node.js 安装目录。本地、SSH 主机和远程 Docker 容器都按服务实际运行的环境查找。
