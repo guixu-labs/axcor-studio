@@ -1,6 +1,6 @@
 # 领域文档
 
-仓库采用单上下文布局。领域模型的参考资料见 [Axcor Studio 设计文档第 3 节](../../doc/axcor-studio-design.md#3-领域模型)。
+仓库采用单上下文布局。领域模型的参考资料见 [Axcor Studio 设计文档第 3 节](../axcor-studio-design.md#3-领域模型)。
 
 ## 开始前阅读
 

@@ -11,7 +11,7 @@ Electron、TypeScript 和 React 桌面工作台。环境依赖和启动方式见
 - 修改服务启动、重试或 SSH 重连时，同时核对正常启动、失败恢复和退出清理。优先复用现有测试夹具。报告跨进程测试结果时，注明覆盖了哪些测试夹具、真实 SSH 或 Docker 环境，以及实际服务联调。真实容器中运行模拟服务可以验证传输链路，实际服务需要单独验收。
 - 排查远程请求超时时，先探测桌面端使用的转发地址，再在宿主机或容器内直连同一业务接口并记录耗时。需要看服务日志时，以当前监听进程实际打开的日志为准。根据业务接口的实测耗时设置该操作的超时，并在提示中区分等待响应超时和连接失败。
 - 改动 SSH 认证时，验证正确凭据、错误凭据、未知主机密钥和重连。SSH 密码只保留在当前应用会话内，连接参数、日志和最近连接记录都不得包含密码。
-- 修改 Forge 或 Vite 打包配置时，依次运行 `npm run package` 和 `npm run verify:package`。发版流程和平台范围见[开发与发布指南](doc/axcor-studio-development-and-release.md)。
+- 修改 Forge 或 Vite 打包配置时，依次运行 `npm run package` 和 `npm run verify:package`。发版流程和平台范围见[开发与发布指南](docs/axcor-studio-development-and-release.md)。
 - 改动启动方式、配置或用户可见行为时，在同一次变更中更新 `README.md` 对应章节。
 
 ## Git 提交信息与 PR 标题

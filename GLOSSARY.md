@@ -14,4 +14,4 @@
 | 评测（Evaluation）                | 按指定标准衡量一次运行的质量。                                                     |
 | 改进提案（Improvement Proposal）  | 描述拟修改的工作流定义及其改进目标。                                               |
 
-对象关系与业务规则见 [Axcor Studio 设计文档第 3 节](doc/axcor-studio-design.md#3-领域模型)。
+对象关系与业务规则见 [Axcor Studio 设计文档第 3 节](docs/axcor-studio-design.md#3-领域模型)。
