@@ -2,13 +2,36 @@ import { execFile } from 'node:child_process';
 import { lstat, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import type { WorkspaceCommitResult, WorkspaceVersions } from './shared/workspace';
 import type { WorkflowVersion } from './shared/protocol';
 
 const execFileAsync = promisify(execFile);
 
-async function git(cwd: string, args: string[]): Promise<string> {
-  const { stdout } = await execFileAsync('git', args, { cwd, windowsHide: true, timeout: 60_000 });
+async function git(cwd: string, args: string[], env = process.env): Promise<string> {
+  const { stdout } = await execFileAsync('git', args, { cwd, env, windowsHide: true, timeout: 60_000 });
   return stdout.replace(/\r?\n$/, '');
+}
+
+async function hasGitWorktree(root: string): Promise<boolean> {
+  let insideWorktree: string;
+  try {
+    insideWorktree = await git(root, ['rev-parse', '--is-inside-work-tree'], { ...process.env, LC_ALL: 'C' });
+  } catch (error) {
+    const { code, stderr } = error as { code?: number | string; stderr?: string };
+    if (code !== 128 || !stderr?.startsWith('fatal: not a git repository (or any ')) throw error;
+    const marker = await lstat(path.join(root, '.git')).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+      return undefined;
+    });
+    if (marker) throw new Error('The .git entry in this workspace is invalid.');
+    return false;
+  }
+  if (insideWorktree !== 'true') throw new Error('The selected directory is not a Git working tree.');
+  return true;
+}
+
+export async function initWorkspaceGit(root: string): Promise<void> {
+  if (!(await hasGitWorktree(root))) await git(root, ['init']);
 }
 
 function relativeWithin(root: string, file: string): string {
@@ -123,6 +146,159 @@ export async function prepareGitCheckout(
     await rm(allocation, { recursive: true, force: true });
     throw error;
   }
+}
+
+export async function listWorkspaceVersions(root: string): Promise<WorkspaceVersions | null> {
+  if (!(await hasGitWorktree(root))) return null;
+  const [commit, branch, refs, status, prefix] = await Promise.all([
+    git(root, ['rev-parse', '--verify', '--quiet', 'HEAD']).catch((error: { code?: number | string }) => {
+      if (error.code === 1) return null;
+      throw error;
+    }),
+    git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']).catch(() => ''),
+    git(root, ['show-ref', '--heads', '--tags', '--dereference']).catch((error: { code?: number | string }) => {
+      if (error.code === 1) return '';
+      throw error;
+    }),
+    git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']),
+    git(root, ['rev-parse', '--show-prefix']),
+  ]);
+  const commits = await git(root, ['log', '-n', '100', '--all', '--format=%H%x00%s', ...(commit ? [commit] : [])]);
+  const refsByName = new Map(
+    refs
+      .split('\n')
+      .filter(Boolean)
+      .map(line => {
+        const [object, name] = line.split(' ', 2);
+        return [name, object];
+      }),
+  );
+  return {
+    commit,
+    ...(branch && { branch }),
+    changes: status
+      .split('\0')
+      .filter(Boolean)
+      .map(entry => ({
+        path: entry.slice(3),
+        staged: entry[0] !== ' ' && entry[0] !== '?',
+        unstaged: entry[1] !== ' ',
+        inWorkspace: entry.slice(3).startsWith(prefix),
+      })),
+    refs: [...refsByName.keys()]
+      .filter(ref => !ref.endsWith('^{}'))
+      .map(ref =>
+        ref.startsWith('refs/heads/')
+          ? { kind: 'branch', name: ref.slice(11) }
+          : { kind: 'tag', name: ref.slice(10), commit: refsByName.get(ref + '^{}') ?? refsByName.get(ref) },
+      ),
+    commits: commits
+      .split('\n')
+      .filter(Boolean)
+      .map(line => {
+        const [commit, subject] = line.split('\0', 2);
+        return { commit, subject };
+      }),
+  };
+}
+
+export async function stageWorkspaceChanges(root: string): Promise<void> {
+  await git(root, ['add', '--all', '--', '.']);
+}
+
+export async function commitWorkspaceVersion(
+  root: string,
+  message: string,
+  branch?: string,
+  tag?: string,
+): Promise<WorkspaceCommitResult> {
+  if (
+    typeof message !== 'string' ||
+    !message.trim() ||
+    message.includes('\0') ||
+    Buffer.byteLength(message) > 16_384
+  ) {
+    throw new Error('Enter a commit message up to 16 KiB.');
+  }
+  if (!(await git(root, ['diff', '--cached', '--name-only', '-z']))) throw new Error('There are no staged changes.');
+  if (tag !== undefined) {
+    if (typeof tag !== 'string' || !tag || tag.startsWith('-') || tag.includes('\0')) {
+      throw new Error('Enter a valid Git tag name.');
+    }
+    const ref = 'refs/tags/' + tag;
+    await git(root, ['check-ref-format', ref]).catch(() => {
+      throw new Error('Enter a valid Git tag name.');
+    });
+    const exists = await git(root, ['show-ref', '--verify', '--quiet', ref]).then(
+      () => true,
+      (error: { code?: number | string }) => {
+        if (error.code === 1) return false;
+        throw error;
+      },
+    );
+    if (exists) throw new Error('A Git tag named ' + tag + ' already exists.');
+  }
+  const currentBranch = await git(root, ['symbolic-ref', '--quiet', 'HEAD']).catch(
+    (error: { code?: number | string }) => {
+      if (error.code === 1) return '';
+      throw error;
+    },
+  );
+  if (currentBranch && branch) throw new Error('The current branch changed. Refresh the version list and try again.');
+  if (!currentBranch) {
+    if (
+      typeof branch !== 'string' ||
+      !branch ||
+      branch.startsWith('-') ||
+      /[\r\n\0]/.test(branch) ||
+      (await git(root, ['check-ref-format', '--branch', branch])) !== branch
+    ) {
+      throw new Error('Enter a valid branch name for this commit.');
+    }
+    await git(root, [
+      '-c',
+      'core.hooksPath=' + (process.platform === 'win32' ? 'NUL' : '/dev/null'),
+      'switch',
+      '--no-overwrite-ignore',
+      '-c',
+      branch,
+    ]);
+  }
+  await git(root, ['commit', '--message=' + message.trim()]);
+  if (tag !== undefined) {
+    try {
+      const commit = await git(root, ['rev-parse', '--verify', currentBranch || 'refs/heads/' + branch]);
+      await git(root, ['tag', '--no-sign', '--', tag, commit]);
+    } catch (error) {
+      return { tagError: error instanceof Error ? error.message : String(error) };
+    }
+  }
+  return {};
+}
+
+export async function checkoutWorkspaceVersion(root: string, kind: string, name: string): Promise<void> {
+  if (!name || name.startsWith('-') || /[\r\n\0]/.test(name)) throw new Error('Invalid Git version.');
+  await assertCleanWorkspace(root);
+  if (kind === 'branch') {
+    await git(root, ['show-ref', '--verify', 'refs/heads/' + name]);
+  } else if (kind === 'tag') {
+    await git(root, ['show-ref', '--verify', 'refs/tags/' + name]);
+  } else if (kind !== 'commit' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(name)) {
+    throw new Error('Invalid Git version.');
+  }
+  const ref = kind === 'tag' ? 'refs/tags/' + name : kind === 'branch' ? 'refs/heads/' + name : name;
+  const commit = await git(root, ['rev-parse', '--verify', '--end-of-options', ref + '^{commit}']);
+  const prefix = await git(root, ['rev-parse', '--show-prefix']);
+  if (prefix && (await git(root, ['cat-file', '-t', commit + ':' + prefix.slice(0, -1)])) !== 'tree') {
+    throw new Error('The selected version does not contain this workspace directory.');
+  }
+  await git(root, [
+    '-c',
+    'core.hooksPath=' + (process.platform === 'win32' ? 'NUL' : '/dev/null'),
+    'switch',
+    '--no-overwrite-ignore',
+    ...(kind === 'branch' ? ['--no-guess', '--', name] : ['--detach', '--', commit]),
+  ]);
 }
 
 export async function assertCleanWorkspace(

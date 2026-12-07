@@ -14,6 +14,7 @@ import { resolveSshPassword, startSshAskpass } from './sshPassword';
 import { probeInsight } from '../observability/insightService';
 
 const REQUEST_TIMEOUT = 20_000;
+const WORKSPACE_GIT_TIMEOUT = 75_000;
 
 export function validateRemoteConfig(input: RemoteWorkspaceConfig): RemoteWorkspaceConfig {
   const target = validateSshTarget(input);
@@ -295,7 +296,9 @@ export class SshWorkspace {
           }
           const timeout = setTimeout(
             () => this.finish(new Error('SSH workspace request timed out. Reconnect and retry.')),
-            REQUEST_TIMEOUT,
+            ['init-git', 'checkout-version', 'stage-changes', 'commit-version'].includes(action)
+              ? WORKSPACE_GIT_TIMEOUT
+              : REQUEST_TIMEOUT,
           );
           this.pending = (error, reply) => {
             clearTimeout(timeout);

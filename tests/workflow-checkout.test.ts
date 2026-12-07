@@ -4,11 +4,155 @@ import { mkdir, mkdtemp, readFile, realpath, readdir, rm, symlink, writeFile } f
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { prepareGitCheckout } from '../src/workflowCheckout';
+import {
+  commitWorkspaceVersion,
+  initWorkspaceGit,
+  listWorkspaceVersions,
+  prepareGitCheckout,
+  stageWorkspaceChanges,
+} from '../src/workflowCheckout';
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
+
+test('initializes a plain workspace and reuses its repository when opened from a subdirectory', async t => {
+  const repo = await mkdtemp(path.join(tmpdir(), 'axcor-init-git-'));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const workspace = path.join(repo, 'flows');
+  await mkdir(workspace);
+  await writeFile(path.join(workspace, 'workflow.yaml'), 'workflow: first\n');
+
+  assert.equal(await listWorkspaceVersions(repo), null);
+  assert.deepEqual(await readdir(repo), ['flows']);
+  await initWorkspaceGit(repo);
+  const versions = await listWorkspaceVersions(repo);
+  assert.equal(versions?.commit, null);
+  assert.deepEqual(versions?.changes, [
+    { path: 'flows/workflow.yaml', staged: false, unstaged: true, inWorkspace: true },
+  ]);
+  await initWorkspaceGit(workspace);
+  assert.deepEqual(await readdir(workspace), ['workflow.yaml']);
+});
+
+test('preserves invalid Git metadata and reports it as a Git error', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'axcor-invalid-git-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const marker = path.join(root, '.git');
+  await mkdir(marker);
+  await assert.rejects(listWorkspaceVersions(root), /\.git entry/);
+  await assert.rejects(initWorkspaceGit(root), /\.git entry/);
+  assert.deepEqual(await readdir(marker), []);
+});
+
+test('lists an unborn branch and retains versions on other refs', async t => {
+  const repo = await mkdtemp(path.join(tmpdir(), 'axcor-unborn-branch-'));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  git(repo, 'init', '--initial-branch=main');
+  assert.deepEqual(await listWorkspaceVersions(repo), {
+    commit: null,
+    branch: 'main',
+    refs: [],
+    commits: [],
+    changes: [],
+  });
+
+  git(
+    repo,
+    '-c',
+    'user.name=Fixture',
+    '-c',
+    'user.email=fixture@example.test',
+    'commit',
+    '--allow-empty',
+    '-m',
+    'first',
+  );
+  const commit = git(repo, 'rev-parse', 'HEAD');
+  git(repo, 'branch', 'candidate');
+  git(
+    repo,
+    '-c',
+    'user.name=Fixture',
+    '-c',
+    'user.email=fixture@example.test',
+    'tag',
+    '-a',
+    'release-v1',
+    '-m',
+    'Release',
+  );
+  const versions = await listWorkspaceVersions(repo);
+  assert.ok(versions);
+  assert.deepEqual(versions.commits, [{ commit, subject: 'first' }]);
+  assert.deepEqual(
+    versions.refs.find(ref => ref.kind === 'tag'),
+    { kind: 'tag', name: 'release-v1', commit },
+  );
+  git(repo, 'branch', '-d', 'candidate');
+  git(repo, 'tag', '-d', 'release-v1');
+  git(repo, 'switch', '--orphan', 'draft');
+  assert.deepEqual(await listWorkspaceVersions(repo), {
+    commit: null,
+    branch: 'draft',
+    refs: [{ kind: 'branch', name: 'main' }],
+    commits: [{ commit, subject: 'first' }],
+    changes: [],
+  });
+});
+
+test('stages only the selected workspace and commits on a named branch after detached checkout', async t => {
+  const repo = await mkdtemp(path.join(tmpdir(), 'axcor-commit-version-'));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  git(repo, 'init', '--initial-branch=main');
+  git(repo, 'config', 'user.name', 'Fixture');
+  git(repo, 'config', 'user.email', 'fixture@example.test');
+  const workspace = path.join(repo, 'flows');
+  await mkdir(workspace);
+  const workflow = path.join(workspace, 'workflow.yaml');
+  await writeFile(workflow, 'workflow: first\n');
+  await writeFile(path.join(repo, 'outside.md'), 'outside');
+  await stageWorkspaceChanges(workspace);
+  assert.deepEqual((await listWorkspaceVersions(workspace))?.changes, [
+    { path: 'flows/workflow.yaml', staged: true, unstaged: false, inWorkspace: true },
+    { path: 'outside.md', staged: false, unstaged: true, inWorkspace: false },
+  ]);
+  await commitWorkspaceVersion(workspace, 'first version');
+  assert.equal(git(repo, 'tag', '--list'), '');
+  assert.equal(git(repo, 'show', 'HEAD:flows/workflow.yaml'), 'workflow: first');
+  assert.equal(git(repo, 'status', '--porcelain'), '?? outside.md');
+
+  git(repo, 'switch', '--detach');
+  await writeFile(workflow, 'workflow: second\n');
+  await stageWorkspaceChanges(workspace);
+  await assert.rejects(commitWorkspaceVersion(workspace, 'second version'), /valid branch name/);
+  assert.deepEqual(await commitWorkspaceVersion(workspace, 'second version', 'workflow-v2', 'v2.0.0'), {});
+  assert.equal(git(repo, 'symbolic-ref', '--short', 'HEAD'), 'workflow-v2');
+  assert.equal(git(repo, 'show', 'main:flows/workflow.yaml'), 'workflow: first');
+  assert.equal(git(repo, 'show', 'HEAD:flows/workflow.yaml'), 'workflow: second');
+  const second = git(repo, 'rev-parse', 'HEAD');
+  assert.equal(git(repo, 'rev-parse', 'refs/tags/v2.0.0'), second);
+
+  await writeFile(workflow, 'workflow: third\n');
+  await stageWorkspaceChanges(workspace);
+  await assert.rejects(commitWorkspaceVersion(workspace, 'third version', undefined, 'v2.0.0'), /already exists/);
+  assert.equal(git(repo, 'rev-parse', 'HEAD'), second);
+  assert.equal(git(repo, 'diff', '--cached', '--name-only'), 'flows/workflow.yaml');
+
+  const hook = path.join(repo, '.git', 'hooks', 'post-commit');
+  await writeFile(hook, '#!/bin/sh\ngit tag -- concurrent-tag main\n', { mode: 0o700 });
+  const result = await commitWorkspaceVersion(workspace, 'third version', undefined, 'concurrent-tag');
+  assert.match(result.tagError ?? '', /already exists/);
+  assert.equal(git(repo, 'rev-parse', 'HEAD^'), second);
+  assert.equal(git(repo, 'rev-parse', 'refs/tags/concurrent-tag'), git(repo, 'rev-parse', 'main'));
+
+  await writeFile(workflow, 'workflow: fourth\n');
+  await stageWorkspaceChanges(workspace);
+  await writeFile(hook, '#!/bin/sh\ngit switch --quiet main\n');
+  assert.deepEqual(await commitWorkspaceVersion(workspace, 'fourth version', undefined, 'v4.0.0'), {});
+  assert.equal(git(repo, 'symbolic-ref', '--short', 'HEAD'), 'main');
+  assert.equal(git(repo, 'rev-parse', 'refs/tags/v4.0.0'), git(repo, 'rev-parse', 'workflow-v2'));
+});
 
 test('checks out a historical workflow and its tracked inputs without changing the open workspace', async t => {
   const scratch = await mkdtemp(path.join(await realpath(tmpdir()), 'axcor-workflow-checkout-'));
