@@ -3,6 +3,8 @@ import type { Workspace, WorkspaceCommitResult, WorkspaceVersions } from '../../
 import type { Messages } from '../i18n';
 import { SidebarSection } from './SidebarFrame';
 
+const SHORT_COMMIT_LENGTH = 12;
+
 interface Props {
   workspace?: Workspace;
   checkout: (kind: 'branch' | 'tag' | 'commit', name: string) => Promise<void>;
@@ -31,7 +33,6 @@ export function WorkspaceVersionsPanel({
   const [createTag, setCreateTag] = useState(false);
   const [tagName, setTagName] = useState('');
   const [commitError, setCommitError] = useState('');
-  const [committed, setCommitted] = useState(false);
   const [requiredField, setRequiredField] = useState<'message' | 'branch' | 'tag'>();
   const requiredErrorId = useId();
   useEffect(() => {
@@ -80,6 +81,7 @@ export function WorkspaceVersionsPanel({
         })) ?? [],
     },
   ];
+  const checkoutTarget = rows.flatMap(row => row.items).find(item => item.kind + ':' + item.name === selected);
   const disabled = !workspace || (workspace.kind === 'ssh' && !workspace.connected) || pending || loading;
   const hasStaged = versions?.changes.some(change => change.staged);
   const hasUnstaged = versions?.changes.some(change => change.unstaged && change.inWorkspace);
@@ -96,7 +98,6 @@ export function WorkspaceVersionsPanel({
     committing = false,
   ): Promise<void> => {
     setCommitError('');
-    setCommitted(false);
     setPending(true);
     try {
       const result = await operation();
@@ -105,7 +106,6 @@ export function WorkspaceVersionsPanel({
         setCommitBranch('');
         setCreateTag(false);
         setTagName('');
-        setCommitted(true);
         if (result?.tagError) setCommitError(messages.tagFailed + '\n' + result.tagError);
       }
     } catch (error) {
@@ -149,21 +149,24 @@ export function WorkspaceVersionsPanel({
       {versions && (
         <>
           <dl className="sidebar-notice version-current">
-            {versions.commit && (
-              <div>
-                <dt>{messages.currentCommit}</dt>
-                <dd>
-                  {currentTags && <strong>{currentTags}</strong>}
-                  <code className={currentTags ? 'version-current-sha' : undefined}>{versions.commit}</code>
-                </dd>
-              </div>
-            )}
             <div>
-              <dt>{messages.workspaceBranch}</dt>
+              <dt>{messages.versionBranch}</dt>
               <dd>
                 <strong>{versions.branch ?? messages.detachedHead}</strong>
               </dd>
             </div>
+            {versions.commit && (
+              <div>
+                <dt>{messages.currentVersion}</dt>
+                <dd title={versions.commit}>
+                  {currentTags ? (
+                    <strong>{currentTags}</strong>
+                  ) : (
+                    <code>{versions.commit.slice(0, SHORT_COMMIT_LENGTH)}</code>
+                  )}
+                </dd>
+              </div>
+            )}
           </dl>
           {!versions.commit && (
             <p className="sidebar-notice" role="status">
@@ -179,7 +182,6 @@ export function WorkspaceVersionsPanel({
               setRequiredField(field);
               if (field) {
                 setCommitError('');
-                setCommitted(false);
                 const input = event.currentTarget.elements.namedItem(field);
                 if (input instanceof HTMLElement) input.focus();
                 return;
@@ -218,11 +220,12 @@ export function WorkspaceVersionsPanel({
                 <p className="sidebar-notice">{messages.noChanges}</p>
               )}
               <button
-                className="secondary-button sidebar-button"
+                className="secondary-button sidebar-button version-stage-button"
                 type="button"
                 disabled={disabled || !hasUnstaged}
                 onClick={() => void writeGit(stage)}
               >
+                <span aria-hidden="true">+</span>
                 {messages.stageWorkspace}
               </button>
               {!versions.branch && (
@@ -296,71 +299,71 @@ export function WorkspaceVersionsPanel({
                 </p>
               )}
               <button className="primary-button sidebar-button" type="submit" disabled={!canSubmit}>
-                {messages.commitStaged}
+                {messages.commitVersion}
               </button>
               {commitError && (
                 <p className="sidebar-notice sidebar-error" role="alert">
                   {commitError}
                 </p>
               )}
-              {committed && (
-                <p className="sidebar-notice" role="status">
-                  {messages.commitDone}
-                </p>
-              )}
             </SidebarSection>
           </form>
           {rows.some(row => row.items.length) && (
-            <button
-              className="primary-button sidebar-button"
-              type="button"
-              disabled={disabled || !selected}
-              onClick={() => {
-                const target = rows.flatMap(row => row.items).find(item => item.kind + ':' + item.name === selected);
-                if (!target) return;
-                setError('');
-                setPending(true);
-                void checkout(target.kind, target.name)
-                  .catch(error => setError(error instanceof Error ? error.message : String(error)))
-                  .finally(() => setPending(false));
-              }}
-            >
-              {messages.checkout}
-            </button>
+            <SidebarSection title={messages.checkoutVersion}>
+              <div className="version-checkout-options">
+                {rows
+                  .filter(row => row.items.length)
+                  .map(row => (
+                    <SidebarSection key={row.title} title={row.title}>
+                      <div className="version-ref-list">
+                        {row.items.map(item => {
+                          const value = item.kind + ':' + item.name;
+                          const tags = item.kind === 'commit' && tagsByCommit.get(item.name)?.join(', ');
+                          return (
+                            <label className="sidebar-row version-ref-choice" key={value}>
+                              <input
+                                name="workflow-version"
+                                type="radio"
+                                checked={selected === value}
+                                disabled={disabled}
+                                onChange={() => setSelected(value)}
+                              />
+                              <span
+                                className="sidebar-row-label"
+                                title={[tags, item.name, item.subject].filter(Boolean).join(' · ')}
+                              >
+                                {item.kind === 'commit' ? (
+                                  <>
+                                    <code>{tags || item.name.slice(0, SHORT_COMMIT_LENGTH)}</code> {item.subject}
+                                  </>
+                                ) : (
+                                  item.name
+                                )}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </SidebarSection>
+                  ))}
+              </div>
+              <button
+                className="primary-button sidebar-button"
+                type="button"
+                disabled={disabled || !checkoutTarget}
+                onClick={() => {
+                  if (!checkoutTarget) return;
+                  setError('');
+                  setPending(true);
+                  void checkout(checkoutTarget.kind, checkoutTarget.name)
+                    .catch(error => setError(error instanceof Error ? error.message : String(error)))
+                    .finally(() => setPending(false));
+                }}
+              >
+                {messages.checkout}
+              </button>
+            </SidebarSection>
           )}
-          {rows
-            .filter(row => row.items.length)
-            .map(row => (
-              <SidebarSection key={row.title} title={row.title}>
-                {row.items.map(item => {
-                  const value = item.kind + ':' + item.name;
-                  const tags = item.kind === 'commit' && tagsByCommit.get(item.name)?.join(', ');
-                  return (
-                    <label className="sidebar-row version-ref-choice" key={value}>
-                      <input
-                        name="workflow-version"
-                        type="radio"
-                        checked={selected === value}
-                        disabled={disabled}
-                        onChange={() => setSelected(value)}
-                      />
-                      <span
-                        className="sidebar-row-label"
-                        title={[tags, item.name, item.subject].filter(Boolean).join(' · ')}
-                      >
-                        {item.kind === 'commit' ? (
-                          <>
-                            <code>{tags || item.name.slice(0, 12)}</code> {item.subject}
-                          </>
-                        ) : (
-                          item.name
-                        )}
-                      </span>
-                    </label>
-                  );
-                })}
-              </SidebarSection>
-            ))}
         </>
       )}
     </div>
