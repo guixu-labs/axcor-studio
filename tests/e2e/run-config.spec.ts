@@ -2,6 +2,7 @@ import { launchWorkbench, workbenchPage } from './launch';
 import { test, expect } from '@playwright/test';
 import { type ElectronApplication, type Page } from 'playwright';
 import fs from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,6 +20,8 @@ test.describe('run configuration', () => {
   let sessionState: 'running' | 'idle' | 'stopped';
   let sessionReplies: string[];
   let sessionStops: number;
+  let fullCommit: string;
+  let originalBranch: string;
 
   test.beforeAll(async () => {
     workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-run-params-'));
@@ -35,6 +38,26 @@ test.describe('run configuration', () => {
       ].join('\n'),
     );
     await fs.writeFile(path.join(workspaceDir, 'notes.md'), '# Not a workflow\n');
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-C', workspaceDir, ...args], { encoding: 'utf8' }).trim();
+    git('init', '-q');
+    await fs.mkdir(path.join(workspaceDir, 'historical'));
+    await fs.writeFile(path.join(workspaceDir, 'historical/流程.yaml'), 'workflow: historical-release\n');
+    git('add', '.');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'first commit');
+    fullCommit = git('rev-parse', 'HEAD');
+    originalBranch = git('symbolic-ref', '--short', 'HEAD');
+    git('tag', 'release-v1');
+    git('rm', '--', 'historical/流程.yaml');
+    git(
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.test',
+      'commit',
+      '-qm',
+      'remove historical entry',
+    );
     backendServer = http.createServer((req, res) => {
       res.setHeader('Content-Type', 'application/json');
       let raw = '';
@@ -56,7 +79,7 @@ test.describe('run configuration', () => {
             return;
           }
           if (typeof body['label'] === 'string') postedLabel = body['label'];
-          const isolated = typeof body.work_dir === 'string' && body.work_dir !== workspaceDir;
+          const isolated = String(body.work_dir).includes('/axcor-run-evidence/');
           if (isolated) await fs.writeFile(path.join(String(body.work_dir), 'notes.md'), '# Workflow output\n');
           res.statusCode = 201;
           res.end(
@@ -104,7 +127,7 @@ test.describe('run configuration', () => {
         if (req.method === 'POST' && req.url === '/api/v1/sessions/start') {
           capturedBodies.push(body);
           if (typeof body['prompt'] === 'string') postedSessionPrompt = body['prompt'];
-          const isolated = typeof body.project_dir === 'string' && body.project_dir !== workspaceDir;
+          const isolated = String(body.project_dir).includes('/axcor-run-evidence/');
           sessionState = isolated ? 'idle' : 'running';
           if (isolated) await fs.writeFile(path.join(String(body.project_dir), 'first.txt'), 'first turn\n');
           res.statusCode = 201;
@@ -149,13 +172,14 @@ test.describe('run configuration', () => {
         }
         if (req.method === 'GET' && req.url?.startsWith('/api/v1/runs/run-params-1')) {
           const workDir = capturedBodies.find(body => typeof body.work_dir === 'string')?.work_dir ?? workspaceDir;
-          const isolated = workDir !== workspaceDir;
+          const isolated = String(workDir).includes('/axcor-run-evidence/');
           const record = {
             run_id: 'run-params-1',
             kind: 'workflow',
             format: 'graph-yaml@1',
             status: isolated ? 'completed' : 'running',
-            program_ref: 'workflow.yaml',
+            program_ref:
+              capturedBodies.find(body => typeof body.program_path === 'string')?.program_path ?? 'workflow.yaml',
             params: {},
             label: postedLabel,
             work_dir: workDir,
@@ -207,6 +231,7 @@ test.describe('run configuration', () => {
   });
 
   test.beforeEach(async () => {
+    execFileSync('git', ['-C', workspaceDir, 'switch', '--quiet', '--', originalBranch]);
     capturedBodies = [];
     sessionState = 'running';
     sessionReplies = [];
@@ -229,6 +254,43 @@ test.describe('run configuration', () => {
     if (app) await app.close();
   });
 
+  test('explains unsaved and uncommitted changes before starting an isolated run', async () => {
+    const workflow = path.join(workspaceDir, 'workflow.yaml');
+    const original = await fs.readFile(workflow, 'utf8');
+    try {
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 640));
+      await window.locator('.file-list').getByRole('button', { name: 'workflow.yaml', exact: true }).click();
+      await window.locator('.monaco-editor').click();
+      await window.keyboard.press('ControlOrMeta+a');
+      await window.keyboard.insertText('workflow: isolated-draft');
+      await window.getByRole('button', { name: '运行', exact: true }).click();
+      await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
+      const run = window.getByRole('button', { name: '运行工作流' });
+      const warning = window.getByRole('dialog', { name: '无法启动隔离运行' });
+      await run.click();
+      await expect(warning).toContainText('编辑器中有未保存的改动');
+      await expect(warning).toBeInViewport();
+      await expect(warning.getByRole('button', { name: '关闭', exact: true })).toBeFocused();
+      expect(capturedBodies).toHaveLength(0);
+      expect(await fs.readFile(workflow, 'utf8')).toBe(original);
+      await window.keyboard.press('Escape');
+      await expect(warning).toBeHidden();
+      await expect(run).toBeFocused();
+
+      await window.locator('.monaco-editor').click();
+      await window.keyboard.press('ControlOrMeta+s');
+      await expect.poll(() => fs.readFile(workflow, 'utf8')).toContain('workflow: isolated-draft');
+      await run.click();
+      await expect(warning).toContainText('工作区有未提交的改动');
+      await expect(warning).toBeInViewport();
+      await warning.getByRole('button', { name: '关闭', exact: true }).click();
+      await expect(warning).toBeHidden();
+      expect(capturedBodies).toHaveLength(0);
+    } finally {
+      await fs.writeFile(workflow, original);
+    }
+  });
+
   test('shows exclusive changes and acceptance output for the submitted run', async () => {
     await window
       .locator('.file-list')
@@ -246,8 +308,8 @@ test.describe('run configuration', () => {
     await help.press('Enter');
     await expect(isolationHelp).toBeInViewport();
     await expect(isolationHelp).toContainText('绝对路径会原样使用');
-    await expect(isolationHelp).toContainText('相对路径从副本根目录解析');
-    await expect(isolationHelp).toContainText('.git、node_modules 和 .venv');
+    await expect(isolationHelp).toContainText('相对路径从检出的项目目录解析');
+    await expect(isolationHelp).toContainText('请先提交或暂存工作区改动');
     await window.keyboard.press('Escape');
     await expect(isolationHelp).toBeHidden();
     await expect(help).toBeFocused();
@@ -280,6 +342,60 @@ test.describe('run configuration', () => {
     await expect(window.getByRole('log')).toBeInViewport();
     await window.getByText('运行证据', { exact: true }).click();
     await expect(panel).toBeHidden();
+  });
+
+  async function checkoutVersion(name: string): Promise<string> {
+    await window.getByRole('button', { name: '版本', exact: true }).click();
+    await window.getByRole('radio', { name, exact: true }).check();
+    await window.getByRole('button', { name: '检出到编辑区' }).click();
+    await expect(window.getByRole('button', { name: '工作台', exact: true })).toHaveAttribute('aria-current', 'page');
+    const root = await window.evaluate(async () => (await globalThis.window.workbench.getWorkspace())?.root);
+    expect(root).toBeTruthy();
+    return root!;
+  }
+
+  test('checks out a historical version from navigation and runs the workspace file', async () => {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 640));
+    const versionRoot = await checkoutVersion('release-v1');
+    expect(versionRoot).not.toBe(await fs.realpath(workspaceDir));
+    expect(execFileSync('git', ['-C', versionRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()).toBe(
+      fullCommit,
+    );
+    await window.getByRole('button', { name: /historical/ }).click();
+    await window.getByRole('button', { name: '流程.yaml', exact: true }).click();
+    await expect(window.getByRole('heading', { name: 'historical/流程.yaml', exact: true })).toBeVisible();
+    await window.locator('.monaco-editor').click();
+    await window.keyboard.press('ControlOrMeta+a');
+    await window.keyboard.insertText('workflow: edited-in-current-workspace');
+    await window.getByRole('button', { name: '运行', exact: true }).click();
+    await expect(window.getByRole('textbox', { name: 'Git 提交或标签' })).toHaveCount(0);
+    await window.getByRole('button', { name: '运行工作流' }).click();
+    await expect.poll(() => capturedBodies.length).toBe(1);
+    expect(capturedBodies[0]).toMatchObject({
+      program_path: path.join(versionRoot, 'historical/流程.yaml'),
+      work_dir: versionRoot,
+    });
+    expect(capturedBodies[0]).not.toHaveProperty('workflow_source');
+    expect(await fs.readFile(path.join(versionRoot, 'historical/流程.yaml'), 'utf8')).toContain(
+      'workflow: edited-in-current-workspace',
+    );
+    expect(await checkoutVersion(originalBranch)).toBe(await fs.realpath(workspaceDir));
+    await expect(fs.access(path.join(workspaceDir, 'historical/流程.yaml'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    expect(await checkoutVersion('release-v1')).toBe(versionRoot);
+    await fs.writeFile(path.join(versionRoot, 'historical/流程.yaml'), 'workflow: historical-release\n');
+  });
+
+  test('collects evidence from the current checked-out workspace HEAD', async () => {
+    await checkoutVersion('release-v1');
+    await window.getByRole('button', { name: '运行', exact: true }).click();
+    await window.getByLabel('运行文件', { exact: true }).fill('historical/流程.yaml');
+    await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
+    await window.getByRole('button', { name: '运行工作流' }).click();
+    await expect(window.getByText(`${fullCommit}:historical/流程.yaml`, { exact: true })).toBeVisible();
+    await expect(window.getByRole('region', { name: '证据详情' })).toContainText('文件变更 · 1');
+    expect(capturedBodies).toHaveLength(1);
   });
 
   test('starts Graph with fixed parameters, variables and max parallel', async () => {

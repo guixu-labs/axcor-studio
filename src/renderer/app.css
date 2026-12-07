@@ -168,26 +168,52 @@ footer {
   background: var(--surface-2);
   box-shadow: 0 14px 30px rgb(0 0 0 / 18%);
 }
-.workspace-explorer {
+/* Shared frame for every sidebar destination in the navigation schema. */
+.sidebar-frame {
   display: flex;
   flex-direction: column;
-  height: 100%;
   min-width: 0;
-  margin: 0;
+  min-height: 0;
   padding: 8px 8px 12px;
   border: 0;
   border-radius: 0;
   background: var(--surface-1);
   box-shadow: none;
 }
-.explorer-heading {
+.sidebar-heading {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 22px;
+  gap: 6px;
+  min-height: 36px;
+  margin: 0 2px 6px;
+  padding: 0 4px 4px 8px;
+  border-bottom: 1px solid var(--border);
 }
-.explorer-heading h2 {
+.sidebar-heading h2 {
   margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+.sidebar-actions {
+  display: flex;
+  gap: 4px;
+}
+.sidebar-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+}
+.sidebar-body[data-layout='fill'] {
+  overflow: hidden;
 }
 .text-button {
   padding: 4px 8px;
@@ -235,25 +261,12 @@ h2 {
   color: var(--muted);
   margin: 0 0 14px;
 }
-.workspace-explorer .explorer-heading {
-  flex: none;
-  min-height: 36px;
-  margin: 0 2px 6px;
-  padding: 0 4px 4px 8px;
-  border-bottom: 1px solid var(--border);
-}
-.workspace-explorer .explorer-heading h2 {
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-}
 .workspace-glyph {
   flex: none;
   font: 16px/1 codicon;
   -webkit-font-smoothing: antialiased;
 }
-.explorer-sync {
+.sidebar-action {
   display: grid;
   width: 28px;
   height: 28px;
@@ -354,14 +367,12 @@ h2 {
   min-height: 0;
 }
 .file-list,
-.run-list,
-.runs-panel {
+.run-list {
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--muted) transparent;
 }
-.file-list,
-.runs-panel {
+.file-list {
   overscroll-behavior-y: contain;
 }
 .run-action {
@@ -838,6 +849,30 @@ textarea {
   overscroll-behavior: contain;
   padding: 10px;
 }
+.run-version {
+  display: grid;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.run-version :is(h3, p, dl, dd) {
+  margin: 0;
+}
+.run-version h3 {
+  font-size: 12px;
+}
+.run-version dt {
+  margin-top: 4px;
+  color: var(--muted);
+}
+.run-version button {
+  justify-self: start;
+}
+.run-version ul {
+  margin: 4px 0 0;
+  padding-inline-start: 14px;
+}
 .run-overview-stats {
   display: grid;
   gap: 8px;
@@ -1012,12 +1047,6 @@ textarea {
   height: 100%;
   flex-direction: column;
   min-width: 0;
-  margin: 0;
-  padding: 18px 14px;
-  border: 0;
-  border-radius: 0;
-  background: var(--surface-1);
-  box-shadow: none;
 }
 .runs-panel > :not(.run-list) {
   flex-shrink: 0;
@@ -1654,11 +1683,13 @@ footer {
 .run-config-arrow {
   font-size: 9px;
 }
+.sidebar-field,
 .run-config-field {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 4px;
 }
+.sidebar-field-title,
 .run-config-title {
   color: var(--muted);
   font-size: 11px;
@@ -1673,6 +1704,7 @@ footer {
   gap: 8px;
   padding-top: 8px;
 }
+.sidebar-input,
 .run-config-input,
 .run-config-select {
   min-height: 28px;
@@ -2072,4 +2104,149 @@ h3.settings-field-title {
 .editor-actions .icon-button {
   width: 26px;
   height: 25px;
+}
+
+.sidebar-section {
+  min-width: 0;
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.sidebar-section-title {
+  padding: 0 5px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.sidebar-section-body,
+.versions-content {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+.sidebar-section-body {
+  padding-top: 6px;
+}
+.sidebar-notice {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.sidebar-error {
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, #ef8c9d 45%, var(--border));
+  border-radius: 5px;
+  color: var(--text);
+  white-space: pre-wrap;
+}
+.sidebar-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sidebar-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 26px;
+  gap: 6px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+.sidebar-row:hover,
+.version-ref-choice:focus-within {
+  background: var(--surface-3);
+}
+.sidebar-row-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar-button {
+  min-width: 0;
+  min-height: 28px;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.versions-content .sidebar-input:focus,
+.versions-content .sidebar-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.versions-content .sidebar-section-title {
+  color: var(--text);
+}
+.version-stage-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 15%, var(--surface-3));
+  color: var(--text);
+}
+.version-stage-button:enabled:hover {
+  background: color-mix(in srgb, var(--accent) 25%, var(--surface-3));
+}
+.version-stage-button span {
+  font-size: 15px;
+  line-height: 1;
+}
+.versions-content .sidebar-button:disabled {
+  border-color: var(--border);
+  background: var(--surface-3);
+  color: var(--muted);
+  box-shadow: none;
+  cursor: default;
+}
+.sidebar-section textarea {
+  min-height: 48px;
+  resize: vertical;
+}
+.version-current > div {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px;
+}
+.version-current dd {
+  margin: 0;
+  color: var(--text);
+}
+.version-change-list {
+  max-height: 156px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.version-change-list small {
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.version-ref-choice {
+  cursor: pointer;
+}
+.version-checkout-options {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+.version-checkout-options .sidebar-section {
+  margin: 0;
+  border: 0;
+}
+.version-checkout-options .sidebar-section-title {
+  color: var(--muted);
+}
+.version-ref-list {
+  max-height: 156px;
+  overflow: auto;
+  scrollbar-width: thin;
 }

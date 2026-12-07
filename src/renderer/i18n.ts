@@ -12,6 +12,39 @@ export interface Messages {
   noWorkspace: string;
   workspaceReady: string;
   workbench: string;
+  versions: string;
+  versionPage: {
+    versionBranch: string;
+    currentVersion: string;
+    detachedHead: string;
+    noCurrentCommit: string;
+    branches: string;
+    tags: string;
+    commits: string;
+    checkoutVersion: string;
+    checkout: string;
+    refreshing: string;
+    refresh: string;
+    dirty: string;
+    busy: string;
+    empty: string;
+    noRepository: string;
+    initGit: string;
+    commitVersion: string;
+    commitScope: string;
+    noChanges: string;
+    staged: string;
+    unstaged: string;
+    stageWorkspace: string;
+    commitMessage: string;
+    commitMessageRequired: string;
+    commitBranch: string;
+    commitBranchRequired: string;
+    createTag: string;
+    tagName: string;
+    tagNameRequired: string;
+    tagFailed: string;
+  };
   runs: string;
   settings: string;
   workspace: string;
@@ -108,9 +141,12 @@ export interface Messages {
     isolatedRun: string;
     isolationHelp: string;
     isolationHelpClose: string;
+    isolationBlocked: string;
     isolationDirectory: string;
     isolationPaths: string;
-    isolationCopy: string;
+    isolationSource: string;
+    unsaved: string;
+    uncommitted: string;
     isolationLimit: string;
     isolationGraph: string;
     isolationOutput: string;
@@ -154,6 +190,18 @@ export interface Messages {
     waiting: string;
     overview: string;
     id: string;
+    workflowVersion: string;
+    versionCommitted: string;
+    versionDraft: string;
+    versionUnverified: string;
+    versionUnrecorded: string;
+    versionRepository: string;
+    versionSource: string;
+    versionBaseCommit: string;
+    versionExecutionDirectory: string;
+    versionDependencies: string;
+    versionCopyCommit: string;
+    versionCommitCopied: string;
     iteration: string;
     elapsed: string;
     members: string;
@@ -230,19 +278,22 @@ export const messages: Record<LocaleId, Messages> = {
       isolatedRun: '隔离工作区运行',
       isolationHelp: '隔离工作区运行说明',
       isolationHelpClose: '关闭',
-      isolationDirectory: '本次运行会在当前工作区的临时副本中执行，相对路径从副本根目录解析。',
+      isolationBlocked: '无法启动隔离运行',
+      isolationDirectory: '本次运行会在独立 Git 工作树中执行，相对路径从检出的项目目录解析。',
       isolationPaths: '绝对路径会原样使用，可能找不到文件，也可能访问原工作区或其他目录。',
-      isolationCopy: '复制时跳过 .git、node_modules 和 .venv。其他符号链接及特殊文件会阻止启动。',
+      isolationSource: '隔离运行从当前工作区的 HEAD 创建工作树。请先提交或暂存工作区改动。',
+      unsaved: '编辑器中有未保存的改动。请先保存，再提交或暂存改动后重试。',
+      uncommitted: '工作区有未提交的改动。请先提交，或使用 git stash -u 暂存改动后重试。',
       isolationLimit: '文件快照上限为 10,000 项和 128 MiB。',
       isolationGraph: 'Graph 的 work_dir 必须留空或设为 .，工作流文件必须在工作区内。',
-      isolationOutput: '副本里的改动不会合并回原工作区，可在运行证据中查看变更。',
+      isolationOutput: '工作树中的改动可在运行证据中查看，应用不会自动合并回原工作区。',
       testCommand: '验收测试命令（可选）',
-      configHint: '执行使用独立副本。工作流成功后在副本中运行此命令。',
+      configHint: '工作流成功后在独立 Git 工作树中运行此命令。',
       sessionConfigHint: '显式结束会话时生成最终报告。会话已完成时，才会运行此验收命令。',
       awaitingEnd: '可继续回复。结束会话后生成一份最终报告。',
       endSession: '结束会话',
       endSessionTitle: '结束会话并生成报告？',
-      endSessionMessage: '结束后无法继续回复。应用会记录独占副本的最终变更。',
+      endSessionMessage: '结束后无法继续回复。应用会记录独立工作树的最终变更。',
       runId: '运行 ID',
       runStarted: '运行创建时间',
       source: '源工作区',
@@ -292,6 +343,18 @@ export const messages: Record<LocaleId, Messages> = {
       waiting: '等待运行事件…',
       overview: '概览',
       id: '运行 ID',
+      workflowVersion: '工作流版本',
+      versionCommitted: 'Git 提交',
+      versionDraft: '未提交草稿',
+      versionUnverified: '版本未验证',
+      versionUnrecorded: '未记录',
+      versionRepository: '仓库',
+      versionSource: '运行源文件',
+      versionBaseCommit: '草稿基准提交',
+      versionExecutionDirectory: 'Controller 项目目录',
+      versionDependencies: '运行依赖',
+      versionCopyCommit: '复制提交 SHA',
+      versionCommitCopied: '已复制提交 SHA',
       iteration: '迭代',
       elapsed: '耗时',
       members: '成员会话',
@@ -363,6 +426,39 @@ export const messages: Record<LocaleId, Messages> = {
     noWorkspace: '未选择工作区',
     workspaceReady: '工作区已就绪',
     workbench: '工作台',
+    versions: '版本',
+    versionPage: {
+      versionBranch: '版本分支',
+      currentVersion: '当前版本',
+      detachedHead: '游离 HEAD',
+      noCurrentCommit: '当前分支还没有提交。可在下方创建首次提交。',
+      branches: '本地分支',
+      tags: '版本',
+      commits: '最近提交',
+      checkoutVersion: '检出版本',
+      checkout: '检出到编辑区',
+      refreshing: '正在读取 Git 版本…',
+      refresh: '刷新版本',
+      dirty: '请先保存或关闭有未保存改动的编辑器。',
+      busy: '工作区正在执行操作，请稍后重试。',
+      empty: '打开工作区后查看版本。',
+      noRepository: '当前工作区还没有 Git 仓库。初始化后即可创建首次提交。',
+      initGit: '初始化 Git',
+      commitVersion: '提交版本',
+      commitScope: '暂存按钮只处理当前工作区。提交会纳入列表中标记为已暂存的仓库文件。',
+      noChanges: '工作区没有改动。',
+      staged: '已暂存',
+      unstaged: '未暂存',
+      stageWorkspace: '暂存当前工作区',
+      commitMessage: '提交说明',
+      commitMessageRequired: '请填写提交说明。',
+      commitBranch: '新分支名称',
+      commitBranchRequired: '请填写新分支名称。',
+      createTag: '创建版本',
+      tagName: '版本名称',
+      tagNameRequired: '请填写版本名称。',
+      tagFailed: '提交成功，但创建版本失败。',
+    },
     runs: '运行',
     settings: '设置',
     workspace: '工作区',
@@ -473,18 +569,21 @@ export const messages: Record<LocaleId, Messages> = {
       isolatedRun: 'Run in an isolated workspace',
       isolationHelp: 'About isolated workspace runs',
       isolationHelpClose: 'Close',
-      isolationDirectory: 'This run starts in a temporary copy. Relative paths resolve from the copy’s root.',
+      isolationBlocked: 'Cannot start isolated run',
+      isolationDirectory:
+        'This run starts in a separate Git worktree. Relative paths resolve from the checked-out project directory.',
       isolationPaths:
         'Absolute paths remain literal. They can fail or reach the original workspace or another directory.',
-      isolationCopy:
-        'The copy skips .git, node_modules, and .venv. Other symbolic links and special files block startup.',
+      isolationSource: 'Isolated runs use the current HEAD. Commit or stash workspace changes first.',
+      unsaved: 'Some edits are unsaved. Save them, then commit or stash your changes before retrying.',
+      uncommitted: 'The workspace has uncommitted changes. Commit them or run git stash -u before retrying.',
       isolationLimit: 'File snapshots are limited to 10,000 entries and 128 MiB.',
       isolationGraph:
         'Leave the Graph work_dir empty or set it to a dot. Keep the workflow file inside the workspace.',
       isolationOutput:
-        'Changes made in the copy appear in run evidence. The original workspace receives no automatic merge.',
+        'Changes in the worktree appear in run evidence. The original workspace receives no automatic merge.',
       testCommand: 'Acceptance test command (optional)',
-      configHint: 'The workflow runs in a separate copy. This command runs in the copy after the workflow succeeds.',
+      configHint: 'This command runs in the Git worktree after the workflow succeeds.',
       sessionConfigHint:
         'Ending the session generates the final report. The acceptance command runs if the session has completed.',
       awaitingEnd: 'You can continue replying. End the session to generate one final report.',
@@ -541,6 +640,18 @@ export const messages: Record<LocaleId, Messages> = {
       waiting: 'Waiting for run events…',
       overview: 'Overview',
       id: 'Run ID',
+      workflowVersion: 'Workflow version',
+      versionCommitted: 'Git commit',
+      versionDraft: 'Uncommitted draft',
+      versionUnverified: 'Unverified version',
+      versionUnrecorded: 'Not recorded',
+      versionRepository: 'Repository',
+      versionSource: 'Run source file',
+      versionBaseCommit: 'Draft base commit',
+      versionExecutionDirectory: 'Controller project directory',
+      versionDependencies: 'Run dependencies',
+      versionCopyCommit: 'Copy commit SHA',
+      versionCommitCopied: 'Commit SHA copied',
       iteration: 'Iteration',
       elapsed: 'Elapsed',
       members: 'Member sessions',
@@ -613,6 +724,39 @@ export const messages: Record<LocaleId, Messages> = {
     noWorkspace: 'No workspace selected',
     workspaceReady: 'Workspace ready',
     workbench: 'Workbench',
+    versions: 'Versions',
+    versionPage: {
+      versionBranch: 'Version branch',
+      currentVersion: 'Current version',
+      detachedHead: 'Detached HEAD',
+      noCurrentCommit: 'This branch has no commits yet. You can create the first commit below.',
+      branches: 'Local branches',
+      tags: 'Versions',
+      commits: 'Recent commits',
+      checkoutVersion: 'Check out a version',
+      checkout: 'Check out to editor',
+      refreshing: 'Loading Git versions…',
+      refresh: 'Refresh versions',
+      dirty: 'Save or close editors with unsaved changes first.',
+      busy: 'The workspace is busy. Try again when the current operation finishes.',
+      empty: 'Open a workspace to view versions.',
+      noRepository: 'This workspace has no Git repository. Initialize Git to create your first commit.',
+      initGit: 'Initialize Git',
+      commitVersion: 'Commit a version',
+      commitScope: 'Stage applies to this workspace. Commit includes every staged file shown in the repository list.',
+      noChanges: 'There are no workspace changes.',
+      staged: 'Staged',
+      unstaged: 'Unstaged',
+      stageWorkspace: 'Stage current workspace',
+      commitMessage: 'Commit message',
+      commitMessageRequired: 'Enter a commit message.',
+      commitBranch: 'New branch name',
+      commitBranchRequired: 'Enter a name for the new branch.',
+      createTag: 'Create a version',
+      tagName: 'Version name',
+      tagNameRequired: 'Enter a version name.',
+      tagFailed: 'The commit succeeded, but the version could not be created.',
+    },
     runs: 'Runs',
     settings: 'Settings',
     workspace: 'Workspace',

@@ -20,7 +20,7 @@ export interface FileState {
 
 export type Snapshot = Map<string, FileState>;
 
-export async function snapshotWorkspace(root: string, copyTo?: string): Promise<Snapshot> {
+export async function snapshotWorkspace(root: string): Promise<Snapshot> {
   const files: Snapshot = new Map();
   let entries = 0;
   let bytes = 0;
@@ -31,15 +31,13 @@ export async function snapshotWorkspace(root: string, copyTo?: string): Promise<
       if (++entries > maxFiles) throw new Error('The workspace exceeds the 10,000-entry evidence limit.');
       const relative = path.join(directory, entry.name);
       const absolute = path.join(root, relative);
-      const target = copyTo && path.join(copyTo, relative);
       if (entry.isDirectory()) {
-        if (target) await fs.mkdir(target);
         await visit(relative);
         continue;
       }
 
       const key = relative.split(path.sep).join('/');
-      if (entry.isSymbolicLink() && !target) {
+      if (entry.isSymbolicLink()) {
         const link = await fs.readlink(absolute);
         files.set(key, { hash: 'link:' + link, mode: 0, text: link + '\n' });
         continue;
@@ -73,10 +71,6 @@ export async function snapshotWorkspace(root: string, copyTo?: string): Promise<
           } catch {
             state.omitted = 'binary';
           }
-        }
-        if (target) {
-          await fs.writeFile(target, content, { mode });
-          await fs.chmod(target, mode);
         }
         files.set(key, state);
       } finally {

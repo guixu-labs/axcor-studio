@@ -16,6 +16,10 @@ const FAKE_SERVER = `
 const http = require('http');
 if (require('node:fs').existsSync('workflow-controller-config.yaml')) process.exit(8);
 const args = process.argv.slice(2);
+if (args[0] === 'web') {
+  console.error('Error: Web UI is not available in this kernel-only install: workflow_controller.web is missing.');
+  process.exit(1);
+}
 const [command, hostFlag, host, portFlag, portValue] = args;
 const port = Number(portValue);
 if (args.length !== 5 || command !== 'serve' || hostFlag !== '--host' || host !== '127.0.0.1'

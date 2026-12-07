@@ -46,6 +46,12 @@ const workbench: WorkspaceBridge = {
   saveSshHost: entry => ipcRenderer.invoke('workspace:ssh-host-save', entry),
   reconnect: () => ipcRenderer.invoke('workspace:reconnect'),
   getWorkspace: () => ipcRenderer.invoke('workspace:get'),
+  listVersions: id => ipcRenderer.invoke('workspace:list-versions', id),
+  initWorkspaceGit: id => ipcRenderer.invoke('workspace:init-git', id),
+  checkoutVersion: (id, kind, name) => ipcRenderer.invoke('workspace:checkout-version', id, kind, name),
+  stageWorkspaceChanges: id => ipcRenderer.invoke('workspace:stage-changes', id),
+  commitWorkspaceVersion: (id, message, branch, tag) =>
+    ipcRenderer.invoke('workspace:commit-version', id, message, branch, tag),
   listTree: (id, directory) => ipcRenderer.invoke('workspace:list-tree', id, directory),
   readFile: (id, file) => ipcRenderer.invoke('workspace:read-file', id, file),
   writeFile: (id, file, content, version) => ipcRenderer.invoke('workspace:write-file', id, file, content, version),

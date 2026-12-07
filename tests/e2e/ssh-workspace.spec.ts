@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import type { BrowserWindow } from 'electron';
 import type { ElectronApplication, Page } from 'playwright';
 import { chmod, mkdir, readFile, readdir, realpath, rename, stat, symlink, writeFile } from 'node:fs/promises';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import http from 'node:http';
 import net, { type AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -36,6 +36,8 @@ async function submitRemoteWorkspace(form: Page): Promise<void> {
 async function exerciseRemoteWorkspace(docker: boolean): Promise<void> {
   const python = spawnSync('python3', ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' });
   test.skip(process.platform === 'win32' || python.status !== 0, 'The SSH fixture uses the Python file helper.');
+  const git = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' });
+  test.skip(git.status !== 0, 'The remote workspace fixture needs Git.');
   const scratch = test.info().outputPath();
   const workspace = path.join(await realpath(path.dirname(scratch)), path.basename(scratch), 'remote workspace');
   const bin = path.join(scratch, 'bin');
@@ -53,6 +55,7 @@ async function exerciseRemoteWorkspace(docker: boolean): Promise<void> {
     mkdir(sshDir, { recursive: true }),
   ]);
   await symlink(python.stdout.trim(), path.join(bin, 'python3'));
+  await symlink(git.stdout.trim(), path.join(bin, 'git'));
   if (docker) {
     await writeFile(dockerState, 'missing');
     await writeFile(
@@ -144,6 +147,8 @@ Promise.all(forwards.map(forward => new Promise(resolve => {
     stdio: 'inherit',
     env: {
       ...process.env, HOME: ${JSON.stringify(scratch)}, PATH: ${JSON.stringify(bin)},
+      GIT_CEILING_DIRECTORIES: ${JSON.stringify(scratch)},
+      XDG_DATA_HOME: ${JSON.stringify(path.join(scratch, '.local', 'share'))},
       FIXTURE_HOST: args.at(-2), FIXTURE_SSH_PID: String(process.pid),
     },
   });
@@ -308,6 +313,7 @@ const { writeFileSync } = require('node:fs');
 const args = process.argv.slice(2);
 const port = Number(args[args.indexOf('--port') + 1]);
 if (args[0] !== 'serve' || args[1] !== '--host' || args[2] !== '127.0.0.1'
+    || process.env.WORKFLOW_CONTROLLER_INSIGHT_PORT !== undefined
     || args.length !== 5 || port !== ${Number(controllerPort)}) process.exit(2);
 net.createServer(socket => {
   const target = net.connect(${(server.address() as AddressInfo).port}, '127.0.0.1');
@@ -463,7 +469,49 @@ net.createServer(socket => {
     await rename(healthyController, controller);
     await retry.click();
     const page = await workbenchPage(app, false);
-    const explorer = page.locator('.workspace-explorer');
+    await page.getByRole('button', { name: '版本', exact: true }).click();
+    const versions = page.getByRole('complementary', { name: '版本', exact: true });
+    await versions.getByRole('button', { name: '初始化 Git', exact: true }).click();
+    await expect(versions.getByRole('status')).toContainText('当前分支还没有提交');
+    expect((await stat(path.join(workspace, '.git'))).isDirectory()).toBe(true);
+    const workspaceGit = (...args: string[]) =>
+      execFileSync(git.stdout.trim(), ['-C', workspace, ...args], { encoding: 'utf8' }).trim();
+    workspaceGit('add', '.');
+    workspaceGit('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'first');
+    workspaceGit('tag', 'remote-release');
+    workspaceGit(
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.test',
+      'commit',
+      '--allow-empty',
+      '-qm',
+      'second',
+    );
+    const branch = workspaceGit('symbolic-ref', '--short', 'HEAD');
+    const head = workspaceGit('rev-parse', 'HEAD');
+    const workbench = page.getByRole('button', { name: '工作台', exact: true });
+    const openVersion = async (name: string): Promise<string | undefined> => {
+      await versions.getByRole('button', { name: '刷新版本' }).click();
+      await versions.getByRole('radio', { name, exact: true }).check();
+      await versions.getByRole('button', { name: '检出到编辑区' }).click();
+      await expect(workbench).toHaveAttribute('aria-current', 'page');
+      return page.evaluate(async () => (await window.workbench.getWorkspace())?.root);
+    };
+    const switchToVersions = () => page.getByRole('button', { name: '版本', exact: true }).click();
+    const versionRoot = await openVersion('remote-release');
+    expect(versionRoot).toBeTruthy();
+    expect(versionRoot).not.toBe(workspace);
+    expect(await readFile(path.join(versionRoot!, 'workflow.yaml'), 'utf8')).toBe('name: initial\n');
+    expect(workspaceGit('rev-parse', 'HEAD')).toBe(head);
+    await switchToVersions();
+    expect(await openVersion(branch)).toBe(workspace);
+    await switchToVersions();
+    expect(await openVersion('remote-release')).toBe(versionRoot);
+    await switchToVersions();
+    expect(await openVersion(branch)).toBe(workspace);
+    const explorer = page.getByRole('complementary', { name: '工作区', exact: true });
     const folder = explorer.getByRole('button', { name: 'nested', exact: true });
     await expect(folder).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByRole('tab')).toHaveCount(0);
@@ -566,7 +614,9 @@ net.createServer(socket => {
     await expect.poll(() => remoteInsightLoaded('/run/solo:sdk-remote')).toBe(true);
 
     await page.getByRole('button', { name: '工作台', exact: true }).click();
-    await expect(page.locator('.workspace-explorer').getByRole('button', { name: /打开.*工作区/ })).toHaveCount(0);
+    await expect(
+      page.getByRole('complementary', { name: '工作区', exact: true }).getByRole('button', { name: /打开.*工作区/ }),
+    ).toHaveCount(0);
     expect(await readFile(file, 'utf8')).toBe('name: external edit');
 
     await app.close();

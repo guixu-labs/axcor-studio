@@ -44,7 +44,24 @@ export interface WorkspaceFileChange {
   paths: string[] | null;
 }
 
+export interface WorkspaceVersions {
+  commit: string | null;
+  branch?: string;
+  refs: Array<{ kind: 'branch' | 'tag'; name: string; commit?: string }>;
+  commits: Array<{ commit: string; subject: string }>;
+  changes: Array<{ path: string; staged: boolean; unstaged: boolean; inWorkspace: boolean }>;
+}
+
+export interface WorkspaceCommitResult {
+  tagError?: string;
+}
+
 export interface WorkspaceBridge {
+  listVersions(id: string): Promise<WorkspaceVersions | null>;
+  initWorkspaceGit(id: string): Promise<void>;
+  checkoutVersion(id: string, kind: 'branch' | 'tag' | 'commit', name: string): Promise<Workspace>;
+  stageWorkspaceChanges(id: string): Promise<void>;
+  commitWorkspaceVersion(id: string, message: string, branch?: string, tag?: string): Promise<WorkspaceCommitResult>;
   listSshHosts(): Promise<string[]>;
   listDockerContainers(target: { host: string; sshPort?: number }, password?: string): Promise<DockerContainer[]>;
   saveSshHost(entry: SshHostEntry): Promise<string>;

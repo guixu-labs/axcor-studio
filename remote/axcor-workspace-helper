@@ -16,6 +16,7 @@ import subprocess
 import stat
 import struct
 import sys
+import tempfile
 import threading
 from contextlib import contextmanager
 
@@ -264,6 +265,11 @@ def remote_service(action, port):
         env['PATH'] = os.pathsep.join((env.get('PATH', os.defpath), os.path.join(home, '.local', 'bin')))
         if service == 'insight':
             env['PATH'] = insight_launch_path(home, env)
+        else:
+            data_home = env.get('XDG_DATA_HOME') or os.path.join(home, '.local', 'share')
+            uv_tools = env.get('UV_TOOL_DIR') or os.path.join(data_home, 'uv', 'tools')
+            env['PATH'] = os.pathsep.join((env['PATH'], os.path.join(uv_tools, 'workflow-controller-kernel', 'bin'),
+                                          os.path.join(uv_tools, 'workflow-controller', 'bin')))
         executable = shutil.which(executable_name, path=env['PATH'])
         if not executable:
             return 'missing-command'
@@ -285,12 +291,233 @@ def remote_service(action, port):
         os.close(lock)
 
 
+def checkout_git(root, *args, timeout=5, allow_hooks=False, env=None):
+    hooks = [] if allow_hooks else ['-c', 'core.hooksPath=/dev/null']
+    result = subprocess.run(
+        ['git', *hooks, '-c', 'core.fsmonitor=false',
+         '--literal-pathspecs', '-C', root, *args],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout, check=True, env=env,
+    )
+    return os.fsdecode(result.stdout.rstrip(b'\n'))
+
+
+def has_git_worktree(root_path):
+    try:
+        inside_worktree = checkout_git(root_path, 'rev-parse', '--is-inside-work-tree', env={**os.environ, 'LC_ALL': 'C'})
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 128 or not error.stderr.startswith(b'fatal: not a git repository (or any '):
+            raise
+        if os.path.lexists(os.path.join(root_path, '.git')):
+            raise ValueError('The .git entry in this workspace is invalid.')
+        return False
+    if inside_worktree != 'true':
+        raise ValueError('The selected directory is not a Git working tree.')
+    return True
+
+
+def workspace_versions(root_path):
+    if not has_git_worktree(root_path):
+        return None
+    try:
+        commit = checkout_git(root_path, 'rev-parse', '--verify', '--quiet', 'HEAD')
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 1:
+            raise
+        commit = None
+    try:
+        branch = checkout_git(root_path, 'symbolic-ref', '--quiet', '--short', 'HEAD')
+    except subprocess.CalledProcessError:
+        branch = None
+    try:
+        refs = checkout_git(root_path, 'show-ref', '--heads', '--tags', '--dereference')
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 1:
+            raise
+        refs = ''
+    ref_objects = {ref: revision for revision, ref in (line.split(' ', 1) for line in refs.splitlines())}
+    commits = checkout_git(root_path, 'log', '-n', '100', '--all', '--format=%H%x00%s', *([commit] if commit else []))
+    status = checkout_git(root_path, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames')
+    prefix = checkout_git(root_path, 'rev-parse', '--show-prefix')
+    return {
+        'commit': commit,
+        **({'branch': branch} if branch else {}),
+        'changes': [
+            {'path': entry[3:], 'staged': entry[0] not in (' ', '?'), 'unstaged': entry[1] != ' ',
+             'inWorkspace': entry[3:].startswith(prefix)}
+            for entry in status.split('\0') if entry
+        ],
+        'refs': [
+            {'kind': 'branch', 'name': ref[11:]} if ref.startswith('refs/heads/')
+            else {'kind': 'tag', 'name': ref[10:], 'commit': ref_objects.get(ref + '^{}', revision)}
+            for ref, revision in ref_objects.items() if not ref.endswith('^{}')
+        ],
+        'commits': [
+            {'commit': line.split('\0', 1)[0], 'subject': line.split('\0', 1)[1]}
+            for line in commits.split('\n') if line
+        ],
+    }
+
+
+def checkout_workspace_version(root_path, kind, name):
+    if not isinstance(name, str) or not name or name.startswith('-') or any(ord(char) < 32 for char in name):
+        raise ValueError('Invalid Git version.')
+    if kind == 'branch':
+        ref = 'refs/heads/' + name
+        checkout_git(root_path, 'show-ref', '--verify', ref)
+    elif kind == 'tag':
+        ref = 'refs/tags/' + name
+        checkout_git(root_path, 'show-ref', '--verify', ref)
+    elif kind == 'commit' and re.fullmatch(r'(?:[a-f0-9]{40}|[a-f0-9]{64})', name):
+        ref = name
+    else:
+        raise ValueError('Invalid Git version.')
+    commit = checkout_git(root_path, 'rev-parse', '--verify', '--end-of-options', ref + '^{commit}')
+    repo = os.path.realpath(checkout_git(root_path, 'rev-parse', '--show-toplevel'))
+    common_dir = os.path.realpath(checkout_git(repo, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
+    prefix = checkout_git(root_path, 'rev-parse', '--show-prefix').rstrip('/')
+    if prefix:
+        try:
+            tree = checkout_git(repo, 'cat-file', '-t', commit + ':' + prefix)
+        except subprocess.CalledProcessError:
+            tree = ''
+        if tree != 'tree':
+            raise ValueError('The selected version does not contain this workspace directory.')
+    evidence_root = os.path.realpath(os.path.join(tempfile.gettempdir(), 'axcor-run-evidence'))
+
+    def workspace_at(directory):
+        directory = os.path.realpath(directory)
+        if os.path.commonpath([directory, evidence_root]) == evidence_root:
+            return None
+        target = os.path.join(directory, prefix) if prefix else directory
+        if not os.path.isdir(target) or os.path.realpath(target) != target:
+            return None
+        actual_repo = os.path.realpath(checkout_git(target, 'rev-parse', '--show-toplevel'))
+        actual_common = os.path.realpath(checkout_git(target, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
+        if actual_repo != directory or actual_common != common_dir:
+            return None
+        if kind == 'branch':
+            if checkout_git(target, 'symbolic-ref', '--quiet', 'HEAD') != ref:
+                return None
+        elif checkout_git(target, 'rev-parse', '--verify', 'HEAD') != commit:
+            return None
+        return target
+
+    def find_existing():
+        candidates = []
+        wanted = 'branch ' + ref if kind == 'branch' else 'HEAD ' + commit
+        for entry in checkout_git(repo, 'worktree', 'list', '--porcelain', '-z').split('\0\0'):
+            first, *fields = entry.split('\0')
+            if (first.startswith('worktree ') and wanted in fields and 'bare' not in fields
+                    and not any(field.startswith('prunable') for field in fields)):
+                candidates.append(('detached' not in fields, first[len('worktree '):]))
+        for _, directory in sorted(candidates):
+            try:
+                target = workspace_at(directory)
+            except (OSError, subprocess.CalledProcessError):
+                continue
+            if target:
+                return target
+        return None
+
+    existing = find_existing()
+    if existing:
+        return existing
+    data_home = os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share')
+    storage = os.path.realpath(os.path.join(data_home, 'axcor-studio', 'worktrees'))
+    if os.path.commonpath([repo, storage]) == repo:
+        storage = os.path.join(common_dir, 'axcor-studio-worktrees')
+    os.makedirs(storage, mode=0o700, exist_ok=True)
+    directory = tempfile.mkdtemp(prefix='version-', dir=storage)
+    try:
+        args = ('--', directory, name) if kind == 'branch' else ('--detach', '--', directory, commit)
+        checkout_git(repo, 'worktree', 'add', *args, timeout=45)
+        target = workspace_at(directory)
+        if not target:
+            raise ValueError('The selected workspace does not exist as a directory in the Git worktree.')
+        return target
+    except (ValueError, OSError, subprocess.SubprocessError):
+        try:
+            checkout_git(repo, 'worktree', 'remove', '--force', '--', directory)
+        except subprocess.SubprocessError:
+            pass
+        shutil.rmtree(directory, ignore_errors=True)
+        existing = find_existing()
+        if existing:
+            return existing
+        raise
+
+
+def commit_workspace_version(root_path, message, branch, tag):
+    if not isinstance(message, str) or not message.strip() or '\0' in message or len(message.encode('utf-8')) > 16384:
+        raise ValueError('Enter a commit message up to 16 KiB.')
+    if not checkout_git(root_path, 'diff', '--cached', '--name-only', '-z'):
+        raise ValueError('There are no staged changes.')
+    if tag is not None:
+        if not isinstance(tag, str) or not tag or tag.startswith('-') or '\0' in tag:
+            raise ValueError('Enter a valid Git tag name.')
+        ref = 'refs/tags/' + tag
+        try:
+            checkout_git(root_path, 'check-ref-format', ref)
+        except subprocess.CalledProcessError:
+            raise ValueError('Enter a valid Git tag name.')
+        try:
+            checkout_git(root_path, 'show-ref', '--verify', '--quiet', ref)
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 1:
+                raise
+        else:
+            raise ValueError('A Git tag named ' + tag + ' already exists.')
+    try:
+        current_branch = checkout_git(root_path, 'symbolic-ref', '--quiet', 'HEAD')
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 1:
+            raise
+        current_branch = ''
+    if current_branch and branch:
+        raise ValueError('The current branch changed. Refresh the version list and try again.')
+    if not current_branch:
+        if (not isinstance(branch, str) or not branch or branch.startswith('-') or any(ord(c) < 32 for c in branch)
+                or checkout_git(root_path, 'check-ref-format', '--branch', branch) != branch):
+            raise ValueError('Enter a valid branch name for this commit.')
+        checkout_git(root_path, 'switch', '--no-overwrite-ignore', '-c', branch)
+    checkout_git(root_path, 'commit', '--message=' + message.strip(), timeout=45, allow_hooks=True)
+    if tag is not None:
+        try:
+            commit = checkout_git(root_path, 'rev-parse', '--verify', current_branch or 'refs/heads/' + branch)
+            checkout_git(root_path, 'tag', '--no-sign', '--', tag, commit)
+        except subprocess.CalledProcessError as error:
+            return {'tagError': os.fsdecode(error.stderr[-4096:]).strip() or 'Git could not create the tag.'}
+        except subprocess.TimeoutExpired:
+            return {'tagError': 'Git timed out while creating the tag.'}
+    return {}
+
+
 def dispatch(root, root_path, request):
     action = request['action']
     if action in ('insight-start', 'insight-state', 'controller-start', 'controller-state'):
         return remote_service(action, request['port'])
     if action in ('open', 'root'):
         return root_path
+    if action in ('list-versions', 'init-git', 'checkout-version', 'stage-changes', 'commit-version'):
+        try:
+            if action == 'list-versions':
+                return workspace_versions(root_path)
+            if action == 'init-git':
+                if not has_git_worktree(root_path):
+                    checkout_git(root_path, 'init', timeout=45)
+            elif action == 'checkout-version':
+                return checkout_workspace_version(root_path, request.get('kind'), request.get('name'))
+            elif action == 'stage-changes':
+                checkout_git(root_path, 'add', '--all', '--', '.', timeout=45)
+            else:
+                return commit_workspace_version(root_path, request.get('message'), request.get('branch'), request.get('tag'))
+            return None
+        except subprocess.CalledProcessError as error:
+            if action in ('init-git', 'stage-changes', 'commit-version'):
+                raise ValueError(os.fsdecode(error.stderr[-4096:]).strip() or 'Git could not complete the operation.')
+            raise ValueError('Git could not read or check out the selected workspace version.')
+        except subprocess.TimeoutExpired:
+            raise ValueError('The Git operation timed out.')
     parts = components(request['path'])
     with directory(root, parts[:-1]) as parent:
         name = parts[-1]
@@ -351,6 +578,17 @@ def serve():
                         response['value'] = watcher.list(fd, prefix) if watcher else list_directory(fd, prefix)
                 else:
                     response['value'] = dispatch(root, root_path, request)
+                    if request['action'] == 'checkout-version' and response['value'] != root_path:
+                        target = response.pop('value')
+                        with directory(slash, components(target, absolute=True)) as current:
+                            checkout_root = os.dup(current)
+                        os.close(root)
+                        root = checkout_root
+                        root_path = target
+                        response['value'] = target
+                        if watcher is not None:
+                            watcher.close()
+                            watcher = None
             except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
                 response['error'] = ('Symbolic links are not allowed' if isinstance(error, OSError)
                                      and error.errno == errno.ELOOP else str(error))

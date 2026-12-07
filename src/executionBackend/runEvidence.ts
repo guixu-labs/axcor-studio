@@ -1,12 +1,18 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parse } from 'yaml';
-import type { CreateRunInput, Run } from '../shared/protocol';
-import type { EvidenceTest, RunEvidence } from '../shared/runEvidence';
+import type { CreateRunInput, Run, WorkflowVersion } from '../shared/protocol';
+import {
+  assertCleanWorkspace,
+  prepareGitCheckout,
+  removeGitWorktree,
+  RUN_EVIDENCE_WORKTREES,
+  type GitWorktree,
+} from '../workflowCheckout';
+import { EVIDENCE_DIRTY_WORKSPACE, type EvidenceTest, type RunEvidence } from '../shared/runEvidence';
 import {
   ExecutionBackendApiError,
   mapRun,
@@ -77,7 +83,7 @@ function runTest(command: string, cwd: string, signal: AbortSignal, timeoutMs: n
 
 type ReadRun = (id: string) => Promise<BackendRunDetailResponse | undefined>;
 type ReadSession = (id: string) => Promise<BackendSessionRecord | undefined>;
-type Submit = (input: CreateRunInput, accepted: (runId: string) => void) => Promise<Run>;
+type Submit = (input: CreateRunInput, accepted: (runId: string) => void, version: WorkflowVersion) => Promise<Run>;
 
 interface Capture {
   root: string;
@@ -85,6 +91,7 @@ interface Capture {
   baselineAt: string;
   before: Snapshot;
   command: string;
+  worktree?: GitWorktree;
 }
 
 export class RunEvidenceCollector {
@@ -102,14 +109,22 @@ export class RunEvidenceCollector {
   async start(input: CreateRunInput, submit: Submit, readSession?: ReadSession): Promise<Run> {
     if (!input.workspacePath || !input.evidence) throw new Error('Run evidence requires a local workspace.');
     const root = await fs.realpath(input.workspacePath);
-    const directory = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'axcor-run-evidence-'));
+    if (input.runtime === 'workflow' && !input.programPath) throw new Error('A workflow file is required.');
+    await assertCleanWorkspace(root, `${EVIDENCE_DIRTY_WORKSPACE}: Commit or stash workspace changes first.`);
+    const checkout = await prepareGitCheckout(
+      input.workspacePath,
+      input.runtime === 'workflow' ? input.programPath : undefined,
+      'HEAD',
+      RUN_EVIDENCE_WORKTREES,
+    );
+    const directory = checkout.workspacePath;
     let acceptedId: string | undefined;
     let submitted = false;
     try {
-      const before = await snapshotWorkspace(root, directory);
+      const before = await snapshotWorkspace(directory);
       const program =
         input.runtime === 'workflow'
-          ? await this.exclusiveProgram(input.workspacePath, input.programPath, directory, before)
+          ? await this.exclusiveProgram(checkout.programPath, directory, before)
           : undefined;
       const capture = {
         root,
@@ -117,13 +132,18 @@ export class RunEvidenceCollector {
         before,
         baselineAt: new Date().toISOString(),
         command: input.evidence.testCommand.trim(),
+        worktree: checkout.worktree,
       };
       this.stop.signal.throwIfAborted();
       submitted = true;
       try {
-        const run = await submit({ ...input, workspacePath: directory, programPath: program }, id => {
-          acceptedId = id;
-        });
+        const run = await submit(
+          { ...input, workspacePath: directory, programPath: program },
+          id => {
+            acceptedId = id;
+          },
+          checkout.version,
+        );
         if (input.runtime === 'session') await this.registerSession(capture, run);
         else this.watch(capture, run.id, run);
         return run;
@@ -141,19 +161,14 @@ export class RunEvidenceCollector {
         !submitted ||
         (!acceptedId && error instanceof ExecutionBackendApiError && error.status >= 400 && error.status < 500)
       ) {
-        await fs.rm(directory, { recursive: true, force: true });
+        await removeGitWorktree(checkout.worktree).catch(error => console.error('[evidence] cleanup failed', error));
       }
       throw error;
     }
   }
 
-  private async exclusiveProgram(
-    root: string,
-    file: string | undefined,
-    directory: string,
-    before: Snapshot,
-  ): Promise<string> {
-    const relative = path.relative(root, path.resolve(root, file ?? ''));
+  private async exclusiveProgram(file: string | undefined, directory: string, before: Snapshot): Promise<string> {
+    const relative = path.relative(directory, file ?? directory);
     if (!before.has(relative.split(path.sep).join('/'))) {
       throw new Error('The workflow file must be inside the exclusive workspace.');
     }
@@ -347,7 +362,8 @@ export class RunEvidenceCollector {
     }
 
     await this.publish(key, evidence);
-    await fs.rm(capture.directory, { recursive: true, force: true });
+    if (capture.worktree) await removeGitWorktree(capture.worktree);
+    else await fs.rm(capture.directory, { recursive: true, force: true });
   }
 
   private async publish(key: string, evidence: RunEvidence): Promise<void> {

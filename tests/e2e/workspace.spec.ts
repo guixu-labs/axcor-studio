@@ -2,6 +2,7 @@ import { launchWorkbench, workbenchPage } from './launch';
 import { test, expect } from '@playwright/test';
 import { type ElectronApplication, type Page } from 'playwright';
 import fs from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -91,5 +92,123 @@ test('chooses a local directory before checking services or opening the workspac
     await expect(page.getByRole('tab')).toHaveCount(0);
   } finally {
     await app.close();
+  }
+});
+
+test('initializes a plain workspace and creates its first version from the version page', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-e2e-git-init-'));
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  await fs.writeFile(path.join(root, 'workflow.yaml'), 'workflow: first\n');
+  const longPath = `.workflow/${'0123456789abcdef'.repeat(6)}/user_prompt.md`;
+  await fs.mkdir(path.dirname(path.join(root, longPath)), { recursive: true });
+  await fs.writeFile(path.join(root, longPath), 'Fixture run output\n');
+  const app = await launchWorkbench({
+    args: ['--no-sandbox', `--user-data-dir=${test.info().outputPath('profile')}`],
+    workspace: root,
+  });
+  try {
+    const page = await workbenchPage(app);
+    const nativeWindow = await app.browserWindow(page);
+    await nativeWindow.evaluate(window => window.setSize(900, 640));
+    const header = page.locator('.sidebar-frame .sidebar-heading');
+    const headerBox = await header.boundingBox();
+    await page.getByRole('button', { name: '运行', exact: true }).click();
+    await expect(header.getByRole('heading')).toHaveText('运行');
+    expect(await header.boundingBox()).toEqual(headerBox);
+    await page.getByRole('button', { name: '版本', exact: true }).click();
+    expect(await header.boundingBox()).toEqual(headerBox);
+    const panel = page.getByRole('complementary', { name: '版本', exact: true });
+    const initialize = panel.getByRole('button', { name: '初始化 Git', exact: true });
+    await expect(panel.getByText('当前工作区还没有 Git 仓库。初始化后即可创建首次提交。')).toBeVisible();
+    await expect(initialize).toBeInViewport();
+    await expect(panel.getByRole('alert')).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: '提交版本' })).toHaveCount(0);
+    await expect(fs.access(path.join(root, '.git'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await initialize.click();
+    await expect(panel.getByRole('status')).toContainText('当前分支还没有提交');
+    await expect(initialize).toHaveCount(0);
+    git('config', 'user.name', 'Fixture');
+    git('config', 'user.email', 'fixture@example.test');
+    const branch = git('symbolic-ref', '--short', 'HEAD');
+    await expect(panel.locator('dt', { hasText: '版本分支' }).locator('..')).toContainText(branch);
+    await expect(panel.getByText('当前版本', { exact: true })).toHaveCount(0);
+    await expect(panel.getByRole('alert')).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: '检出到编辑区' })).toHaveCount(0);
+    const row = panel.locator('.sidebar-row').filter({ hasText: longPath });
+    await expect(row.getByText('未暂存', { exact: true })).toBeVisible();
+    await expect(row.locator('code')).toHaveAttribute('title', longPath);
+    expect(await row.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+
+    await expect(panel.getByRole('button', { name: '提交版本' })).toBeDisabled();
+    const stage = panel.getByRole('button', { name: '暂存当前工作区' });
+    await expect(stage).toBeEnabled();
+    const stageBackground = await stage.evaluate(button => getComputedStyle(button).backgroundColor);
+    await stage.click();
+    await expect(panel.getByText('已暂存', { exact: true })).toHaveCount(2);
+    await expect(stage).toBeDisabled();
+    await expect(stage).not.toHaveCSS('background-color', stageBackground);
+    const submit = panel.getByRole('button', { name: '提交版本' });
+    const description = panel.getByLabel('提交说明');
+    const alert = panel.getByRole('alert');
+    await description.fill('   ');
+    await submit.click();
+    await expect(alert).toHaveText('请填写提交说明。');
+    await expect(alert).toBeInViewport();
+    await expect(description).toBeFocused();
+    await expect(description).toHaveCSS('outline-offset', '-2px');
+    await expect(description).toHaveAttribute('aria-invalid', 'true');
+    expect(git('rev-list', '--all', '--count')).toBe('0');
+    await description.fill('first version');
+    await expect(alert).toHaveCount(0);
+    const tag = panel.getByRole('checkbox', { name: '创建版本', exact: true });
+    await expect(tag).not.toBeChecked();
+    await tag.check();
+    await submit.click();
+    await expect(alert).toHaveText('请填写版本名称。');
+    await expect(panel.getByLabel('版本名称')).toBeFocused();
+    await panel.getByLabel('版本名称').fill('v1.0.0');
+    const hook = path.join(root, '.git', 'hooks', 'pre-commit');
+    const hookError = `Fixture validator rejected ${'very-long-path/'.repeat(12)}workflow.yaml`;
+    await fs.writeFile(hook, `#!/bin/sh\nprintf '%s\\n' '${hookError}' >&2\nexit 1\n`, { mode: 0o700 });
+    await submit.click();
+    await expect(alert).toContainText(hookError);
+    await expect(panel.getByLabel('提交说明')).toHaveValue('first version');
+    await expect(panel.getByLabel('版本名称')).toHaveValue('v1.0.0');
+    expect(git('tag', '--list')).toBe('');
+    await expect(submit).toBeEnabled();
+    expect(await alert.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await fs.rm(hook);
+    await submit.click();
+    const summary = panel.locator('dl');
+    await expect(summary.locator('dt')).toHaveText(['版本分支', '当前版本']);
+    const currentVersion = summary.locator('dt', { hasText: '当前版本' }).locator('..').locator('dd');
+    await expect(currentVersion).toHaveText('v1.0.0');
+    await expect(panel.getByText('已创建 Git 提交。', { exact: true })).toHaveCount(0);
+    const commit = git('rev-parse', 'HEAD');
+    expect(git('rev-parse', 'refs/tags/v1.0.0')).toBe(commit);
+    expect(git('show', 'HEAD:workflow.yaml')).toBe('workflow: first');
+    await expect(currentVersion).toHaveAttribute('title', commit);
+    const checkoutGroup = panel.getByRole('group', { name: '检出版本', exact: true });
+    const checkout = checkoutGroup.getByRole('button', { name: '检出到编辑区' });
+    const releases = checkoutGroup.getByRole('group', { name: '版本', exact: true });
+    const recent = checkoutGroup.getByRole('group', { name: '最近提交', exact: true });
+    await expect(releases.getByRole('radio', { name: 'v1.0.0', exact: true })).toBeVisible();
+    await expect(recent.getByRole('radio', { name: /v1\.0\.0.*first/ })).toBeVisible();
+    const recentBox = (await recent.boundingBox())!;
+    const checkoutBox = (await checkout.boundingBox())!;
+    expect(checkoutBox.y).toBeGreaterThanOrEqual(recentBox.y + recentBox.height);
+    await expect(checkout).toBeDisabled();
+    await recent.getByRole('radio', { name: /v1\.0\.0.*first/ }).check();
+    await expect(checkout).toBeEnabled();
+
+    git('commit', '--allow-empty', '-m', 'unnamed version');
+    const unnamedCommit = git('rev-parse', 'HEAD');
+    await panel.getByRole('button', { name: '刷新版本' }).click();
+    await expect(currentVersion).toHaveText(unnamedCommit.slice(0, 12));
+    await expect(currentVersion).toHaveAttribute('title', unnamedCommit);
+  } finally {
+    await app.close();
+    await fs.rm(root, { recursive: true, force: true });
   }
 });

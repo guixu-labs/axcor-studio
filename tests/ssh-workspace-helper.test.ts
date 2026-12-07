@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -24,6 +24,7 @@ test('validates SSH config without allowing option injection or ambiguous paths'
 });
 
 const pythonAvailable = process.platform !== 'win32' && spawnSync('python3', ['--version']).status === 0;
+const gitAvailable = spawnSync('git', ['--version']).status === 0;
 test(
   'remote helper lists files, saves atomically, detects conflicts and rejects symlinks',
   { skip: !pythonAvailable },
@@ -34,7 +35,6 @@ test(
     await mkdir(path.join(scratch, 'large', 'nested'), { recursive: true });
     await mkdir(path.join(scratch, 'sibling'));
     await mkdir(path.join(scratch, '.github', 'workflows'), { recursive: true });
-    await mkdir(path.join(scratch, '.git'));
     await mkdir(path.join(scratch, 'large', '.venv'));
     await mkdir(path.join(scratch, 'node_modules'));
     await mkdir(path.join(scratch, 'large', '.jj'));
@@ -63,6 +63,13 @@ test(
     };
     try {
       assert.deepEqual(await request('open', { root: scratch }), { value: scratch });
+      if (gitAvailable) {
+        assert.deepEqual(await request('list-versions'), { value: null });
+        assert.deepEqual(await request('init-git'), { value: null });
+        const versions = (await request('list-versions')).value;
+        assert.equal(versions.commit, null);
+        assert.ok(versions.changes.some((change: { path: string }) => change.path === 'workflow.yml'));
+      }
       assert.deepEqual((await request('list')).value, [
         { name: '.github', path: '.github', type: 'dir' },
         { name: 'large', path: 'large', type: 'dir' },
@@ -122,6 +129,85 @@ test(
       assert.deepEqual(await request('program', { path: 'workflow.yml' }), { value: file });
     } finally {
       process.stdin.end();
+      await exited;
+      await rm(scratch, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  'remote helper opens and reuses a worktree while retaining the source edits',
+  {
+    skip: !pythonAvailable || !gitAvailable,
+  },
+  async () => {
+    const scratch = await mkdtemp(path.join(await realpath(tmpdir()), 'axcor-helper-git-'));
+    const repository = path.join(scratch, 'repository');
+    const workspace = path.join(repository, 'component');
+    const git = (...args: string[]) => execFileSync('git', ['-C', repository, ...args], { encoding: 'utf8' }).trim();
+    await mkdir(workspace, { recursive: true });
+    const child = spawn('python3', ['remote/axcor-workspace-helper', '--stdio'], {
+      stdio: ['pipe', 'pipe', 'inherit'],
+      env: { ...process.env, XDG_DATA_HOME: path.join(scratch, 'data') },
+    });
+    const exited = once(child, 'exit');
+    const replies = createInterface({ input: child.stdout, crlfDelay: Infinity })[Symbol.asyncIterator]();
+    const request = async (action: string, fields: Record<string, unknown>) => {
+      child.stdin.write(JSON.stringify({ action, ...fields }) + '\n');
+      const line = await replies.next();
+      assert.equal(line.done, false);
+      return JSON.parse(line.value);
+    };
+    try {
+      git('init', '-q', '--initial-branch=main');
+      assert.deepEqual(await request('open', { root: workspace }), { value: workspace });
+      assert.deepEqual(await request('list-versions', {}), {
+        value: { commit: null, branch: 'main', refs: [], commits: [], changes: [] },
+      });
+      assert.deepEqual(await request('init-git', {}), { value: null });
+      assert.equal(git('-C', workspace, 'rev-parse', '--show-toplevel'), repository);
+      git('config', 'user.name', 'Fixture');
+      git('config', 'user.email', 'fixture@example.test');
+      await writeFile(path.join(workspace, 'historical.yml'), 'original workflow');
+      await writeFile(path.join(workspace, 'dependency.txt'), 'historical dependency');
+      assert.equal((await request('stage-changes', {})).error, undefined);
+      const staging = (await request('list-versions', {})).value;
+      assert.equal(staging.changes.length, 2);
+      assert.ok(staging.changes.every((entry: { staged: boolean }) => entry.staged));
+      assert.deepEqual(await request('commit-version', { message: 'first workflow', tag: 'release-v1' }), {
+        value: {},
+      });
+      const commit = git('rev-parse', 'HEAD');
+      assert.equal(git('rev-parse', 'refs/tags/release-v1'), commit);
+      git('rm', '-q', 'component/historical.yml');
+      git('commit', '-qm', 'remove historical workflow');
+      const current = git('rev-parse', 'HEAD');
+      await writeFile(path.join(workspace, 'dependency.txt'), 'current draft');
+      const hook = path.join(repository, '.git', 'hooks', 'post-checkout');
+      await writeFile(hook, '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+
+      const versions = (await request('list-versions', {})).value;
+      assert.equal(versions.commit, current);
+      assert.deepEqual(
+        versions.refs.find((ref: { name: string }) => ref.name === 'release-v1'),
+        { kind: 'tag', name: 'release-v1', commit },
+      );
+      assert.equal(versions.commits.length, 2);
+      assert.ok((await request('checkout-version', { kind: 'tag', name: '--help' })).error);
+      const switched = await request('checkout-version', { kind: 'tag', name: 'release-v1' });
+      const checkout = switched.value as string;
+      assert.ok(checkout && checkout !== workspace);
+      assert.deepEqual(await request('root', {}), { value: checkout });
+      assert.equal((await request('list-versions', {})).value.commit, commit);
+      assert.equal((await request('read', { path: 'historical.yml' })).value.content, 'original workflow');
+      assert.equal(await readFile(path.join(workspace, 'dependency.txt'), 'utf8'), 'current draft');
+      assert.equal(git('rev-parse', 'HEAD'), current);
+      assert.deepEqual(await request('checkout-version', { kind: 'branch', name: versions.branch }), {
+        value: workspace,
+      });
+      assert.deepEqual(await request('checkout-version', { kind: 'commit', name: commit }), { value: checkout });
+    } finally {
+      child.stdin.end();
       await exited;
       await rm(scratch, { recursive: true, force: true });
     }

@@ -10,11 +10,21 @@ import {
   type SessionStartOptions,
 } from '../shared/protocol';
 import { isTerminalRun, runEventKey } from '../shared/run';
+import { EVIDENCE_DIRTY_WORKSPACE } from '../shared/runEvidence';
 import type { WorkspaceNode } from '../workspaceFiles';
 import { remoteWorkspaceLabel, type Workspace, type WorkspaceFileChange } from '../shared/workspace';
 import { remoteWorkspaceCopy } from './components/RemoteWorkspaceForm';
 import './remote-workspace.css';
 import { NavigationRail } from './components/NavigationRail';
+import { SidebarAction, SidebarFrame } from './components/SidebarFrame';
+import {
+  navigationSchema,
+  type NavigationEntry,
+  type NavigationId,
+  type SidebarId,
+  type SidebarViews,
+} from './workbench/navigation';
+import { WorkspaceVersionsPanel } from './components/WorkspaceVersionsPanel';
 import { WorkspaceExplorer } from './components/WorkspaceExplorer';
 import { MonacoEditor } from './components/MonacoEditor';
 import { RunDetail } from './components/RunDetail';
@@ -44,6 +54,7 @@ export default function App(): JSX.Element {
   const currentWorkspace = useRef<Workspace>();
   const generation = useRef(0);
   const changingWorkspace = useRef(false);
+  const [checkingOut, setCheckingOut] = useState(false);
   const versions = useRef<Record<string, string | undefined>>(Object.create(null));
   const savingFiles = useRef(new Set<string>());
   const fileRequests = useRef(new Map<string, symbol>());
@@ -53,6 +64,12 @@ export default function App(): JSX.Element {
   const [workspaceError, setWorkspaceError] = useState<string>();
   const [startingRun, setStartingRun] = useState(false);
   const [exclusiveRun, setExclusiveRun] = useState(false);
+  const [isolationWarning, setIsolationWarning] = useState<'unsaved' | 'uncommitted'>();
+  const isolationWarningDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = isolationWarningDialog.current;
+    if (isolationWarning && dialog && !dialog.open) dialog.showModal();
+  }, [isolationWarning]);
   const [testCommand, setTestCommand] = useState('');
   const runInFlight = useRef(false);
   const [reviewRuns, setReviewRuns] = useState(false);
@@ -71,7 +88,8 @@ export default function App(): JSX.Element {
   const [runs, setRuns] = useState<Run[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string>();
   const [eventsByRun, setEventsByRun] = useState<Record<string, RunEvent[]>>({});
-  const [activeNavigation, setActiveNavigation] = useState('workbench');
+  const [activeNavigation, setActiveNavigation] = useState<SidebarId>('workbench');
+  const [versionRefresh, setVersionRefresh] = useState(0);
   const [insightFromRail, setInsightFromRail] = useState(false);
   const [contentTabs, setContentTabs] = useState<ContentTab[]>([]);
   const [activeTabKey, setActiveTabKey] = useState<string>();
@@ -429,38 +447,41 @@ export default function App(): JSX.Element {
     });
     commands.execute('workbench.splitEditor');
   };
-  const navigate = (item: string): void => {
+  const navigate = (item: NavigationEntry): void => {
     commands.register('workbench.navigate', () => {
-      if (item === 'settings') {
-        setSettingsOpen(true);
-        return;
-      }
-      if (item === 'insight') {
-        if (activeTab?.kind === 'insight') {
-          setInsightFromRail(false);
-          const previousTab =
-            contentTabs.find(tab => tabKey(tab) === lastRegularTabKey.current) ??
-            contentTabs.filter(tab => tab.kind !== 'insight').at(-1);
-          if (previousTab) activateTab(previousTab);
-          else setActiveTabKey(undefined);
-        } else {
-          setInsightFromRail(true);
-          openContentTab(insightTab);
-        }
+      if (item.kind !== 'sidebar') {
+        const openDestination: Record<Exclude<NavigationId, SidebarId>, () => void> = {
+          settings: () => setSettingsOpen(true),
+          insight: () => {
+            if (activeTab?.kind === 'insight') {
+              setInsightFromRail(false);
+              const previousTab =
+                contentTabs.find(tab => tabKey(tab) === lastRegularTabKey.current) ??
+                contentTabs.filter(tab => tab.kind !== 'insight').at(-1);
+              if (previousTab) activateTab(previousTab);
+              else setActiveTabKey(undefined);
+            } else {
+              setInsightFromRail(true);
+              openContentTab(insightTab);
+            }
+          },
+        };
+        openDestination[item.id]();
         return;
       }
       setLayout(previous => ({
         ...previous,
-        sidebarVisible: item !== activeNavigation || insightFromRail || !previous.sidebarVisible,
+        sidebarVisible: item.id !== activeNavigation || insightFromRail || !previous.sidebarVisible,
       }));
       setInsightFromRail(false);
-      setActiveNavigation(item);
+      setActiveNavigation(item.id);
     });
     commands.execute('workbench.navigate');
   };
 
   const content = contents[file] ?? '';
   const updateEditorContent = (value: string): void => {
+    if (changingWorkspace.current) return;
     changedFiles.current.set(file, Symbol());
     setContents(previous => ({ ...previous, [file]: value }));
   };
@@ -574,6 +595,54 @@ export default function App(): JSX.Element {
       if (scope === generation.current) reportWorkspaceError(error);
     }
   };
+  const withSavedWorkspace = async <T,>(operation: (target: Workspace) => Promise<T>): Promise<T> => {
+    const target = currentWorkspace.current;
+    if (!target || changingWorkspace.current || runInFlight.current || savingFiles.current.size) {
+      throw new Error(t.versionPage.busy);
+    }
+    if (Object.keys(contents).some(isFileDirty)) throw new Error(t.versionPage.dirty);
+    changingWorkspace.current = true;
+    setCheckingOut(true);
+    try {
+      return await operation(target);
+    } finally {
+      changingWorkspace.current = false;
+      setCheckingOut(false);
+    }
+  };
+  const checkoutToEditor = (kind: 'branch' | 'tag' | 'commit', name: string): Promise<void> =>
+    withSavedWorkspace(async target => {
+      const next = await window.workbench.checkoutVersion(target.id, kind, name);
+      if (next.id === target.id) {
+        setActiveNavigation('workbench');
+        return;
+      }
+      const scope = ++generation.current;
+      currentWorkspace.current = next;
+      setWorkspace(next);
+      workspaceDirectories.current.clear();
+      fileRequests.current.clear();
+      changedFiles.current.clear();
+      versions.current = Object.create(null);
+      setContents({});
+      setSavedContents({});
+      setTree([]);
+      setContentTabs(previous => previous.filter(tab => tab.kind !== 'file'));
+      setActiveTabKey(undefined);
+      setFile('');
+      setRunProgramPath('');
+      setWorkspaceError(undefined);
+      setActiveNavigation('workbench');
+      setLayout(previous => ({ ...previous, sidebarVisible: true }));
+      await loadWorkspaceTree(next, scope).catch(reportWorkspaceError);
+      if (file) {
+        const exists = await readFile(next, file, scope).then(
+          () => true,
+          () => false,
+        );
+        if (exists) openContentTab({ kind: 'file', resource: file });
+      }
+    });
   const expandWorkspaceDirectory = (path: string): void => {
     const target = currentWorkspace.current;
     if (!target || (target.kind === 'ssh' && !target.connected) || workspaceDirectories.current.has(path)) return;
@@ -584,7 +653,7 @@ export default function App(): JSX.Element {
   };
   syncRemoteFiles.current = async (id, change) => {
     const target = currentWorkspace.current;
-    if (target?.kind !== 'ssh' || !target.connected || target.id !== id) return;
+    if (changingWorkspace.current || target?.kind !== 'ssh' || !target.connected || target.id !== id) return;
     const scope = generation.current;
     const candidates = (change.paths ?? Object.keys(contents))
       .filter(
@@ -693,11 +762,17 @@ export default function App(): JSX.Element {
   const startRun = async (): Promise<void> => {
     if (!workspace) return;
     if (changingWorkspace.current || runInFlight.current || disconnected || reviewRuns) return;
+    const isolated = exclusiveRun && workspace.kind === 'local';
+    setExecutionError(undefined);
+    setIsolationWarning(undefined);
+    if (isolated && Object.keys(contents).some(isFileDirty)) {
+      setIsolationWarning('unsaved');
+      return;
+    }
     const scope = generation.current;
     runInFlight.current = true;
     setStartingRun(true);
     let submitted = false;
-    setExecutionError(undefined);
     let created: Run;
     try {
       if (runtime === 'session') {
@@ -723,7 +798,7 @@ export default function App(): JSX.Element {
         submitted = true;
         created = await client.createRun({
           workflowId: '',
-          ...(exclusiveRun && workspace.kind === 'local' ? { evidence: { testCommand } } : {}),
+          ...(isolated ? { evidence: { testCommand } } : {}),
           workspacePath: workspace.root,
           workspaceId: workspace.id,
           runtime,
@@ -753,7 +828,7 @@ export default function App(): JSX.Element {
         const relativeProgram = programPath.startsWith(workspace.root + '/')
           ? programPath.slice(workspace.root.length + 1)
           : programPath;
-        if (relativeProgram) await saveFile(relativeProgram);
+        if (!isolated && relativeProgram) await saveFile(relativeProgram);
         const variables = Object.fromEntries(
           graphVariables.filter(row => row.key.trim()).map(row => [row.key.trim(), row.value]),
         );
@@ -770,7 +845,7 @@ export default function App(): JSX.Element {
           workflowId: file,
           programPath: remote ? relativeProgram : programPath,
           format: GRAPH_WORKFLOW_FORMAT,
-          ...(exclusiveRun && workspace.kind === 'local' ? { evidence: { testCommand } } : {}),
+          ...(isolated ? { evidence: { testCommand } } : {}),
           workspacePath: workspace.root,
           workspaceId: workspace.id,
           content,
@@ -784,8 +859,10 @@ export default function App(): JSX.Element {
       }
     } catch (error) {
       if (scope === generation.current) {
-        setExecutionError(errorMessage(error));
-        if (remote && submitted && errorMessage(error).includes('AXCOR_RUN_UNCERTAIN')) {
+        const message = errorMessage(error);
+        if (isolated && message.includes(EVIDENCE_DIRTY_WORKSPACE)) setIsolationWarning('uncommitted');
+        else setExecutionError(message);
+        if (remote && submitted && message.includes('AXCOR_RUN_UNCERTAIN')) {
           setReviewRuns(true);
           setExecutionError(remoteCopy.checkRuns);
           await refreshRuns().catch(() => {});
@@ -853,7 +930,125 @@ export default function App(): JSX.Element {
     setExecutionError(undefined);
   };
   const showSidebar = layout.sidebarVisible && !insightFromRail;
-  const activeRail = settingsOpen ? 'settings' : insightFromRail ? 'insight' : showSidebar ? activeNavigation : '';
+  const activeRail = settingsOpen
+    ? 'settings'
+    : insightFromRail
+      ? 'insight'
+      : showSidebar
+        ? activeNavigation
+        : undefined;
+  const sidebarEntry = navigationSchema.find(entry => entry.id === activeNavigation);
+  const sidebarViews: SidebarViews = {
+    workbench: {
+      actions: remote && !disconnected && (
+        <SidebarAction
+          label={remoteCopy.sync}
+          icon={'\ueb37'}
+          onClick={() => {
+            setWorkspaceError(undefined);
+            queueFileSync.current?.(workspace.id, { tree: true, paths: null });
+          }}
+        />
+      ),
+      body: (
+        <WorkspaceExplorer
+          key={workspace?.id}
+          hasWorkspace={Boolean(workspace)}
+          workspacePath={remote ? undefined : workspace?.root}
+          tree={tree}
+          activeFile={file}
+          onSelect={selectFile}
+          messages={t}
+          onExpand={expandWorkspaceDirectory}
+        />
+      ),
+    },
+    versions: {
+      actions: (
+        <SidebarAction
+          label={t.versionPage.refresh}
+          icon={'\ueb37'}
+          disabled={!workspace || disconnected || checkingOut}
+          onClick={() => setVersionRefresh(value => value + 1)}
+        />
+      ),
+      body: (
+        <WorkspaceVersionsPanel
+          key={workspace?.id}
+          workspace={workspace}
+          refreshRequest={versionRefresh}
+          messages={t.versionPage}
+          checkout={checkoutToEditor}
+          stage={() => withSavedWorkspace(target => window.workbench.stageWorkspaceChanges(target.id))}
+          commit={(message, branch, tag) =>
+            withSavedWorkspace(target => window.workbench.commitWorkspaceVersion(target.id, message, branch, tag))
+          }
+        />
+      ),
+    },
+    runs: {
+      body: (
+        <RunsList
+          runs={runs}
+          selectedRunId={selectedRunId}
+          error={executionError}
+          onSelectRun={id => openContentTab({ kind: 'run', resource: id })}
+          onRun={startRun}
+          runDisabled={!workspace || disconnected || startingRun || reviewRuns || checkingOut}
+          evidenceConfig={
+            workspace?.kind === 'local'
+              ? {
+                  enabled: exclusiveRun,
+                  testCommand,
+                  setEnabled: enabled => {
+                    setExclusiveRun(enabled);
+                    setIsolationWarning(undefined);
+                  },
+                  setTestCommand,
+                  pending: startingRun,
+                  labels: t.evidence,
+                }
+              : undefined
+          }
+          runtime={runtime}
+          onRuntimeChange={setRuntime}
+          runLabel={runLabel}
+          onRunLabelChange={setRunLabel}
+          runProgramPath={runProgramPath}
+          defaultProgramPath={defaultProgramPath}
+          onRunProgramPathChange={setRunProgramPath}
+          graphVariables={graphVariables}
+          onGraphVariablesChange={setGraphVariables}
+          graphOptions={graphOptions}
+          onGraphOptionsChange={changeGraphOptions}
+          maxParallel={maxParallel}
+          onMaxParallelChange={setMaxParallel}
+          runPrompt={runPrompt}
+          onRunPromptChange={setRunPrompt}
+          sessionPrompt={sessionPrompt}
+          onSessionPromptChange={setSessionPrompt}
+          sessionRuntime={sessionRuntime}
+          onSessionRuntimeChange={changeSessionRuntime}
+          sessionModel={selectedModel?.model ?? ''}
+          sessionModels={sessionModelOptions}
+          sessionModelPlaceholder={sessionModelPlaceholder}
+          onSessionModelChange={runtime === 'workflow' ? setGraphModel : setSessionModel}
+          sessionSystemPrompt={sessionSystemPrompt}
+          onSessionSystemPromptChange={setSessionSystemPrompt}
+          sessionMaxIterations={sessionMaxIterations}
+          onSessionMaxIterationsChange={setSessionMaxIterations}
+          sessionReviewerEnabled={sessionReviewerEnabled}
+          onSessionReviewerEnabledChange={setSessionReviewerEnabled}
+          sessionOptions={sessionOptions}
+          onSessionOptionsChange={setSessionOptions}
+          reviewerModels={reviewerModels}
+          reviewerModel={reviewerModel}
+          reviewerThinkingMode={reviewerThinkingMode}
+          messages={t}
+        />
+      ),
+    },
+  };
   return (
     <main
       className="app-shell"
@@ -914,83 +1109,14 @@ export default function App(): JSX.Element {
         style={showSidebar ? { gridTemplateColumns: `var(--rail-width) ${explorerWidth}px 4px` } : undefined}
       >
         <NavigationRail active={activeRail} onSelect={navigate} messages={t} />
-        {showSidebar && activeNavigation === 'workbench' && (
-          <WorkspaceExplorer
-            key={workspace?.id}
-            hasWorkspace={Boolean(workspace)}
-            workspacePath={remote ? undefined : workspace?.root}
-            tree={tree}
-            activeFile={file}
-            onSelect={selectFile}
-            messages={t}
-            onExpand={expandWorkspaceDirectory}
-            syncLabel={remoteCopy.sync}
-            onSync={
-              remote && !disconnected
-                ? () => {
-                    setWorkspaceError(undefined);
-                    queueFileSync.current?.(workspace.id, { tree: true, paths: null });
-                  }
-                : undefined
-            }
-          />
-        )}
-        {showSidebar && activeNavigation === 'runs' && (
-          <RunsList
-            runs={runs}
-            selectedRunId={selectedRunId}
-            error={executionError}
-            onSelectRun={id => openContentTab({ kind: 'run', resource: id })}
-            onRun={startRun}
-            runDisabled={!workspace || disconnected || startingRun || reviewRuns}
-            evidenceConfig={
-              workspace?.kind === 'local'
-                ? {
-                    enabled: exclusiveRun,
-                    testCommand,
-                    setEnabled: setExclusiveRun,
-                    setTestCommand,
-                    pending: startingRun,
-                    labels: t.evidence,
-                  }
-                : undefined
-            }
-            runtime={runtime}
-            onRuntimeChange={setRuntime}
-            runLabel={runLabel}
-            onRunLabelChange={setRunLabel}
-            runProgramPath={runProgramPath}
-            defaultProgramPath={defaultProgramPath}
-            onRunProgramPathChange={setRunProgramPath}
-            graphVariables={graphVariables}
-            onGraphVariablesChange={setGraphVariables}
-            graphOptions={graphOptions}
-            onGraphOptionsChange={changeGraphOptions}
-            maxParallel={maxParallel}
-            onMaxParallelChange={setMaxParallel}
-            runPrompt={runPrompt}
-            onRunPromptChange={setRunPrompt}
-            sessionPrompt={sessionPrompt}
-            onSessionPromptChange={setSessionPrompt}
-            sessionRuntime={sessionRuntime}
-            onSessionRuntimeChange={changeSessionRuntime}
-            sessionModel={selectedModel?.model ?? ''}
-            sessionModels={sessionModelOptions}
-            sessionModelPlaceholder={sessionModelPlaceholder}
-            onSessionModelChange={runtime === 'workflow' ? setGraphModel : setSessionModel}
-            sessionSystemPrompt={sessionSystemPrompt}
-            onSessionSystemPromptChange={setSessionSystemPrompt}
-            sessionMaxIterations={sessionMaxIterations}
-            onSessionMaxIterationsChange={setSessionMaxIterations}
-            sessionReviewerEnabled={sessionReviewerEnabled}
-            onSessionReviewerEnabledChange={setSessionReviewerEnabled}
-            sessionOptions={sessionOptions}
-            onSessionOptionsChange={setSessionOptions}
-            reviewerModels={reviewerModels}
-            reviewerModel={reviewerModel}
-            reviewerThinkingMode={reviewerThinkingMode}
-            messages={t}
-          />
+        {showSidebar && sidebarEntry?.kind === 'sidebar' && (
+          <SidebarFrame
+            title={t[sidebarEntry.title]}
+            actions={sidebarViews[sidebarEntry.id].actions}
+            layout={'layout' in sidebarEntry ? sidebarEntry.layout : undefined}
+          >
+            {sidebarViews[sidebarEntry.id].body}
+          </SidebarFrame>
         )}
         {showSidebar && (
           <ResizeHandle
@@ -1067,6 +1193,7 @@ export default function App(): JSX.Element {
             >
               <div className={'editor-groups split-' + splitDirection}>
                 <MonacoEditor
+                  readOnly={checkingOut}
                   activeFile={file}
                   content={content}
                   onChange={updateEditorContent}
@@ -1079,6 +1206,7 @@ export default function App(): JSX.Element {
                 />
                 {splitDirection !== 'none' && (
                   <MonacoEditor
+                    readOnly={checkingOut}
                     activeFile={file}
                     content={content}
                     onChange={updateEditorContent}
@@ -1239,6 +1367,21 @@ export default function App(): JSX.Element {
             {t.save}
           </button>
         </div>
+      </dialog>
+      <dialog
+        className="workbench-dialog"
+        ref={isolationWarningDialog}
+        aria-labelledby="isolation-warning-title"
+        aria-describedby="isolation-warning-message"
+        onClose={() => setIsolationWarning(undefined)}
+      >
+        <h2 id="isolation-warning-title">{t.evidence.isolationBlocked}</h2>
+        <p id="isolation-warning-message">{isolationWarning && t.evidence[isolationWarning]}</p>
+        <form className="workbench-dialog-actions" method="dialog">
+          <button className="primary-button" type="submit">
+            {t.evidence.isolationHelpClose}
+          </button>
+        </form>
       </dialog>
       {settingsOpen && (
         <SettingsModal

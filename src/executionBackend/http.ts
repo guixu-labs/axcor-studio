@@ -1,10 +1,11 @@
 import { DEFAULT_EXECUTION_BACKEND_URL, EXECUTION_BACKEND_NAME } from '../shared/executionBackendConfig';
 import { findInsightSession, importInsightTranscript } from '../observability/insightService';
-import { REVIEWER_THINKING_MODES, type CreateRunInput, type Run } from '../shared/protocol';
+import { REVIEWER_THINKING_MODES, type CreateRunInput, type Run, type WorkflowVersion } from '../shared/protocol';
 import {
   mapRun,
   mapSession,
   ExecutionBackendApiError,
+  type BackendRun,
   type BackendRunDetailResponse,
   type BackendRunListResponse,
   type BackendSessionRecord,
@@ -22,6 +23,16 @@ import type {
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const PROVIDER_TEST_TIMEOUT_MS = 30_000;
+type WorkflowVersionLookup = (workDir: string, programRef: string) => Promise<WorkflowVersion | undefined>;
+
+async function mapRecordedRun(record: BackendRun, lookup?: WorkflowVersionLookup): Promise<Run> {
+  const run = mapRun(record);
+  if (!run.workflowVersion && lookup && record.work_dir && record.program_ref) {
+    const workflowVersion = await lookup(record.work_dir, record.program_ref);
+    if (workflowVersion) run.workflowVersion = workflowVersion;
+  }
+  return run;
+}
 
 let remote: { url?: string } | undefined;
 let requests = new AbortController();
@@ -112,7 +123,11 @@ export function isSessionRun(runId: string): boolean {
   return sessionRunIds.has(runId);
 }
 
-export async function startWorkflowRun(input: CreateRunInput, onAccepted?: (runId: string) => void): Promise<Run> {
+export async function startWorkflowRun(
+  input: CreateRunInput,
+  onAccepted?: (runId: string) => void,
+  lookup?: WorkflowVersionLookup,
+): Promise<Run> {
   if (!input.workspacePath) {
     throw new ExecutionBackendApiError(422, '运行工作流需要先选择工作区');
   }
@@ -128,7 +143,7 @@ export async function startWorkflowRun(input: CreateRunInput, onAccepted?: (runI
   const started = await backendRequest<BackendStartRunResponse>('POST', '/api/v1/runs', body);
   onAccepted?.(started.run_id);
   context.throwIfAborted();
-  return getRun(started.run_id).catch(() => {
+  return getRun(started.run_id, lookup).catch(() => {
     throw new ExecutionBackendApiError(0, 'Run was submitted, but its details could not be loaded.');
   });
 }
@@ -178,7 +193,7 @@ export async function startSessionRun(input: CreateRunInput, onAccepted?: (id: s
   });
 }
 
-export async function listRuns(): Promise<Run[]> {
+export async function listRuns(lookup?: WorkflowVersionLookup): Promise<Run[]> {
   const context = requests.signal;
   const [runsResponse, sessions] = await Promise.all([
     backendRequest<BackendRunListResponse>('GET', '/api/v1/runs'),
@@ -186,7 +201,9 @@ export async function listRuns(): Promise<Run[]> {
   ]);
   context.throwIfAborted();
   for (const session of sessions) sessionRunIds.add(session.id);
-  return [...runsResponse.runs.map(mapRun), ...sessions.map(mapSession)];
+  const runs = await Promise.all(runsResponse.runs.map(record => mapRecordedRun(record, lookup)));
+  context.throwIfAborted();
+  return [...runs, ...sessions.map(mapSession)];
 }
 
 export function getWorkflowRunDetails(runId: string): Promise<BackendRunDetailResponse> {
@@ -207,12 +224,12 @@ export async function stopStandaloneSession(id: string): Promise<void> {
   if (response.ok !== true) throw new ExecutionBackendApiError(0, 'The controller did not confirm the session stop.');
 }
 
-export async function getRun(runId: string): Promise<Run> {
+export async function getRun(runId: string, lookup?: WorkflowVersionLookup): Promise<Run> {
   if (sessionRunIds.has(runId)) {
     return mapSession(await getSessionRunDetails(runId));
   }
   try {
-    return mapRun((await getWorkflowRunDetails(runId)).run);
+    return mapRecordedRun((await getWorkflowRunDetails(runId)).run, lookup);
   } catch (error) {
     if (error instanceof ExecutionBackendApiError && error.status === 404) {
       const session = await backendRequest<BackendSessionRecord>(

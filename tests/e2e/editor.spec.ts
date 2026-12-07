@@ -59,7 +59,7 @@ test.describe('monaco editor', () => {
     await window.keyboard.press('ControlOrMeta+a');
     await window.keyboard.insertText('# Preserved edit');
     const workspace = window.getByRole('button', { name: '工作台', exact: true });
-    const explorer = window.locator('.workspace-explorer');
+    const explorer = window.getByRole('complementary', { name: '工作区', exact: true });
     const dividerX = await explorer.evaluate(node => node.getBoundingClientRect().left);
     const iconX = await workspace.evaluate(node => node.getBoundingClientRect().left);
     await workspace.click();

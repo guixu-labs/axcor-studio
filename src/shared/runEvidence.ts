@@ -1,4 +1,5 @@
 export type EvidenceRunOutcome = 'completed' | 'failed' | 'cancelled';
+export const EVIDENCE_DIRTY_WORKSPACE = 'AXCOR_EVIDENCE_DIRTY_WORKSPACE';
 
 export interface EvidenceFileChange {
   path: string;

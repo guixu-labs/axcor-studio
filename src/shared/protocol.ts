@@ -25,6 +25,18 @@ export interface Run {
   contextWindow?: number;
   memberCount?: number;
   runningCount?: number;
+  workflowVersion?: WorkflowVersion;
+}
+
+export interface WorkflowVersion {
+  kind: 'commit' | 'draft' | 'unverified';
+  repository?: string;
+  path?: string;
+  commit?: string;
+  baseCommit?: string;
+  executionDirectory?: string;
+  dependencies?: Array<{ repository?: string; path: string; commit?: string }>;
+  reason?: string;
 }
 
 export type RuntimeId = 'workflow' | 'session';
