@@ -246,7 +246,10 @@ type ProviderResult = { failed: boolean; message: string };
 
 function ProviderFeedback({ result }: { result?: ProviderResult }): JSX.Element {
   return (
-    <span className="provider-feedback" title={result?.message}>
+    <span
+      className={result?.failed ? 'provider-feedback provider-feedback-error' : 'provider-feedback'}
+      title={result?.message}
+    >
       <span role="status">
         {result && !result.failed && (
           <>

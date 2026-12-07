@@ -11,6 +11,7 @@ test.describe('provider settings', () => {
   let backendServer: http.Server;
   let captured: Array<{ method: string; url: string; body: Record<string, unknown> }> = [];
   let finishCandidateTest: ((result: { success: boolean; error?: string }) => void) | undefined;
+  let savedProviderError: string | undefined;
 
   function respondToCandidateTest(result: { success: boolean; error?: string }): void {
     finishCandidateTest?.(result);
@@ -79,7 +80,7 @@ test.describe('provider settings', () => {
         }
         if (req.method === 'POST' && req.url?.startsWith('/api/v1/auth/keys/') && req.url.endsWith('/test')) {
           record();
-          res.end(JSON.stringify({ success: true }));
+          res.end(JSON.stringify({ success: !savedProviderError, error: savedProviderError }));
           return;
         }
         if (req.method === 'GET' && req.url === '/api/v1/runs') {
@@ -107,6 +108,7 @@ test.describe('provider settings', () => {
   test.beforeEach(async () => {
     captured = [];
     finishCandidateTest = undefined;
+    savedProviderError = undefined;
     app = await launchWorkbench({
       args: ['--no-sandbox', `--user-data-dir=${test.info().outputPath('profile')}`],
       executionUrl: executionBackendUrl,
@@ -162,10 +164,21 @@ test.describe('provider settings', () => {
     await window.getByRole('textbox', { name: '模型', exact: true }).fill('claude-opus-4-6');
     await window.getByLabel('地址').fill('https://other.example.com');
     const form = window.locator('.providers-form');
+    const candidateButtons = form.locator('.providers-form-actions').getByRole('button');
+    const buttonRow = () =>
+      candidateButtons.evaluateAll(buttons =>
+        buttons.map(button => {
+          const { x, y, width, height } = button.getBoundingClientRect();
+          const form = button.closest('.providers-form')!.getBoundingClientRect();
+          return { x: x - form.x, y: y - form.y, width, height };
+        }),
+      );
+    const originalButtonRow = await buttonRow();
     const originalCardY = (await card.boundingBox())?.y;
     await form.getByRole('button', { name: '测试', exact: true }).click();
     await expect(form.getByRole('button', { name: '测试中…' })).toBeDisabled();
     await expect(form.getByRole('button', { name: '添加', exact: true })).toBeDisabled();
+    expect(await buttonRow()).toEqual(originalButtonRow);
     await expect.poll(() => Boolean(finishCandidateTest)).toBe(true);
     const longError = 'Controller connection timed out. ' + 'diagnostic'.repeat(200);
     respondToCandidateTest({ success: false, error: longError });
@@ -175,8 +188,11 @@ test.describe('provider settings', () => {
     expect(await form.evaluate(element => element.scrollWidth)).toBe(
       await form.evaluate(element => element.clientWidth),
     );
-    expect(await alert.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
-    expect((await card.boundingBox())?.y).toBe(originalCardY);
+    expect(await alert.evaluate(element => element.scrollWidth)).toBe(
+      await alert.evaluate(element => element.clientWidth),
+    );
+    await expect(alert).toHaveCSS('text-align', 'start');
+    expect(await buttonRow()).toEqual(originalButtonRow);
     await form.getByRole('button', { name: '测试', exact: true }).click();
     await expect.poll(() => Boolean(finishCandidateTest)).toBe(true);
     respondToCandidateTest({ success: true });
@@ -224,5 +240,41 @@ test.describe('provider settings', () => {
     // Delete the first provider.
     await card.getByRole('button', { name: '删除', exact: true }).click();
     await expect.poll(() => captured.some(request => request.method === 'DELETE')).toBe(true);
+  });
+
+  test('shows the full saved provider test error below the buttons', async () => {
+    savedProviderError =
+      "Error invoking remote method 'execution:test-provider': ExecutionBackendApiError: " +
+      '等待 Workflow Controller 响应超时（30 秒）。';
+    await window.locator('.rail-settings').click();
+    await window.getByRole('button', { name: '模型供应商' }).click();
+    const card = window.locator('.provider-card');
+    await card.locator('.provider-card-head').click();
+    await card.getByRole('button', { name: '测试', exact: true }).click();
+    const alert = card.getByRole('alert');
+    await expect(alert).toHaveText('测试失败：' + savedProviderError);
+
+    const nativeWindow = await app.browserWindow(window);
+    for (const width of [1024, 1440]) {
+      await nativeWindow.evaluate((current, width) => current.setSize(width, 760), width);
+      await expect.poll(() => window.evaluate(() => globalThis.innerWidth)).toBe(width);
+      await expect
+        .poll(() =>
+          alert.evaluate(element => {
+            const card = element.closest('.provider-card')!;
+            const buttons = Array.from(card.querySelectorAll('.provider-actions button'), button =>
+              button.getBoundingClientRect(),
+            );
+            const bounds = element.getBoundingClientRect();
+            return (
+              element.scrollWidth === element.clientWidth &&
+              bounds.right <= card.getBoundingClientRect().right &&
+              buttons.length === 3 &&
+              buttons.every(button => button.top === buttons[0].top && button.bottom <= bounds.top)
+            );
+          }),
+        )
+        .toBe(true);
+    }
   });
 });
