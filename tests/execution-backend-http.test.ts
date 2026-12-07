@@ -309,6 +309,7 @@ test('execution backend HTTP client', async t => {
     assert.equal(post.body.program_path, '/tmp/ws/workflow.md');
     assert.equal(post.body.work_dir, '/tmp/ws');
     assert.equal(post.body.label, undefined);
+    assert.equal(Object.hasOwn(post.body, 'workflow_source'), false);
     assert.equal(run.id, 'run-1');
     assert.equal(run.status, 'running');
     assert.equal(run.workflowId, 'workflow.md');

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { RunEvidenceCollector } from './runEvidence';
 import type { ProviderKeyInput } from '../shared/executionBackendIpc';
 import { ExecutionBackendApiError } from './api';
-import type { CreateRunInput } from '../shared/protocol';
+import type { CreateRunInput, WorkflowVersion } from '../shared/protocol';
 import { probeInsight } from '../observability/insightService';
 import type { InsightTarget } from '../observability/insightView';
 import { subscribeExecutionEvents, unsubscribeExecutionEvents } from './events';
@@ -36,6 +36,8 @@ export function registerExecutionBackendIpc(
   prepareRun: (input: CreateRunInput) => Promise<CreateRunInput>,
   insightTarget: () => InsightTarget,
   localWorkspaceRoot: () => string | undefined,
+  workflowVersionLookup: () => NonNullable<Parameters<typeof getRun>[1]>,
+  rememberWorkflowVersion: (workDir: string, programRef: string, version: WorkflowVersion) => Promise<void>,
 ): void {
   const evidence = new RunEvidenceCollector(path.join(app.getPath('userData'), 'run-evidence'), async id =>
     isRemoteBackend() ? undefined : getWorkflowRunDetails(id),
@@ -54,16 +56,22 @@ export function registerExecutionBackendIpc(
           !isRemoteBackend() && prepared.workspacePath === localWorkspaceRoot();
         return await evidence.start(
           prepared,
-          (isolated, accepted) => {
+          async (isolated, accepted, version) => {
             if (!sameLocalWorkspace()) throw new ExecutionBackendApiError(409, 'The active workspace changed.');
+            if (isolated.workspacePath && isolated.programPath) {
+              await rememberWorkflowVersion(isolated.workspacePath, isolated.programPath, version);
+              if (!sameLocalWorkspace()) throw new ExecutionBackendApiError(409, 'The active workspace changed.');
+            }
             return isolated.runtime === 'session'
               ? startSessionRun(isolated, accepted)
-              : startWorkflowRun(isolated, accepted);
+              : startWorkflowRun(isolated, accepted, workflowVersionLookup());
           },
           async id => (sameLocalWorkspace() ? getSessionRunDetails(id) : undefined),
         );
       }
-      return await (prepared.runtime === 'session' ? startSessionRun(prepared) : startWorkflowRun(prepared));
+      return await (prepared.runtime === 'session'
+        ? startSessionRun(prepared)
+        : startWorkflowRun(prepared, undefined, workflowVersionLookup()));
     } catch (error) {
       if (remote && (!(error instanceof ExecutionBackendApiError) || error.status === 0 || error.status >= 500)) {
         throw new Error('AXCOR_RUN_UNCERTAIN: Check the remote run list before submitting again.');
@@ -71,8 +79,8 @@ export function registerExecutionBackendIpc(
       throw error;
     }
   });
-  ipcMain.handle('execution:list-runs', () => listRuns());
-  ipcMain.handle('execution:get-run', (_event, runId: string) => getRun(runId));
+  ipcMain.handle('execution:list-runs', () => listRuns(workflowVersionLookup()));
+  ipcMain.handle('execution:get-run', (_event, runId: string) => getRun(runId, workflowVersionLookup()));
   ipcMain.handle('execution:stop-run', async (_event, runId: string) => {
     const root = localWorkspaceRoot();
     if (root && !isRemoteBackend() && isSessionRun(runId)) {

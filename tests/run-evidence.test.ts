@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +8,17 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { mapRun, mapSession, type BackendRun, type BackendRunDetailResponse } from '../src/executionBackend/api';
 import { RunEvidenceCollector } from '../src/executionBackend/runEvidence';
 import type { RunEvidence } from '../src/shared/runEvidence';
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
+}
+
+function commitFixture(source: string): string {
+  git(source, 'init', '-q');
+  git(source, 'add', '.');
+  git(source, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'baseline');
+  return git(source, 'rev-parse', 'HEAD');
+}
 
 const scenarios = [
   { id: 'pass', outcome: 'completed', command: "console.log('verified')", status: 'passed' },
@@ -34,8 +46,25 @@ test('captures isolated changes and distinguishes test results for each run', as
   const baseline = 'work_dir: .\nbaseline: true\n';
   await fs.writeFile(path.join(source, 'workflow.yaml'), baseline);
   await fs.writeFile(path.join(source, 'removed.txt'), 'delete me\n');
-  await fs.mkdir(path.join(source, '.git'));
-  await fs.writeFile(path.join(source, '.git', 'config'), 'excluded');
+  await fs.writeFile(path.join(source, 'unsafe.yaml'), 'base: &base {work_dir: ../shared}\n<<: *base\n');
+  const commit = commitFixture(source);
+  await fs.writeFile(path.join(source, 'workflow.yaml'), 'uncommitted draft\n');
+  await assert.rejects(
+    collector.start(
+      {
+        runtime: 'workflow',
+        workflowId: 'workflow.yaml',
+        programPath: 'workflow.yaml',
+        workspacePath: source,
+        evidence: { testCommand: '' },
+      },
+      async () => assert.fail('An isolated run must not silently discard drafts.'),
+    ),
+    /Commit or stash/,
+  );
+  assert.equal(await fs.readFile(path.join(source, 'workflow.yaml'), 'utf8'), 'uncommitted draft\n');
+  await fs.writeFile(path.join(source, 'workflow.yaml'), baseline);
+
   const created = '2026-12-02T09:00:00.000Z';
 
   async function waitForReport(id: string): Promise<RunEvidence> {
@@ -62,7 +91,8 @@ test('captures isolated changes and distinguishes test results for each run', as
         workspaces.add(directory);
         assert.notEqual(directory, source);
         assert.equal(await fs.readFile(input.programPath!, 'utf8'), baseline);
-        await assert.rejects(fs.stat(path.join(directory, '.git')), { code: 'ENOENT' });
+        assert.equal(git(directory, 'rev-parse', 'HEAD'), commit);
+        assert.equal((await fs.stat(path.join(directory, '.git'))).isFile(), true);
         await fs.writeFile(input.programPath!, scenario.id + '\n');
         await fs.writeFile(path.join(directory, 'added.bin'), new Uint8Array([0]));
         await fs.rm(path.join(directory, 'removed.txt'));
@@ -114,7 +144,6 @@ test('captures isolated changes and distinguishes test results for each run', as
   }
 
   assert.equal(workspaces.size, scenarios.length);
-  await fs.writeFile(path.join(source, 'unsafe.yaml'), 'base: &base {work_dir: ../shared}\n<<: *base\n');
   await assert.rejects(
     collector.start(
       {
@@ -132,6 +161,14 @@ test('captures isolated changes and distinguishes test results for each run', as
   );
 
   assert.equal(await fs.readFile(path.join(source, 'workflow.yaml'), 'utf8'), baseline);
+  for (
+    let attempt = 0;
+    attempt < 40 && git(source, 'worktree', 'list').includes('axcor-run-evidence');
+    attempt += 1
+  ) {
+    await delay(25);
+  }
+  assert.equal(git(source, 'worktree', 'list', '--porcelain').match(/^worktree /gm)?.length, 1);
   const restarted = new RunEvidenceCollector(reports, async () => undefined);
   assert.equal((await restarted.read(source, 'pass', created))?.test?.status, 'passed');
   assert.equal((await restarted.read(source, 'fail', created))?.test?.status, 'failed');
@@ -154,6 +191,7 @@ test('keeps a session baseline until an explicit, acknowledged end', async t => 
   });
   await fs.mkdir(source);
   await fs.writeFile(path.join(source, 'notes.txt'), 'original\n');
+  commitFixture(source);
   const session = {
     id: 'isolated-session',
     created_at_iso: '2026-12-03T08:00:00Z',

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { RUNTIMES, type Run, type RunEvent } from '../../shared/protocol';
+import { RUNTIMES, type Run, type RunEvent, type WorkflowVersion } from '../../shared/protocol';
 import { eventPayloadRecord as asRecord, isTerminalRun } from '../../shared/run';
 import type { Messages } from '../i18n';
 import { EvidencePanel, useRunEvidence } from './EvidencePanel';
@@ -106,6 +106,82 @@ function RunElapsed({ run, label }: { run: Run; label: string }): JSX.Element | 
     <time className="run-elapsed" dateTime={'PT' + seconds + 'S'} title={label} aria-label={label + ' ' + time}>
       {time}
     </time>
+  );
+}
+
+function RunVersion({ version, labels }: { version?: WorkflowVersion; labels: Messages['runDetail'] }): JSX.Element {
+  const [copied, setCopied] = useState(false);
+  const state = {
+    commit: labels.versionCommitted,
+    draft: labels.versionDraft,
+    unverified: labels.versionUnverified,
+  };
+  const commit = version?.commit;
+  return (
+    <section className="run-version" aria-label={labels.workflowVersion}>
+      <h3>{labels.workflowVersion}</h3>
+      <p>{version ? state[version.kind] : labels.versionUnrecorded}</p>
+      {version?.reason && <p>{version.reason}</p>}
+      <dl>
+        {version?.repository && (
+          <div>
+            <dt>{labels.versionRepository}</dt>
+            <dd>{version.repository}</dd>
+          </div>
+        )}
+        {version?.path && (
+          <div>
+            <dt>{labels.versionSource}</dt>
+            <dd>
+              <code>{commit ? `${commit}:${version.path}` : version.path}</code>
+            </dd>
+          </div>
+        )}
+        {version?.baseCommit && (
+          <div>
+            <dt>{labels.versionBaseCommit}</dt>
+            <dd>
+              <code>{version.baseCommit}</code>
+            </dd>
+          </div>
+        )}
+        {version?.executionDirectory && (
+          <div>
+            <dt>{labels.versionExecutionDirectory}</dt>
+            <dd>
+              <code>{version.executionDirectory}</code>
+            </dd>
+          </div>
+        )}
+      </dl>
+      {commit && (
+        <button
+          className="secondary-button"
+          type="button"
+          onClick={() => {
+            void navigator.clipboard.writeText(commit).then(
+              () => setCopied(true),
+              () => setCopied(false),
+            );
+          }}
+        >
+          {copied ? labels.versionCommitCopied : labels.versionCopyCommit}
+        </button>
+      )}
+      {version?.dependencies && (
+        <details>
+          <summary>{labels.versionDependencies}</summary>
+          <ul>
+            {version.dependencies.map(({ repository, path, commit }) => (
+              <li key={JSON.stringify([repository, path, commit])}>
+                {repository && <span>{repository} </span>}
+                <code>{commit ? `${commit}:${path}` : path}</code>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
   );
 }
 
@@ -285,6 +361,7 @@ export function RunDetail({
                 </div>
               )}
             </dl>
+            {!isSession && <RunVersion version={run.workflowVersion} labels={labels} />}
             {context && (
               <section className="run-context">
                 <h3>{labels.context}</h3>
