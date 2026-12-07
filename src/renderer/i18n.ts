@@ -14,13 +14,14 @@ export interface Messages {
   workbench: string;
   versions: string;
   versionPage: {
-    currentCommit: string;
-    workspaceBranch: string;
+    versionBranch: string;
+    currentVersion: string;
     detachedHead: string;
     noCurrentCommit: string;
     branches: string;
     tags: string;
     commits: string;
+    checkoutVersion: string;
     checkout: string;
     refreshing: string;
     refresh: string;
@@ -39,8 +40,6 @@ export interface Messages {
     commitMessageRequired: string;
     commitBranch: string;
     commitBranchRequired: string;
-    commitStaged: string;
-    commitDone: string;
     createTag: string;
     tagName: string;
     tagNameRequired: string;
@@ -429,13 +428,14 @@ export const messages: Record<LocaleId, Messages> = {
     workbench: '工作台',
     versions: '版本',
     versionPage: {
-      currentCommit: '当前提交',
-      workspaceBranch: '工作区分支',
+      versionBranch: '版本分支',
+      currentVersion: '当前版本',
       detachedHead: '游离 HEAD',
       noCurrentCommit: '当前分支还没有提交。可在下方创建首次提交。',
       branches: '本地分支',
-      tags: '标签',
-      commits: '最近 100 条提交',
+      tags: '版本',
+      commits: '最近提交',
+      checkoutVersion: '检出版本',
       checkout: '检出到编辑区',
       refreshing: '正在读取 Git 版本…',
       refresh: '刷新版本',
@@ -454,12 +454,10 @@ export const messages: Record<LocaleId, Messages> = {
       commitMessageRequired: '请填写提交说明。',
       commitBranch: '新分支名称',
       commitBranchRequired: '请填写新分支名称。',
-      commitStaged: '提交暂存区',
-      commitDone: '已创建 Git 提交。',
-      createTag: '创建版本标签',
-      tagName: '标签名称',
-      tagNameRequired: '请填写标签名称。',
-      tagFailed: '提交已创建，版本标签创建失败。',
+      createTag: '创建版本',
+      tagName: '版本名称',
+      tagNameRequired: '请填写版本名称。',
+      tagFailed: '提交成功，但创建版本失败。',
     },
     runs: '运行',
     settings: '设置',
@@ -728,13 +726,14 @@ export const messages: Record<LocaleId, Messages> = {
     workbench: 'Workbench',
     versions: 'Versions',
     versionPage: {
-      currentCommit: 'Current commit',
-      workspaceBranch: 'Workspace branch',
+      versionBranch: 'Version branch',
+      currentVersion: 'Current version',
       detachedHead: 'Detached HEAD',
       noCurrentCommit: 'This branch has no commits yet. You can create the first commit below.',
       branches: 'Local branches',
-      tags: 'Tags',
-      commits: 'Latest 100 commits',
+      tags: 'Versions',
+      commits: 'Recent commits',
+      checkoutVersion: 'Check out a version',
       checkout: 'Check out to editor',
       refreshing: 'Loading Git versions…',
       refresh: 'Refresh versions',
@@ -753,12 +752,10 @@ export const messages: Record<LocaleId, Messages> = {
       commitMessageRequired: 'Enter a commit message.',
       commitBranch: 'New branch name',
       commitBranchRequired: 'Enter a name for the new branch.',
-      commitStaged: 'Commit staged changes',
-      commitDone: 'Git commit created.',
-      createTag: 'Create a version tag',
-      tagName: 'Tag name',
-      tagNameRequired: 'Enter a tag name.',
-      tagFailed: 'The commit was created. The version tag could not be created.',
+      createTag: 'Create a version',
+      tagName: 'Version name',
+      tagNameRequired: 'Enter a version name.',
+      tagFailed: 'The commit succeeded, but the version could not be created.',
     },
     runs: 'Runs',
     settings: 'Settings',
