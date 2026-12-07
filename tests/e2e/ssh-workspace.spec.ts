@@ -36,6 +36,8 @@ async function submitRemoteWorkspace(form: Page): Promise<void> {
 async function exerciseRemoteWorkspace(docker: boolean): Promise<void> {
   const python = spawnSync('python3', ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' });
   test.skip(process.platform === 'win32' || python.status !== 0, 'The SSH fixture uses the Python file helper.');
+  const git = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' });
+  test.skip(git.status !== 0, 'The remote workspace fixture needs Git.');
   const scratch = test.info().outputPath();
   const workspace = path.join(await realpath(path.dirname(scratch)), path.basename(scratch), 'remote workspace');
   const bin = path.join(scratch, 'bin');
@@ -53,6 +55,7 @@ async function exerciseRemoteWorkspace(docker: boolean): Promise<void> {
     mkdir(sshDir, { recursive: true }),
   ]);
   await symlink(python.stdout.trim(), path.join(bin, 'python3'));
+  await symlink(git.stdout.trim(), path.join(bin, 'git'));
   if (docker) {
     await writeFile(dockerState, 'missing');
     await writeFile(
@@ -144,6 +147,7 @@ Promise.all(forwards.map(forward => new Promise(resolve => {
     stdio: 'inherit',
     env: {
       ...process.env, HOME: ${JSON.stringify(scratch)}, PATH: ${JSON.stringify(bin)},
+      GIT_CEILING_DIRECTORIES: ${JSON.stringify(scratch)},
       FIXTURE_HOST: args.at(-2), FIXTURE_SSH_PID: String(process.pid),
     },
   });
@@ -464,7 +468,13 @@ net.createServer(socket => {
     await rename(healthyController, controller);
     await retry.click();
     const page = await workbenchPage(app, false);
-    const explorer = page.locator('.workspace-explorer');
+    await page.getByRole('button', { name: '版本', exact: true }).click();
+    const versions = page.getByRole('complementary', { name: '版本', exact: true });
+    await versions.getByRole('button', { name: '初始化 Git', exact: true }).click();
+    await expect(versions.getByRole('status')).toContainText('当前分支还没有提交');
+    expect((await stat(path.join(workspace, '.git'))).isDirectory()).toBe(true);
+    await page.getByRole('button', { name: '工作台', exact: true }).click();
+    const explorer = page.getByRole('complementary', { name: '工作区', exact: true });
     const folder = explorer.getByRole('button', { name: 'nested', exact: true });
     await expect(folder).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByRole('tab')).toHaveCount(0);
@@ -567,7 +577,9 @@ net.createServer(socket => {
     await expect.poll(() => remoteInsightLoaded('/run/solo:sdk-remote')).toBe(true);
 
     await page.getByRole('button', { name: '工作台', exact: true }).click();
-    await expect(page.locator('.workspace-explorer').getByRole('button', { name: /打开.*工作区/ })).toHaveCount(0);
+    await expect(
+      page.getByRole('complementary', { name: '工作区', exact: true }).getByRole('button', { name: /打开.*工作区/ }),
+    ).toHaveCount(0);
     expect(await readFile(file, 'utf8')).toBe('name: external edit');
 
     await app.close();

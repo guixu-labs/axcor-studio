@@ -12,6 +12,40 @@ export interface Messages {
   noWorkspace: string;
   workspaceReady: string;
   workbench: string;
+  versions: string;
+  versionPage: {
+    currentCommit: string;
+    workspaceBranch: string;
+    detachedHead: string;
+    noCurrentCommit: string;
+    branches: string;
+    tags: string;
+    commits: string;
+    checkout: string;
+    refreshing: string;
+    refresh: string;
+    dirty: string;
+    busy: string;
+    empty: string;
+    noRepository: string;
+    initGit: string;
+    commitVersion: string;
+    commitScope: string;
+    noChanges: string;
+    staged: string;
+    unstaged: string;
+    stageWorkspace: string;
+    commitMessage: string;
+    commitMessageRequired: string;
+    commitBranch: string;
+    commitBranchRequired: string;
+    commitStaged: string;
+    commitDone: string;
+    createTag: string;
+    tagName: string;
+    tagNameRequired: string;
+    tagFailed: string;
+  };
   runs: string;
   settings: string;
   workspace: string;
@@ -393,6 +427,40 @@ export const messages: Record<LocaleId, Messages> = {
     noWorkspace: '未选择工作区',
     workspaceReady: '工作区已就绪',
     workbench: '工作台',
+    versions: '版本',
+    versionPage: {
+      currentCommit: '当前提交',
+      workspaceBranch: '工作区分支',
+      detachedHead: '游离 HEAD',
+      noCurrentCommit: '当前分支还没有提交。可在下方创建首次提交。',
+      branches: '本地分支',
+      tags: '标签',
+      commits: '最近 100 条提交',
+      checkout: '检出到编辑区',
+      refreshing: '正在读取 Git 版本…',
+      refresh: '刷新版本',
+      dirty: '请先保存或关闭有未保存改动的编辑器。',
+      busy: '工作区正在执行操作，请稍后重试。',
+      empty: '打开工作区后查看版本。',
+      noRepository: '当前工作区还没有 Git 仓库。初始化后即可创建首次提交。',
+      initGit: '初始化 Git',
+      commitVersion: '提交版本',
+      commitScope: '暂存按钮只处理当前工作区。提交会纳入列表中标记为已暂存的仓库文件。',
+      noChanges: '工作区没有改动。',
+      staged: '已暂存',
+      unstaged: '未暂存',
+      stageWorkspace: '暂存当前工作区',
+      commitMessage: '提交说明',
+      commitMessageRequired: '请填写提交说明。',
+      commitBranch: '新分支名称',
+      commitBranchRequired: '请填写新分支名称。',
+      commitStaged: '提交暂存区',
+      commitDone: '已创建 Git 提交。',
+      createTag: '创建版本标签',
+      tagName: '标签名称',
+      tagNameRequired: '请填写标签名称。',
+      tagFailed: '提交已创建，版本标签创建失败。',
+    },
     runs: '运行',
     settings: '设置',
     workspace: '工作区',
@@ -658,6 +726,40 @@ export const messages: Record<LocaleId, Messages> = {
     noWorkspace: 'No workspace selected',
     workspaceReady: 'Workspace ready',
     workbench: 'Workbench',
+    versions: 'Versions',
+    versionPage: {
+      currentCommit: 'Current commit',
+      workspaceBranch: 'Workspace branch',
+      detachedHead: 'Detached HEAD',
+      noCurrentCommit: 'This branch has no commits yet. You can create the first commit below.',
+      branches: 'Local branches',
+      tags: 'Tags',
+      commits: 'Latest 100 commits',
+      checkout: 'Check out to editor',
+      refreshing: 'Loading Git versions…',
+      refresh: 'Refresh versions',
+      dirty: 'Save or close editors with unsaved changes first.',
+      busy: 'The workspace is busy. Try again when the current operation finishes.',
+      empty: 'Open a workspace to view versions.',
+      noRepository: 'This workspace has no Git repository. Initialize Git to create your first commit.',
+      initGit: 'Initialize Git',
+      commitVersion: 'Commit a version',
+      commitScope: 'Stage applies to this workspace. Commit includes every staged file shown in the repository list.',
+      noChanges: 'There are no workspace changes.',
+      staged: 'Staged',
+      unstaged: 'Unstaged',
+      stageWorkspace: 'Stage current workspace',
+      commitMessage: 'Commit message',
+      commitMessageRequired: 'Enter a commit message.',
+      commitBranch: 'New branch name',
+      commitBranchRequired: 'Enter a name for the new branch.',
+      commitStaged: 'Commit staged changes',
+      commitDone: 'Git commit created.',
+      createTag: 'Create a version tag',
+      tagName: 'Tag name',
+      tagNameRequired: 'Enter a tag name.',
+      tagFailed: 'The commit was created. The version tag could not be created.',
+    },
     runs: 'Runs',
     settings: 'Settings',
     workspace: 'Workspace',

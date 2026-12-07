@@ -113,7 +113,7 @@ flowchart LR
 
 ### 5.2 服务职责
 
-桌面端通过主进程接入执行与观测服务。Studio 负责维护工作流版本、运行与外部记录之间的关联。Workflow Controller 提供执行状态，Context Insight 提供会话轨迹与评测结果。关联时分别记录各系统的标识，验证映射后再按可用字段展示。
+桌面端通过主进程接入执行与观测服务。Studio 负责维护工作流版本、运行与外部记录之间的关联。Workflow Controller 提供执行状态，Context Insight 提供会话轨迹与评测结果。关联时分别记录各系统的标识，验证映射后再按可用字段展示。首版的运行版本契约和实施顺序见[工作流版本管理实施方案](workflow-version-management.md)。
 
 - **Workflow Controller** 通过 Axcor 内核和 Graph 插件提供 Graph Run、Agent Session、运行控制和事件查询。
 - **Context Insight** 负责会话观测，并提供工作流评测能力。Studio 通过运行与会话标识关联轨迹和评测报告。

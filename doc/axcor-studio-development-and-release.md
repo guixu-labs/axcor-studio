@@ -19,6 +19,10 @@ npm run start
 
 远程工作区的文件助手安装在 SSH 用户的 `~/.local/share/axcor-studio/helpers/` 下。
 
+### 导航与侧栏
+
+在 [导航 schema](../src/renderer/workbench/navigation.tsx) 中登记入口 ID、本地化标题、图标和目的地类型。侧栏入口在 `App.tsx` 的 `sidebarViews` 中提供内容和可选的标题栏操作。渲染器统一使用 `SidebarFrame` 处理标题、边距和滚动，新面板可复用 `SidebarSection`、`SidebarAction` 以及 `sidebar-*` 的列表和表单样式。
+
 ### 验证
 
 在仓库根目录执行以下检查。
