@@ -560,6 +560,20 @@ test('execution backend HTTP client', async t => {
     assert.equal(postedKeys[0].runtime, 'opencode');
   });
 
+  await t.test('saving providers allows time for each entry to be validated', async subtest => {
+    const durations: number[] = [];
+    subtest.mock.method(AbortSignal, 'timeout', (duration: number) => {
+      durations.push(duration);
+      return new AbortController().signal;
+    });
+    const provider = { key: 'sk-fixture', model: 'claude-fixture' };
+
+    assert.equal((await saveProviders([provider, { ...provider, key: 'sk-second' }])).ok, true);
+    assert.equal((await saveProviders([])).ok, true);
+
+    assert.deepEqual(durations, [410_000, 10_000]);
+  });
+
   await t.test('deleteProvider calls the delete endpoint', async () => {
     await deleteProvider(0);
     assert.ok(fixture.requests.some(r => r.method === 'DELETE' && r.url === '/api/v1/auth/keys/0'));
