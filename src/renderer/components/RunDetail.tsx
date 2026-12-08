@@ -118,70 +118,77 @@ function RunVersion({ version, labels }: { version?: WorkflowVersion; labels: Me
   };
   const commit = version?.commit;
   return (
-    <section className="run-version" aria-label={labels.workflowVersion}>
-      <h3>{labels.workflowVersion}</h3>
-      <p>{version ? state[version.kind] : labels.versionUnrecorded}</p>
-      {version?.reason && <p>{version.reason}</p>}
-      <dl>
-        {version?.repository && (
-          <div>
-            <dt>{labels.versionRepository}</dt>
-            <dd>{version.repository}</dd>
-          </div>
-        )}
-        {version?.path && (
-          <div>
-            <dt>{labels.versionSource}</dt>
-            <dd>
-              <code>{commit ? `${commit}:${version.path}` : version.path}</code>
-            </dd>
-          </div>
-        )}
-        {version?.baseCommit && (
-          <div>
-            <dt>{labels.versionBaseCommit}</dt>
-            <dd>
-              <code>{version.baseCommit}</code>
-            </dd>
-          </div>
-        )}
-        {version?.executionDirectory && (
-          <div>
-            <dt>{labels.versionExecutionDirectory}</dt>
-            <dd>
-              <code>{version.executionDirectory}</code>
-            </dd>
-          </div>
-        )}
-      </dl>
-      {commit && (
-        <button
-          className="secondary-button"
-          type="button"
-          onClick={() => {
-            void navigator.clipboard.writeText(commit).then(
-              () => setCopied(true),
-              () => setCopied(false),
-            );
-          }}
-        >
-          {copied ? labels.versionCommitCopied : labels.versionCopyCommit}
-        </button>
+    <>
+      <div className="run-overview-version">
+        <dt>{labels.workflowVersion}</dt>
+        <dd className="run-overview-version-value">
+          {version ? state[version.kind] : labels.versionUnrecorded}
+          {commit && (
+            <button
+              className="secondary-button"
+              type="button"
+              onClick={() => {
+                void navigator.clipboard.writeText(commit).then(
+                  () => setCopied(true),
+                  () => setCopied(false),
+                );
+              }}
+            >
+              {copied ? labels.versionCommitCopied : labels.versionCopyCommit}
+            </button>
+          )}
+        </dd>
+        {version?.reason && <dd className="run-overview-version-note">{version.reason}</dd>}
+      </div>
+      {version?.repository && (
+        <div className="run-overview-version-field">
+          <dt>{labels.versionRepository}</dt>
+          <dd>{version.repository}</dd>
+        </div>
+      )}
+      {version?.path && (
+        <div className="run-overview-version-field">
+          <dt>{labels.versionSource}</dt>
+          <dd>
+            <code>{commit ? `${commit}:${version.path}` : version.path}</code>
+          </dd>
+        </div>
+      )}
+      {version?.baseCommit && (
+        <div className="run-overview-version-field">
+          <dt>{labels.versionBaseCommit}</dt>
+          <dd>
+            <code>{version.baseCommit}</code>
+          </dd>
+        </div>
+      )}
+      {version?.executionDirectory && (
+        <div className="run-overview-version-field">
+          <dt>{labels.versionExecutionDirectory}</dt>
+          <dd>
+            <code>{version.executionDirectory}</code>
+          </dd>
+        </div>
       )}
       {version?.dependencies && (
-        <details>
-          <summary>{labels.versionDependencies}</summary>
-          <ul>
-            {version.dependencies.map(({ repository, path, commit }) => (
-              <li key={JSON.stringify([repository, path, commit])}>
-                {repository && <span>{repository} </span>}
-                <code>{commit ? `${commit}:${path}` : path}</code>
-              </li>
-            ))}
-          </ul>
-        </details>
+        <div className="run-overview-version-field">
+          <dt>{labels.versionDependencies}</dt>
+          <dd>
+            <details>
+              <summary aria-label={labels.versionDependencies}>{version.dependencies.length}</summary>
+              <ul>
+                {version.dependencies.map(({ repository, path, commit }) => (
+                  <li key={JSON.stringify([repository, path, commit])}>
+                    {repository && <span>{repository} </span>}
+                    <code>{commit ? `${commit}:${path}` : path}</code>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </dd>
+        </div>
       )}
-    </section>
+    </>
   );
 }
 
@@ -360,8 +367,8 @@ export function RunDetail({
                   <dd>{createdAt.toLocaleString()}</dd>
                 </div>
               )}
+              {!isSession && <RunVersion version={run.workflowVersion} labels={labels} />}
             </dl>
-            {!isSession && <RunVersion version={run.workflowVersion} labels={labels} />}
             {context && (
               <section className="run-context">
                 <h3>{labels.context}</h3>

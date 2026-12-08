@@ -849,30 +849,6 @@ textarea {
   overscroll-behavior: contain;
   padding: 10px;
 }
-.run-version {
-  display: grid;
-  gap: 6px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-  overflow-wrap: anywhere;
-}
-.run-version :is(h3, p, dl, dd) {
-  margin: 0;
-}
-.run-version h3 {
-  font-size: 12px;
-}
-.run-version dt {
-  margin-top: 4px;
-  color: var(--muted);
-}
-.run-version button {
-  justify-self: start;
-}
-.run-version ul {
-  margin: 4px 0 0;
-  padding-inline-start: 14px;
-}
 .run-overview-stats {
   display: grid;
   gap: 8px;
@@ -892,6 +868,36 @@ textarea {
   margin: 0;
   overflow-wrap: anywhere;
   text-align: right;
+}
+.run-overview-stats .run-overview-version {
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+.run-overview-version-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 4px 6px;
+}
+.run-overview-version-value button {
+  padding: 2px 5px;
+  font: inherit;
+}
+.run-overview-stats .run-overview-version-note {
+  flex-basis: 100%;
+  text-align: start;
+}
+.run-overview-stats .run-overview-version-field {
+  flex-direction: column;
+  gap: 2px;
+}
+.run-overview-version-field dd {
+  text-align: start;
+}
+.run-overview-version-field ul {
+  margin: 4px 0 0;
+  padding-inline-start: 14px;
 }
 .run-context,
 .run-subagents {
