@@ -240,6 +240,8 @@ test('checks out a historical workflow and its tracked inputs without changing t
     repository: 'https://example.invalid/team/repo.git',
     path: 'flows/workflow.yaml',
     commit,
+    tags: ['release-v1'],
+    sourceDirectory: await realpath(workspace),
     executionDirectory: prepared.workspacePath,
   });
   assert.equal(await readFile(prepared.programPath, 'utf8'), 'old workflow');

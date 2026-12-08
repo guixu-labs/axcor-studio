@@ -14,6 +14,11 @@ async function git(cwd: string, args: string[], env = process.env): Promise<stri
   return stdout.replace(/\r?\n$/, '');
 }
 
+export async function tagsForCommit(root: string, commit: string): Promise<string[]> {
+  const tags = await git(root, ['tag', '--sort=refname', '--points-at=' + commit]);
+  return tags ? tags.split(/\r?\n/) : [];
+}
+
 async function hasGitWorktree(root: string): Promise<boolean> {
   let insideWorktree: string;
   try {
@@ -104,7 +109,10 @@ export async function prepareGitCheckout(
     if (!blob) throw new Error('The workflow is not a regular file in the selected Git commit.');
   }
 
-  const remote = await git(repo, ['config', '--get', 'remote.origin.url']).catch(() => '');
+  const [remote, tags] = await Promise.all([
+    git(repo, ['config', '--get', 'remote.origin.url']).catch(() => ''),
+    tagsForCommit(repo, commit),
+  ]);
   const repository =
     safeRemote(remote) ?? (await git(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']));
   await mkdir(storageRoot, { recursive: true, mode: 0o700 });
@@ -139,6 +147,8 @@ export async function prepareGitCheckout(
         repository,
         path: sourcePath || undefined,
         commit,
+        tags,
+        sourceDirectory: programRelative ? path.dirname(path.join(root, programRelative)) : undefined,
         executionDirectory: executionWorkspace,
       },
       worktree: { repository: repo, directory: checkout, allocation },

@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import type { Run } from '../../shared/protocol';
 import type { EvidenceFileChange, EvidenceTest, RunEvidence } from '../../shared/runEvidence';
 import type { Messages } from '../i18n';
+import { EvidenceChangeDialog } from './EvidenceChangeDialog';
 
 type Labels = Messages['evidence'];
 
@@ -39,55 +40,14 @@ function EvidenceTests({ test, labels }: { test: EvidenceTest; labels: Labels })
   );
 }
 
-function EvidenceChange({ change, labels }: { change: EvidenceFileChange; labels: Labels }): JSX.Element {
-  const [expanded, setExpanded] = useState(false);
-  return (
-    <li>
-      <details onToggle={event => setExpanded(event.currentTarget.open)}>
-        <summary className="evidence-event">
-          <span>{labels.fileChange[change.kind]}</span>
-          <strong>{change.path}</strong>
-        </summary>
-        {expanded && (
-          <>
-            {change.modeChanged && <p>{labels.modeChanged}</p>}
-            {change.diff && <pre className="evidence-payload">{change.diff}</pre>}
-            {change.omitted && <p>{labels.omitted[change.omitted]}</p>}
-            {!change.diff && !change.omitted && !change.modeChanged && <p>{labels.emptyDiff}</p>}
-          </>
-        )}
-      </details>
-    </li>
-  );
-}
-
 function EvidenceReport({ evidence, labels }: { evidence: RunEvidence; labels: Labels }): JSX.Element {
   const [limit, setLimit] = useState(100);
+  const [selectedChange, setSelectedChange] = useState<EvidenceFileChange>();
   const { changes } = evidence;
   return (
     <>
-      <dl className="evidence-event-metadata">
-        <div>
-          <dt>{labels.runId}</dt>
-          <dd>{evidence.runId}</dd>
-        </div>
-        <div>
-          <dt>{labels.runStarted}</dt>
-          <dd>
-            <time dateTime={evidence.runCreatedAt}>{evidence.runCreatedAt}</time>
-          </dd>
-        </div>
-        <div>
-          <dt>{labels.source}</dt>
-          <dd>{evidence.workspaceRoot}</dd>
-        </div>
-        {evidence.outcome && (
-          <div>
-            <dt>{labels.result}</dt>
-            <dd>{labels.outcome[evidence.outcome]}</dd>
-          </div>
-        )}
-        {evidence.capturedAt && (
+      {evidence.capturedAt && (
+        <dl className="evidence-event-metadata">
           <div>
             <dt>{labels.snapshotRange}</dt>
             <dd>
@@ -95,8 +55,8 @@ function EvidenceReport({ evidence, labels }: { evidence: RunEvidence; labels: L
               <time dateTime={evidence.capturedAt}>{evidence.capturedAt}</time>
             </dd>
           </div>
-        )}
-      </dl>
+        </dl>
+      )}
       {evidence.state === 'awaiting-end' && <p role="status">{labels.awaitingEnd}</p>}
       {evidence.state === 'collecting' && <p role="status">{labels.collecting}</p>}
       {evidence.state === 'incomplete' && (
@@ -119,7 +79,18 @@ function EvidenceReport({ evidence, labels }: { evidence: RunEvidence; labels: L
               </p>
               <ul className="evidence-events">
                 {changes.slice(0, limit).map(change => (
-                  <EvidenceChange key={change.path} change={change} labels={labels} />
+                  <li key={change.path}>
+                    <button
+                      type="button"
+                      className="evidence-event"
+                      aria-haspopup="dialog"
+                      onClick={() => setSelectedChange(change)}
+                    >
+                      <span>{labels.fileChange[change.kind]}</span>
+                      <strong>{change.path}</strong>
+                      <span className="evidence-event-open">{labels.viewChange}</span>
+                    </button>
+                  </li>
                 ))}
               </ul>
               {changes.length > limit && (
@@ -136,6 +107,9 @@ function EvidenceReport({ evidence, labels }: { evidence: RunEvidence; labels: L
             <p>{labels.noChanges}</p>
           )}
         </div>
+      )}
+      {selectedChange && (
+        <EvidenceChangeDialog change={selectedChange} labels={labels} onClose={() => setSelectedChange(undefined)} />
       )}
     </>
   );

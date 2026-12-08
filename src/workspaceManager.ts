@@ -28,6 +28,7 @@ import {
   initWorkspaceGit,
   listWorkspaceVersions,
   stageWorkspaceChanges,
+  tagsForCommit,
 } from './workflowCheckout';
 
 function localWorkspace(root: string): Workspace {
@@ -249,7 +250,25 @@ export class WorkspaceManager {
       if (!workspace || workspace !== this.current) return undefined;
       return fs
         .readFile(this.workflowVersionFile(workspace.id, workDir, programRef), 'utf8')
-        .then(raw => JSON.parse(raw) as WorkflowVersion)
+        .then(async raw => {
+          const version = JSON.parse(raw) as WorkflowVersion;
+          if (!version.sourceDirectory && workspace.kind === 'local' && path.isAbsolute(programRef)) {
+            const relative = path.relative(workDir, programRef);
+            if (
+              relative &&
+              !path.isAbsolute(relative) &&
+              relative !== '..' &&
+              !relative.startsWith('..' + path.sep)
+            ) {
+              const root = await fs.realpath(workspace.root).catch(() => workspace.root);
+              version.sourceDirectory = path.dirname(path.join(root, relative));
+            }
+          }
+          if (workspace.kind === 'local' && version.commit && !version.tags) {
+            version.tags = await tagsForCommit(workspace.root, version.commit).catch(() => undefined);
+          }
+          return version;
+        })
         .catch(() => undefined);
     };
   }
