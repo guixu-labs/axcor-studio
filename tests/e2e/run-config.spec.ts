@@ -41,6 +41,8 @@ test.describe('run configuration', () => {
     const git = (...args: string[]) =>
       execFileSync('git', ['-C', workspaceDir, ...args], { encoding: 'utf8' }).trim();
     git('init', '-q');
+    git('config', 'user.name', 'Fixture');
+    git('config', 'user.email', 'fixture@example.test');
     await fs.mkdir(path.join(workspaceDir, 'historical'));
     await fs.writeFile(path.join(workspaceDir, 'historical/流程.yaml'), 'workflow: historical-release\n');
     git('add', '.');
@@ -323,21 +325,43 @@ test.describe('run configuration', () => {
     await window.getByRole('textbox', { name: /验收测试命令/ }).fill(command);
     await window.getByRole('button', { name: '运行工作流' }).click();
 
-    const panel = window.getByRole('region', { name: '证据详情' });
+    const panel = window.getByRole('region', { name: '运行产物详情' });
     await expect(panel.getByRole('heading', { name: '验收测试 · 成功' })).toBeVisible();
     await expect(panel).toContainText('acceptance output');
-    await expect(panel).toContainText('run-params-1');
-    await expect(panel).toContainText('2026-11-03T12:00:00+00:00');
+    await expect(panel).toContainText('快照时间');
+    for (const label of ['运行 ID', '运行创建时间', '源工作区', '运行结果']) {
+      await expect(panel.getByText(label, { exact: true })).toHaveCount(0);
+    }
     await expect(panel).toContainText('文件变更 · 1');
     expect(capturedBodies[0].work_dir).not.toBe(workspaceDir);
     expect(path.dirname(String(capturedBodies[0].program_path))).toBe(capturedBodies[0].work_dir);
     expect(await fs.readFile(path.join(workspaceDir, 'notes.md'), 'utf8')).toBe('# Not a workflow\n');
 
     const overview = window.locator('.run-overview .run-overview-stats').first();
-    await expect(overview).toContainText('工作流版本');
-    await expect(overview).toContainText(/\b[0-9a-f]{40}:workflow\.yaml/);
-    const executionDirectory = overview.locator('dd').filter({ hasText: String(capturedBodies[0].work_dir) });
+    const field = (label: string) => overview.getByText(label, { exact: true }).locator('..').locator('dd');
+    const commit = execFileSync('git', ['-C', workspaceDir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    await expect(field('运行 ID')).toHaveText('run-params-1');
+    await expect(field('创建时间')).not.toBeEmpty();
+    await expect(field('运行结果')).toHaveText('成功');
+    await expect(overview.getByText('源工作区', { exact: true })).toHaveCount(0);
+    await expect(field('工作流版本').locator('code')).toHaveText(commit.slice(0, 12));
+    await expect(field('工作流目录')).toHaveText(await fs.realpath(workspaceDir));
+    await expect(field('运行源文件')).toHaveText('workflow.yaml');
+    const executionDirectory = field('运行目录');
+    await expect(executionDirectory).toHaveText(String(capturedBodies[0].work_dir));
     await expect(executionDirectory).toBeVisible();
+    const pathFields = ['工作流目录', '运行源文件', '运行目录'];
+    const rightColumn = await field(pathFields[0]).boundingBox();
+    for (const label of pathFields) {
+      const term = await overview.getByText(label, { exact: true }).boundingBox();
+      const value = await field(label).boundingBox();
+      expect(term && value && value.x > term.x + term.width).toBe(true);
+      expect(term && value && Math.abs(term.y - value.y)).toBeLessThan(4);
+      expect(value?.x).toBe(rightColumn?.x);
+    }
+    const runPath = executionDirectory.locator('code');
+    await expect(runPath).toHaveAttribute('title', String(capturedBodies[0].work_dir));
+    expect(await runPath.locator('wbr').count()).toBeGreaterThan(0);
     expect(await executionDirectory.evaluate(node => node.scrollWidth)).toBeLessThanOrEqual(
       await executionDirectory.evaluate(node => node.clientWidth),
     );
@@ -345,14 +369,44 @@ test.describe('run configuration', () => {
     await copy.click();
     await expect(overview.getByRole('button', { name: '已复制提交 SHA' })).toBeVisible();
 
+    const versionDir = await app.evaluate(({ app }) => app.getPath('userData'));
+    const recordDir = path.join(versionDir, 'workflow-versions');
+    const [recordName] = await fs.readdir(recordDir);
+    const recordPath = path.join(recordDir, recordName);
+    const legacyVersion = JSON.parse(await fs.readFile(recordPath, 'utf8'));
+    delete legacyVersion.sourceDirectory;
+    await fs.writeFile(recordPath, JSON.stringify(legacyVersion));
+    const legacyRun = await window.evaluate(() => globalThis.window.executionBackend.getRun('run-params-1'));
+    expect(legacyRun.workflowVersion?.sourceDirectory).toBe(await fs.realpath(workspaceDir));
+
     const change = panel.getByRole('listitem').filter({ hasText: 'notes.md' });
-    await change.locator('summary').click();
-    await expect(change.locator('pre')).toContainText('-# Not a workflow');
-    await expect(change.locator('pre')).toContainText('+# Workflow output');
-    await change.locator('pre').scrollIntoViewIfNeeded();
-    await expect(change.locator('pre')).toBeInViewport();
+    const viewChange = change.getByRole('button', { name: /notes\.md/ });
+    await viewChange.click();
+    const preview = window.getByRole('dialog', { name: 'notes.md' });
+    await expect(preview).toBeInViewport();
+    await expect(preview.getByRole('columnheader')).toHaveText(['运行前', '运行后']);
+    const changedLine = preview.getByRole('row').filter({ hasText: '# Workflow output' });
+    await expect(changedLine.getByRole('cell').nth(0)).toContainText('# Not a workflow');
+    await expect(changedLine.getByRole('cell').nth(1)).toContainText('# Workflow output');
+    expect((await preview.boundingBox())?.width).toBeGreaterThan(800);
+    await window.keyboard.press('Escape');
+    await expect(preview).toBeHidden();
+    await expect(viewChange).toBeFocused();
+    const saveExperiment = panel.getByRole('button', { name: '提交实验记录', exact: true });
+    await saveExperiment.click();
+    const experiment = window.getByRole('dialog', { name: '提交实验记录' });
+    await expect(experiment).toBeInViewport();
+    await experiment.getByRole('textbox', { name: '提交说明' }).fill('记录端到端实验');
+    await experiment.getByRole('button', { name: '提交实验记录', exact: true }).click();
+    await expect(experiment).toBeHidden();
+    await expect(panel.getByText('实验记录已提交', { exact: true })).toBeVisible();
+    const branch = await panel.getByText(/^experiments\/run-params-1-/).innerText();
+    expect(execFileSync('git', ['-C', workspaceDir, 'show', branch + ':notes.md'], { encoding: 'utf8' })).toBe(
+      '# Workflow output\n',
+    );
+
     await expect(window.getByRole('log')).toBeInViewport();
-    await window.getByText('运行证据', { exact: true }).click();
+    await window.getByText('运行产物', { exact: true }).click();
     await expect(panel).toBeHidden();
   });
 
@@ -405,8 +459,10 @@ test.describe('run configuration', () => {
     await window.getByLabel('运行文件', { exact: true }).fill('historical/流程.yaml');
     await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
     await window.getByRole('button', { name: '运行工作流' }).click();
-    await expect(window.getByText(`${fullCommit}:historical/流程.yaml`, { exact: true })).toBeVisible();
-    await expect(window.getByRole('region', { name: '证据详情' })).toContainText('文件变更 · 1');
+    const overview = window.locator('.run-overview');
+    await expect(overview.getByText('release-v1', { exact: true })).toHaveAttribute('title', fullCommit);
+    await expect(overview.getByText('historical/流程.yaml', { exact: true })).toBeVisible();
+    await expect(window.getByRole('region', { name: '运行产物详情' })).toContainText('文件变更 · 1');
     expect(capturedBodies).toHaveLength(1);
   });
 
@@ -506,7 +562,7 @@ test.describe('run configuration', () => {
       .fill(`${JSON.stringify(process.execPath)} -e "${checkBothTurns}"`);
     await window.getByRole('button', { name: '运行工作流' }).click();
 
-    const panel = window.getByRole('region', { name: '证据详情' });
+    const panel = window.getByRole('region', { name: '运行产物详情' });
     await expect(panel).toContainText('结束会话后生成一份最终报告');
     await expect(panel.getByRole('heading', { name: /文件变更/ })).toHaveCount(0);
     const end = window.getByRole('button', { name: '结束会话', exact: true });
@@ -525,8 +581,18 @@ test.describe('run configuration', () => {
 
     await expect(panel.getByRole('heading', { name: '验收测试 · 成功' })).toBeVisible();
     await expect(panel).toContainText('both turns');
-    await expect(panel).toContainText('sess-new');
+    await expect(panel.getByText('运行 ID', { exact: true })).toHaveCount(0);
+    const overview = window.locator('.run-overview');
+    await expect(overview).toContainText('sess-new');
+    await expect(overview).toContainText('源工作区');
+    await expect(overview.getByText('运行结果', { exact: true }).locator('..').locator('dd')).toHaveText('成功');
     await expect(panel.getByRole('listitem')).toHaveText([/first.txt/, /second.txt/]);
+    await panel.getByRole('button', { name: /first\.txt/ }).click();
+    const addedFile = window.getByRole('dialog', { name: 'first.txt' });
+    await expect(addedFile.getByRole('columnheader')).toHaveText(['运行后']);
+    await expect(addedFile.getByRole('cell')).toContainText('first turn');
+    await addedFile.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(addedFile).toBeHidden();
     await expect(reply).toHaveCount(0);
     await expect(end).toHaveCount(0);
     expect(sessionStops).toBe(1);

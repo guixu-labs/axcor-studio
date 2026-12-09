@@ -157,14 +157,25 @@ export interface Messages {
     endSession: string;
     endSessionTitle: string;
     endSessionMessage: string;
-    runId: string;
-    runStarted: string;
-    source: string;
-    result: string;
     snapshotRange: string;
     collecting: string;
     incomplete: string;
     files: string;
+    commitExperiment: string;
+    experimentDefaultMessage: string;
+    experimentScope: string;
+    experimentMessage: string;
+    experimentSaving: string;
+    experimentSaved: string;
+    experimentUnavailable: string;
+    viewChange: string;
+    changeBefore: string;
+    changeAfter: string;
+    changeContext: string;
+    changePreview: string;
+    changeUnavailable: string;
+    moreChangeLines: string;
+    noNewline: string;
     noChanges: string;
     moreFiles: string;
     modeChanged: string;
@@ -176,7 +187,6 @@ export interface Messages {
     truncated: string;
     fileChange: { added: string; modified: string; deleted: string };
     omitted: { binary: string; limit: string };
-    outcome: { completed: string; failed: string; cancelled: string };
     testStatus: { passed: string; failed: string; interrupted: string; 'not-run': string };
     testReason: {
       unconfigured: string;
@@ -189,13 +199,16 @@ export interface Messages {
     log: string;
     waiting: string;
     overview: string;
+    sourceWorkspace: string;
+    result: string;
+    outcome: { completed: string; failed: string; cancelled: string };
     id: string;
     workflowVersion: string;
     versionCommitted: string;
     versionDraft: string;
     versionUnverified: string;
     versionUnrecorded: string;
-    versionRepository: string;
+    versionSourceDirectory: string;
     versionSource: string;
     versionBaseCommit: string;
     versionExecutionDirectory: string;
@@ -273,8 +286,8 @@ export const messages: Record<LocaleId, Messages> = {
     deleteProvider: '删除',
     openFileHint: '从左侧工作区打开文件',
     evidence: {
-      title: '运行证据',
-      details: '证据详情',
+      title: '运行产物',
+      details: '运行产物详情',
       isolatedRun: '隔离工作区运行',
       isolationHelp: '隔离工作区运行说明',
       isolationHelpClose: '关闭',
@@ -286,7 +299,7 @@ export const messages: Record<LocaleId, Messages> = {
       uncommitted: '工作区有未提交的改动。请先提交，或使用 git stash -u 暂存改动后重试。',
       isolationLimit: '文件快照上限为 10,000 项和 128 MiB。',
       isolationGraph: 'Graph 的 work_dir 必须留空或设为 .，工作流文件必须在工作区内。',
-      isolationOutput: '工作树中的改动可在运行证据中查看，应用不会自动合并回原工作区。',
+      isolationOutput: '工作树中的改动可在运行产物中查看，应用不会自动合并回原工作区。',
       testCommand: '验收测试命令（可选）',
       configHint: '工作流成功后在独立 Git 工作树中运行此命令。',
       sessionConfigHint: '显式结束会话时生成最终报告。会话已完成时，才会运行此验收命令。',
@@ -294,14 +307,25 @@ export const messages: Record<LocaleId, Messages> = {
       endSession: '结束会话',
       endSessionTitle: '结束会话并生成报告？',
       endSessionMessage: '结束后无法继续回复。应用会记录独立工作树的最终变更。',
-      runId: '运行 ID',
-      runStarted: '运行创建时间',
-      source: '源工作区',
-      result: '运行结果',
       snapshotRange: '快照时间',
-      collecting: '等待运行结束或正在采集证据。',
-      incomplete: '证据采集未完成。',
+      collecting: '等待运行结束或正在采集运行产物。',
+      incomplete: '运行产物采集未完成。',
       files: '文件变更',
+      commitExperiment: '提交实验记录',
+      experimentDefaultMessage: '记录实验运行',
+      experimentScope: '将保存运行结束时整棵工作树中已跟踪和未被 Git 忽略的文件到本地实验分支。',
+      experimentMessage: '提交说明',
+      experimentSaving: '正在提交…',
+      experimentSaved: '实验记录已提交',
+      experimentUnavailable: '无法保存此运行的 Git 文件树。',
+      viewChange: '查看',
+      changeBefore: '运行前',
+      changeAfter: '运行后',
+      changeContext: '显示变更行和附近的上下文。',
+      changePreview: '文件内容对照',
+      changeUnavailable: '无法预览此文件的文本变更。',
+      moreChangeLines: '显示更多行',
+      noNewline: '文件末尾没有换行符',
       noChanges: '快照范围内没有文件变更。',
       moreFiles: '显示更多文件',
       modeChanged: '文件权限发生变更。',
@@ -320,11 +344,6 @@ export const messages: Record<LocaleId, Messages> = {
         binary: '二进制文件，无文本 diff。',
         limit: '超出 diff 大小限制。',
       },
-      outcome: {
-        completed: '成功',
-        failed: '失败',
-        cancelled: '中断',
-      },
       testStatus: {
         passed: '成功',
         failed: '失败',
@@ -342,16 +361,23 @@ export const messages: Record<LocaleId, Messages> = {
       log: '运行日志',
       waiting: '等待运行事件…',
       overview: '概览',
+      sourceWorkspace: '源工作区',
+      result: '运行结果',
+      outcome: {
+        completed: '成功',
+        failed: '失败',
+        cancelled: '中断',
+      },
       id: '运行 ID',
       workflowVersion: '工作流版本',
       versionCommitted: 'Git 提交',
       versionDraft: '未提交草稿',
       versionUnverified: '版本未验证',
       versionUnrecorded: '未记录',
-      versionRepository: '仓库',
+      versionSourceDirectory: '工作流目录',
       versionSource: '运行源文件',
       versionBaseCommit: '草稿基准提交',
-      versionExecutionDirectory: 'Controller 项目目录',
+      versionExecutionDirectory: '运行目录',
       versionDependencies: '运行依赖',
       versionCopyCommit: '复制提交 SHA',
       versionCommitCopied: '已复制提交 SHA',
@@ -564,8 +590,8 @@ export const messages: Record<LocaleId, Messages> = {
     deleteProvider: 'Delete',
     openFileHint: 'Open a file from the workspace sidebar',
     evidence: {
-      title: 'Run evidence',
-      details: 'Evidence details',
+      title: 'Run Artifacts',
+      details: 'Run artifact details',
       isolatedRun: 'Run in an isolated workspace',
       isolationHelp: 'About isolated workspace runs',
       isolationHelpClose: 'Close',
@@ -581,7 +607,7 @@ export const messages: Record<LocaleId, Messages> = {
       isolationGraph:
         'Leave the Graph work_dir empty or set it to a dot. Keep the workflow file inside the workspace.',
       isolationOutput:
-        'Changes in the worktree appear in run evidence. The original workspace receives no automatic merge.',
+        'Changes in the worktree appear under Run Artifacts. The original workspace receives no automatic merge.',
       testCommand: 'Acceptance test command (optional)',
       configHint: 'This command runs in the Git worktree after the workflow succeeds.',
       sessionConfigHint:
@@ -591,14 +617,26 @@ export const messages: Record<LocaleId, Messages> = {
       endSessionTitle: 'End session and generate the report?',
       endSessionMessage:
         'Ending the session closes it to replies and captures the final changes in its exclusive workspace.',
-      runId: 'Run ID',
-      runStarted: 'Run created',
-      source: 'Source workspace',
-      result: 'Run outcome',
       snapshotRange: 'Snapshot interval',
-      collecting: 'Waiting for the run to finish or collecting evidence.',
-      incomplete: 'Evidence collection is incomplete.',
+      collecting: 'Waiting for the run to finish or collecting run artifacts.',
+      incomplete: 'Run artifact collection is incomplete.',
       files: 'File changes',
+      commitExperiment: 'Commit experiment',
+      experimentDefaultMessage: 'Record experiment run',
+      experimentScope:
+        'Saves all tracked and non-ignored files from the finished worktree on a local experiment branch.',
+      experimentMessage: 'Commit message',
+      experimentSaving: 'Committing…',
+      experimentSaved: 'Experiment committed',
+      experimentUnavailable: 'Could not preserve this run’s Git tree.',
+      viewChange: 'View',
+      changeBefore: 'Before run',
+      changeAfter: 'After run',
+      changeContext: 'Shows changed lines and surrounding context.',
+      changePreview: 'File comparison',
+      changeUnavailable: 'This file’s text changes cannot be previewed.',
+      moreChangeLines: 'Show more lines',
+      noNewline: 'No newline at end of file',
       noChanges: 'No file changes in the snapshot scope.',
       moreFiles: 'Show more files',
       modeChanged: 'File permissions changed.',
@@ -617,11 +655,6 @@ export const messages: Record<LocaleId, Messages> = {
         binary: 'Binary file. Text diff unavailable.',
         limit: 'Diff size limit exceeded.',
       },
-      outcome: {
-        completed: 'Succeeded',
-        failed: 'Failed',
-        cancelled: 'Interrupted',
-      },
       testStatus: {
         passed: 'Passed',
         failed: 'Failed',
@@ -639,16 +672,23 @@ export const messages: Record<LocaleId, Messages> = {
       log: 'Run log',
       waiting: 'Waiting for run events…',
       overview: 'Overview',
+      sourceWorkspace: 'Source workspace',
+      result: 'Run outcome',
+      outcome: {
+        completed: 'Succeeded',
+        failed: 'Failed',
+        cancelled: 'Interrupted',
+      },
       id: 'Run ID',
       workflowVersion: 'Workflow version',
       versionCommitted: 'Git commit',
       versionDraft: 'Uncommitted draft',
       versionUnverified: 'Unverified version',
       versionUnrecorded: 'Not recorded',
-      versionRepository: 'Repository',
+      versionSourceDirectory: 'Workflow directory',
       versionSource: 'Run source file',
       versionBaseCommit: 'Draft base commit',
-      versionExecutionDirectory: 'Controller project directory',
+      versionExecutionDirectory: 'Run directory',
       versionDependencies: 'Run dependencies',
       versionCopyCommit: 'Copy commit SHA',
       versionCommitCopied: 'Commit SHA copied',

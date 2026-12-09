@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { RUNTIMES, type Run, type RunEvent, type WorkflowVersion } from '../../shared/protocol';
 import { eventPayloadRecord as asRecord, isTerminalRun } from '../../shared/run';
 import type { Messages } from '../i18n';
@@ -109,6 +109,25 @@ function RunElapsed({ run, label }: { run: Run; label: string }): JSX.Element | 
   );
 }
 
+function RunOverviewPath({ label, value }: { label: string; value: string }): JSX.Element {
+  const segments = value.split(/(?<=[/\\])/);
+  return (
+    <div className="run-overview-version-field">
+      <dt>{label}</dt>
+      <dd>
+        <code className="run-overview-path" title={value}>
+          {segments.map((segment, index) => (
+            <Fragment key={index}>
+              {index > 0 && <wbr />}
+              {segment}
+            </Fragment>
+          ))}
+        </code>
+      </dd>
+    </div>
+  );
+}
+
 function RunVersion({ version, labels }: { version?: WorkflowVersion; labels: Messages['runDetail'] }): JSX.Element {
   const [copied, setCopied] = useState(false);
   const state = {
@@ -122,7 +141,13 @@ function RunVersion({ version, labels }: { version?: WorkflowVersion; labels: Me
       <div className="run-overview-version">
         <dt>{labels.workflowVersion}</dt>
         <dd className="run-overview-version-value">
-          {version ? state[version.kind] : labels.versionUnrecorded}
+          {commit ? (
+            <code title={commit}>{version?.tags?.join(', ') || commit.slice(0, 12)}</code>
+          ) : version ? (
+            state[version.kind]
+          ) : (
+            labels.versionUnrecorded
+          )}
           {commit && (
             <button
               className="secondary-button"
@@ -140,20 +165,10 @@ function RunVersion({ version, labels }: { version?: WorkflowVersion; labels: Me
         </dd>
         {version?.reason && <dd className="run-overview-version-note">{version.reason}</dd>}
       </div>
-      {version?.repository && (
-        <div className="run-overview-version-field">
-          <dt>{labels.versionRepository}</dt>
-          <dd>{version.repository}</dd>
-        </div>
+      {version?.sourceDirectory && (
+        <RunOverviewPath label={labels.versionSourceDirectory} value={version.sourceDirectory} />
       )}
-      {version?.path && (
-        <div className="run-overview-version-field">
-          <dt>{labels.versionSource}</dt>
-          <dd>
-            <code>{commit ? `${commit}:${version.path}` : version.path}</code>
-          </dd>
-        </div>
-      )}
+      {version?.path && <RunOverviewPath label={labels.versionSource} value={version.path} />}
       {version?.baseCommit && (
         <div className="run-overview-version-field">
           <dt>{labels.versionBaseCommit}</dt>
@@ -163,12 +178,7 @@ function RunVersion({ version, labels }: { version?: WorkflowVersion; labels: Me
         </div>
       )}
       {version?.executionDirectory && (
-        <div className="run-overview-version-field">
-          <dt>{labels.versionExecutionDirectory}</dt>
-          <dd>
-            <code>{version.executionDirectory}</code>
-          </dd>
-        </div>
+        <RunOverviewPath label={labels.versionExecutionDirectory} value={version.executionDirectory} />
       )}
       {version?.dependencies && (
         <div className="run-overview-version-field">
@@ -211,7 +221,7 @@ export function RunDetail({
   const [sessionActionError, setSessionActionError] = useState<string>();
   const isSession = run.runtimeId === 'session';
   const isPaused = run.status === 'paused';
-  const { report, error: evidenceError } = useRunEvidence(run, evidenceActive);
+  const { report, error: evidenceError, commitExperiment } = useRunEvidence(run, evidenceActive);
   const awaitingEnd = isSession && report?.state === 'awaiting-end';
   const stopLabel = awaitingEnd ? messages.evidence.endSession : labels.stop;
   const stopDisabled = (isTerminalRun(run) && !awaitingEnd) || report?.sessionEnded;
@@ -367,6 +377,16 @@ export function RunDetail({
                   <dd>{createdAt.toLocaleString()}</dd>
                 </div>
               )}
+              {report?.outcome && (
+                <div>
+                  <dt>{labels.result}</dt>
+                  <dd>{labels.outcome[report.outcome]}</dd>
+                </div>
+              )}
+              {report?.workspaceRoot &&
+                (isSession || report.workspaceRoot !== run.workflowVersion?.sourceDirectory) && (
+                  <RunOverviewPath label={labels.sourceWorkspace} value={report.workspaceRoot} />
+                )}
               {!isSession && <RunVersion version={run.workflowVersion} labels={labels} />}
             </dl>
             {context && (
@@ -433,7 +453,13 @@ export function RunDetail({
           </div>
         </section>
       </div>
-      <EvidencePanel key={run.createdAt} report={report} error={evidenceError} messages={messages} />
+      <EvidencePanel
+        key={run.createdAt}
+        report={report}
+        error={evidenceError}
+        messages={messages}
+        onCommit={commitExperiment}
+      />
       <dialog
         className="workbench-dialog"
         ref={stopDialog}

@@ -1,7 +1,8 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { Run } from '../../shared/protocol';
 import type { EvidenceFileChange, EvidenceTest, RunEvidence } from '../../shared/runEvidence';
 import type { Messages } from '../i18n';
+import { EvidenceChangeDialog } from './EvidenceChangeDialog';
 
 type Labels = Messages['evidence'];
 
@@ -39,55 +40,123 @@ function EvidenceTests({ test, labels }: { test: EvidenceTest; labels: Labels })
   );
 }
 
-function EvidenceChange({ change, labels }: { change: EvidenceFileChange; labels: Labels }): JSX.Element {
-  const [expanded, setExpanded] = useState(false);
+function ExperimentCommit({
+  evidence,
+  messages,
+  onCommit,
+}: {
+  evidence: RunEvidence;
+  messages: Messages;
+  onCommit: (message: string) => Promise<void>;
+}): JSX.Element | null {
+  const labels = messages.evidence;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const [message, setMessage] = useState(() => labels.experimentDefaultMessage + ' ' + evidence.runId);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const experiment = evidence.experiment;
+  if (experiment?.state === 'committed') {
+    return (
+      <div className="experiment-summary" role="status">
+        <strong>{labels.experimentSaved}</strong>
+        <code>{experiment.branch}</code>
+        <code title={experiment.commit}>{experiment.commit.slice(0, 12)}</code>
+      </div>
+    );
+  }
+  if (experiment?.state === 'unavailable') {
+    return (
+      <p>
+        {labels.experimentUnavailable} {experiment.error}
+      </p>
+    );
+  }
+  if (experiment?.state !== 'ready') return null;
   return (
-    <li>
-      <details onToggle={event => setExpanded(event.currentTarget.open)}>
-        <summary className="evidence-event">
-          <span>{labels.fileChange[change.kind]}</span>
-          <strong>{change.path}</strong>
-        </summary>
-        {expanded && (
-          <>
-            {change.modeChanged && <p>{labels.modeChanged}</p>}
-            {change.diff && <pre className="evidence-payload">{change.diff}</pre>}
-            {change.omitted && <p>{labels.omitted[change.omitted]}</p>}
-            {!change.diff && !change.omitted && !change.modeChanged && <p>{labels.emptyDiff}</p>}
-          </>
-        )}
-      </details>
-    </li>
+    <div className="experiment-summary">
+      <button
+        type="button"
+        className="secondary-button"
+        onClick={() => {
+          setError('');
+          dialog.current?.showModal();
+        }}
+      >
+        {labels.commitExperiment}
+      </button>
+      <dialog
+        className="workbench-dialog experiment-dialog"
+        ref={dialog}
+        aria-labelledby={titleId}
+        onCancel={event => {
+          if (pending) event.preventDefault();
+        }}
+      >
+        <h2 id={titleId}>{labels.commitExperiment}</h2>
+        <p>{labels.experimentScope}</p>
+        <form
+          aria-busy={pending}
+          onSubmit={event => {
+            event.preventDefault();
+            if (pending || !message.trim()) return;
+            setPending(true);
+            setError('');
+            void onCommit(message)
+              .then(
+                () => dialog.current?.close(),
+                reason => setError(reason instanceof Error ? reason.message : String(reason)),
+              )
+              .finally(() => setPending(false));
+          }}
+        >
+          <label className="run-config-field">
+            <span>{labels.experimentMessage}</span>
+            <textarea
+              className="run-config-input"
+              rows={2}
+              value={message}
+              disabled={pending}
+              onChange={event => setMessage(event.target.value)}
+            />
+          </label>
+          {error && <p role="alert">{error}</p>}
+          <div className="workbench-dialog-actions">
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={pending}
+              onClick={() => dialog.current?.close()}
+            >
+              {messages.cancel}
+            </button>
+            <button className="primary-button" type="submit" disabled={pending || !message.trim()}>
+              {pending ? labels.experimentSaving : labels.commitExperiment}
+            </button>
+          </div>
+        </form>
+      </dialog>
+    </div>
   );
 }
 
-function EvidenceReport({ evidence, labels }: { evidence: RunEvidence; labels: Labels }): JSX.Element {
+function EvidenceReport({
+  evidence,
+  messages,
+  onCommit,
+}: {
+  evidence: RunEvidence;
+  messages: Messages;
+  onCommit: (message: string) => Promise<void>;
+}): JSX.Element {
+  const labels = messages.evidence;
   const [limit, setLimit] = useState(100);
+  const [selectedChange, setSelectedChange] = useState<EvidenceFileChange>();
   const { changes } = evidence;
   return (
     <>
-      <dl className="evidence-event-metadata">
-        <div>
-          <dt>{labels.runId}</dt>
-          <dd>{evidence.runId}</dd>
-        </div>
-        <div>
-          <dt>{labels.runStarted}</dt>
-          <dd>
-            <time dateTime={evidence.runCreatedAt}>{evidence.runCreatedAt}</time>
-          </dd>
-        </div>
-        <div>
-          <dt>{labels.source}</dt>
-          <dd>{evidence.workspaceRoot}</dd>
-        </div>
-        {evidence.outcome && (
-          <div>
-            <dt>{labels.result}</dt>
-            <dd>{labels.outcome[evidence.outcome]}</dd>
-          </div>
-        )}
-        {evidence.capturedAt && (
+      {evidence.capturedAt && (
+        <dl className="evidence-event-metadata">
           <div>
             <dt>{labels.snapshotRange}</dt>
             <dd>
@@ -95,8 +164,8 @@ function EvidenceReport({ evidence, labels }: { evidence: RunEvidence; labels: L
               <time dateTime={evidence.capturedAt}>{evidence.capturedAt}</time>
             </dd>
           </div>
-        )}
-      </dl>
+        </dl>
+      )}
       {evidence.state === 'awaiting-end' && <p role="status">{labels.awaitingEnd}</p>}
       {evidence.state === 'collecting' && <p role="status">{labels.collecting}</p>}
       {evidence.state === 'incomplete' && (
@@ -104,6 +173,7 @@ function EvidenceReport({ evidence, labels }: { evidence: RunEvidence; labels: L
           {labels.incomplete} {evidence.error}
         </p>
       )}
+      <ExperimentCommit evidence={evidence} messages={messages} onCommit={onCommit} />
       {evidence.test && <EvidenceTests test={evidence.test} labels={labels} />}
       {changes && (
         <div>
@@ -119,7 +189,18 @@ function EvidenceReport({ evidence, labels }: { evidence: RunEvidence; labels: L
               </p>
               <ul className="evidence-events">
                 {changes.slice(0, limit).map(change => (
-                  <EvidenceChange key={change.path} change={change} labels={labels} />
+                  <li key={change.path}>
+                    <button
+                      type="button"
+                      className="evidence-event"
+                      aria-haspopup="dialog"
+                      onClick={() => setSelectedChange(change)}
+                    >
+                      <span>{labels.fileChange[change.kind]}</span>
+                      <strong>{change.path}</strong>
+                      <span className="evidence-event-open">{labels.viewChange}</span>
+                    </button>
+                  </li>
                 ))}
               </ul>
               {changes.length > limit && (
@@ -137,11 +218,14 @@ function EvidenceReport({ evidence, labels }: { evidence: RunEvidence; labels: L
           )}
         </div>
       )}
+      {selectedChange && (
+        <EvidenceChangeDialog change={selectedChange} labels={labels} onClose={() => setSelectedChange(undefined)} />
+      )}
     </>
   );
 }
 
-export function useRunEvidence(run: Run, active = false): { report?: RunEvidence; error: string } {
+export function useRunEvidence(run: Run, active = false) {
   const [report, setReport] = useState<RunEvidence>();
   const [error, setError] = useState('');
   const { id, createdAt } = run;
@@ -172,17 +256,25 @@ export function useRunEvidence(run: Run, active = false): { report?: RunEvidence
     };
   }, [id, createdAt, active]);
 
-  return { report: report?.runId === id && report.runCreatedAt === createdAt ? report : undefined, error };
+  return {
+    report: report?.runId === id && report.runCreatedAt === createdAt ? report : undefined,
+    error,
+    commitExperiment: async (message: string): Promise<void> => {
+      setReport(await window.executionBackend.commitExperiment(id, createdAt, message));
+    },
+  };
 }
 
 export function EvidencePanel({
   report,
   error,
   messages,
+  onCommit,
 }: {
   report?: RunEvidence;
   error: string;
   messages: Messages;
+  onCommit: (message: string) => Promise<void>;
 }): JSX.Element | null {
   const headingId = useId();
   if (!report && !error) return null;
@@ -199,7 +291,7 @@ export function EvidencePanel({
               {labels.incomplete} {error}
             </p>
           )}
-          {report && <EvidenceReport evidence={report} labels={labels} />}
+          {report && <EvidenceReport evidence={report} messages={messages} onCommit={onCommit} />}
         </div>
       </details>
     </section>

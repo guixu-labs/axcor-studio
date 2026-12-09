@@ -47,6 +47,11 @@ export function registerExecutionBackendIpc(
     const root = localWorkspaceRoot();
     return root ? evidence.read(root, runId, createdAt) : undefined;
   });
+  ipcMain.handle('execution:commit-experiment', (_event, runId: string, createdAt: string, message: string) => {
+    const root = localWorkspaceRoot();
+    if (!root || isRemoteBackend()) throw new Error('Experiment commits require a local workspace.');
+    return evidence.commitExperiment(root, runId, createdAt, message);
+  });
   ipcMain.handle('execution:start-run', async (_event, input: CreateRunInput) => {
     const prepared = await prepareRun(input);
     const remote = isRemoteBackend();

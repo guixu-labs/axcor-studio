@@ -7,8 +7,11 @@ import { parse } from 'yaml';
 import type { CreateRunInput, Run, WorkflowVersion } from '../shared/protocol';
 import {
   assertCleanWorkspace,
+  createExperimentCommit,
   prepareGitCheckout,
   removeGitWorktree,
+  releaseExperimentTree,
+  retainExperimentTree,
   RUN_EVIDENCE_WORKTREES,
   type GitWorktree,
 } from '../workflowCheckout';
@@ -92,12 +95,14 @@ interface Capture {
   before: Snapshot;
   command: string;
   worktree?: GitWorktree;
+  baseCommit?: string;
 }
 
 export class RunEvidenceCollector {
   private readonly stop = new AbortController();
   private readonly active = new Map<string, RunEvidence>();
   private readonly endingSessions = new Set<string>();
+  private readonly savingExperiments = new Set<string>();
 
   constructor(
     private readonly reports: string,
@@ -133,6 +138,7 @@ export class RunEvidenceCollector {
         baselineAt: new Date().toISOString(),
         command: input.evidence.testCommand.trim(),
         worktree: checkout.worktree,
+        baseCommit: checkout.version.commit,
       };
       this.stop.signal.throwIfAborted();
       submitted = true;
@@ -271,6 +277,28 @@ export class RunEvidenceCollector {
     }
   }
 
+  async commitExperiment(root: string, runId: string, createdAt: string, message: string): Promise<RunEvidence> {
+    const key = this.key(await fs.realpath(root), runId, createdAt);
+    if (this.savingExperiments.has(key)) throw new Error('The experiment commit is already in progress.');
+    this.savingExperiments.add(key);
+    try {
+      const evidence = await this.read(root, runId, createdAt);
+      if (evidence?.experiment?.state === 'committed') return evidence;
+      if (!evidence || evidence.experiment?.state !== 'ready') {
+        throw new Error('This run does not have a saved Git tree to commit.');
+      }
+      const { repository, baseCommit } = evidence.experiment;
+      const committed = await createExperimentCommit(repository, key, baseCommit, runId, createdAt, message);
+      const updated: RunEvidence = { ...evidence, experiment: { state: 'committed', ...committed } };
+      await this.save(key, updated);
+      this.active.delete(key);
+      await releaseExperimentTree(repository, key).catch(error => console.error('[evidence] cleanup failed', error));
+      return updated;
+    } finally {
+      this.savingExperiments.delete(key);
+    }
+  }
+
   close(): void {
     this.stop.abort();
   }
@@ -359,6 +387,19 @@ export class RunEvidenceCollector {
       evidence.test = await runTest(capture.command, capture.directory, this.stop.signal, this.testTimeoutMs).catch(
         (error): EvidenceTest => ({ status: 'not-run', reason: 'start-failed', detail: String(error) }),
       );
+    }
+
+    if (capture.worktree && capture.baseCommit) {
+      try {
+        await retainExperimentTree(capture.worktree, key);
+        evidence.experiment = {
+          state: 'ready',
+          repository: capture.worktree.repository,
+          baseCommit: capture.baseCommit,
+        };
+      } catch (error) {
+        evidence.experiment = { state: 'unavailable', error: error instanceof Error ? error.message : String(error) };
+      }
     }
 
     await this.publish(key, evidence);

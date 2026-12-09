@@ -33,7 +33,9 @@ export interface WorkflowVersion {
   repository?: string;
   path?: string;
   commit?: string;
+  tags?: string[];
   baseCommit?: string;
+  sourceDirectory?: string;
   executionDirectory?: string;
   dependencies?: Array<{ repository?: string; path: string; commit?: string }>;
   reason?: string;
