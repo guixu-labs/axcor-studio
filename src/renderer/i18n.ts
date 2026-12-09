@@ -22,6 +22,20 @@ export interface Messages {
     tags: string;
     commits: string;
     checkoutVersion: string;
+    remoteSync: string;
+    remoteName: string;
+    fetchRemote: string;
+    fetchingRemote: string;
+    fetchedRemote: string;
+    fetchRemoteFailed: string;
+    remoteBranches: string;
+    remoteTags: string;
+    pushVersion: string;
+    pushVersionTo: (remote: string) => string;
+    pushingVersion: string;
+    pushedVersion: string;
+    pushVersionFailed: string;
+    selectedCommit: string;
     checkout: string;
     refreshing: string;
     refresh: string;
@@ -462,6 +476,20 @@ export const messages: Record<LocaleId, Messages> = {
       tags: '版本',
       commits: '最近提交',
       checkoutVersion: '检出版本',
+      remoteSync: '远端同步',
+      remoteName: 'Git 远端',
+      fetchRemote: '获取远端更新',
+      fetchingRemote: '正在获取远端更新…',
+      fetchedRemote: '已获取远端更新。',
+      fetchRemoteFailed: '获取失败。',
+      remoteBranches: '远端分支',
+      remoteTags: '远端版本',
+      pushVersion: '推送所选版本',
+      pushVersionTo: remote => `推送到 ${remote}`,
+      pushingVersion: '正在推送所选版本…',
+      pushedVersion: '已推送所选版本。',
+      pushVersionFailed: '推送失败。',
+      selectedCommit: '所选提交 SHA',
       checkout: '检出到编辑区',
       refreshing: '正在读取 Git 版本…',
       refresh: '刷新版本',
@@ -774,6 +802,20 @@ export const messages: Record<LocaleId, Messages> = {
       tags: 'Versions',
       commits: 'Recent commits',
       checkoutVersion: 'Check out a version',
+      remoteSync: 'Remote sync',
+      remoteName: 'Git remote',
+      fetchRemote: 'Fetch remote updates',
+      fetchingRemote: 'Fetching remote updates…',
+      fetchedRemote: 'Fetched remote updates.',
+      fetchRemoteFailed: 'Fetch failed.',
+      remoteBranches: 'Remote branches',
+      remoteTags: 'Remote versions',
+      pushVersion: 'Push selected version',
+      pushVersionTo: remote => `Push to ${remote}`,
+      pushingVersion: 'Pushing selected version…',
+      pushedVersion: 'Pushed selected version.',
+      pushVersionFailed: 'Push failed.',
+      selectedCommit: 'Selected commit SHA',
       checkout: 'Check out to editor',
       refreshing: 'Loading Git versions…',
       refresh: 'Refresh versions',

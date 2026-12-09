@@ -25,8 +25,10 @@ import { listWorkspaceDirectory, type WorkspaceNode } from './workspaceFiles';
 import {
   checkoutWorkspaceVersion,
   commitWorkspaceVersion,
+  fetchProjectGitRemote,
   initWorkspaceGit,
   listWorkspaceVersions,
+  pushProjectGitRef,
   stageWorkspaceChanges,
   tagsForCommit,
 } from './workflowCheckout';
@@ -391,30 +393,51 @@ export class WorkspaceManager {
         });
       },
     );
-    ipcMain.handle('workspace:checkout-version', (event, id: string, kind: string, name: string) => {
+    ipcMain.handle('workspace:fetch-versions', (event, id: string, remote: string) => {
       guard(event);
       return this.change(async () => {
         const workspace = this.assertCurrent(id);
-        const root =
-          workspace.kind === 'ssh'
-            ? await this.remote<string>(id, 'checkout-version', { kind, name })
-            : await checkoutWorkspaceVersion(
-                workspace.root,
-                kind,
-                name,
-                path.join(app.getPath('userData'), 'workflow-worktrees'),
-              );
-        this.assertCurrent(id);
-        if (root === workspace.root) return this.current;
-        if (workspace.kind === 'ssh') {
-          const config = { ...workspace.config, root };
-          this.current = { ...workspace, id: remoteWorkspaceId(config), root, config };
-        } else {
-          this.current = localWorkspace(root);
-        }
-        return this.current;
+        if (workspace.kind !== 'local') throw new Error('Git remote sync requires a local project clone.');
+        await fetchProjectGitRemote(workspace.root, remote);
       });
     });
+    ipcMain.handle('workspace:push-version', (event, id: string, remote: string, kind: string, name: string) => {
+      guard(event);
+      return this.change(async () => {
+        const workspace = this.assertCurrent(id);
+        if (workspace.kind !== 'local') throw new Error('Git remote sync requires a local project clone.');
+        await pushProjectGitRef(workspace.root, remote, kind, name);
+      });
+    });
+    ipcMain.handle(
+      'workspace:checkout-version',
+      (event, id: string, kind: string, name: string, remote?: string, expectedCommit?: string) => {
+        guard(event);
+        return this.change(async () => {
+          const workspace = this.assertCurrent(id);
+          const root =
+            workspace.kind === 'ssh'
+              ? await this.remote<string>(id, 'checkout-version', { kind, name })
+              : await checkoutWorkspaceVersion(
+                  workspace.root,
+                  kind,
+                  name,
+                  path.join(app.getPath('userData'), 'workflow-worktrees'),
+                  remote,
+                  expectedCommit,
+                );
+          this.assertCurrent(id);
+          if (root === workspace.root) return this.current;
+          if (workspace.kind === 'ssh') {
+            const config = { ...workspace.config, root };
+            this.current = { ...workspace, id: remoteWorkspaceId(config), root, config };
+          } else {
+            this.current = localWorkspace(root);
+          }
+          return this.current;
+        });
+      },
+    );
     ipcMain.handle('workspace:list-tree', (event, id: string, directory?: string) => {
       guard(event);
       return this.list(id, directory);

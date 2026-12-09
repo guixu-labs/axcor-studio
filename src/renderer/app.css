@@ -2383,6 +2383,18 @@ h3.settings-field-title {
 .version-ref-choice {
   cursor: pointer;
 }
+.version-selected-commit {
+  margin-block: 6px;
+}
+.version-selected-commit code {
+  display: block;
+  color: var(--text);
+  user-select: text;
+}
+.version-push-button,
+.versions-content .sidebar-button + .sidebar-notice {
+  margin-top: 6px;
+}
 .version-checkout-options {
   display: grid;
   min-width: 0;

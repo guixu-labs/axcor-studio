@@ -48,7 +48,11 @@ const workbench: WorkspaceBridge = {
   getWorkspace: () => ipcRenderer.invoke('workspace:get'),
   listVersions: id => ipcRenderer.invoke('workspace:list-versions', id),
   initWorkspaceGit: id => ipcRenderer.invoke('workspace:init-git', id),
-  checkoutVersion: (id, kind, name) => ipcRenderer.invoke('workspace:checkout-version', id, kind, name),
+  fetchWorkspaceVersions: (id, remote) => ipcRenderer.invoke('workspace:fetch-versions', id, remote),
+  pushWorkspaceVersion: (id, remote, kind, name) =>
+    ipcRenderer.invoke('workspace:push-version', id, remote, kind, name),
+  checkoutVersion: (id, kind, name, remote, expectedCommit) =>
+    ipcRenderer.invoke('workspace:checkout-version', id, kind, name, remote, expectedCommit),
   stageWorkspaceChanges: id => ipcRenderer.invoke('workspace:stage-changes', id),
   commitWorkspaceVersion: (id, message, branch, tag) =>
     ipcRenderer.invoke('workspace:commit-version', id, message, branch, tag),

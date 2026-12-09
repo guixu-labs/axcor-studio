@@ -44,10 +44,19 @@ export interface WorkspaceFileChange {
   paths: string[] | null;
 }
 
+export type WorkspaceVersionKind = 'branch' | 'tag' | 'commit' | 'remote-branch' | 'remote-tag';
+
+export interface FetchedProjectGitRef {
+  kind: 'remote-branch' | 'remote-tag';
+  name: string;
+  commit: string;
+}
+
 export interface WorkspaceVersions {
   commit: string | null;
   branch?: string;
   refs: Array<{ kind: 'branch' | 'tag'; name: string; commit?: string }>;
+  remotes?: Array<{ name: string; refs: FetchedProjectGitRef[] }>;
   commits: Array<{ commit: string; subject: string }>;
   changes: Array<{ path: string; staged: boolean; unstaged: boolean; inWorkspace: boolean }>;
 }
@@ -59,7 +68,15 @@ export interface WorkspaceCommitResult {
 export interface WorkspaceBridge {
   listVersions(id: string): Promise<WorkspaceVersions | null>;
   initWorkspaceGit(id: string): Promise<void>;
-  checkoutVersion(id: string, kind: 'branch' | 'tag' | 'commit', name: string): Promise<Workspace>;
+  fetchWorkspaceVersions(id: string, remote: string): Promise<void>;
+  pushWorkspaceVersion(id: string, remote: string, kind: 'branch' | 'tag', name: string): Promise<void>;
+  checkoutVersion(
+    id: string,
+    kind: WorkspaceVersionKind,
+    name: string,
+    remote?: string,
+    expectedCommit?: string,
+  ): Promise<Workspace>;
   stageWorkspaceChanges(id: string): Promise<void>;
   commitWorkspaceVersion(id: string, message: string, branch?: string, tag?: string): Promise<WorkspaceCommitResult>;
   listSshHosts(): Promise<string[]>;

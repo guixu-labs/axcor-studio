@@ -12,7 +12,12 @@ import {
 import { isTerminalRun, runEventKey } from '../shared/run';
 import { EVIDENCE_DIRTY_WORKSPACE } from '../shared/runEvidence';
 import type { WorkspaceNode } from '../workspaceFiles';
-import { remoteWorkspaceLabel, type Workspace, type WorkspaceFileChange } from '../shared/workspace';
+import {
+  remoteWorkspaceLabel,
+  type Workspace,
+  type WorkspaceFileChange,
+  type WorkspaceVersionKind,
+} from '../shared/workspace';
 import { remoteWorkspaceCopy } from './components/RemoteWorkspaceForm';
 import './remote-workspace.css';
 import { NavigationRail } from './components/NavigationRail';
@@ -610,9 +615,14 @@ export default function App(): JSX.Element {
       setCheckingOut(false);
     }
   };
-  const checkoutToEditor = (kind: 'branch' | 'tag' | 'commit', name: string): Promise<void> =>
+  const checkoutToEditor = (
+    kind: WorkspaceVersionKind,
+    name: string,
+    remote?: string,
+    expectedCommit?: string,
+  ): Promise<void> =>
     withSavedWorkspace(async target => {
-      const next = await window.workbench.checkoutVersion(target.id, kind, name);
+      const next = await window.workbench.checkoutVersion(target.id, kind, name, remote, expectedCommit);
       if (next.id === target.id) {
         setActiveNavigation('workbench');
         return;
