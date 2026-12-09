@@ -1,6 +1,8 @@
 import { app, ipcMain } from 'electron';
 import path from 'node:path';
 import { RunEvidenceCollector } from './runEvidence';
+import type { ExperimentShareConfirmation } from '../shared/sharedExperiment';
+import { listProjectGitRemotes } from '../workflowCheckout';
 import type { ProviderKeyInput } from '../shared/executionBackendIpc';
 import { ExecutionBackendApiError } from './api';
 import type { CreateRunInput, WorkflowVersion } from '../shared/protocol';
@@ -52,6 +54,39 @@ export function registerExecutionBackendIpc(
     if (!root || isRemoteBackend()) throw new Error('Experiment commits require a local workspace.');
     return evidence.commitExperiment(root, runId, createdAt, message);
   });
+  function experimentWorkspace(): string {
+    const root = localWorkspaceRoot();
+    if (!root || isRemoteBackend()) throw new Error('Sharing experiments requires a local workspace.');
+    return root;
+  }
+  ipcMain.handle('execution:experiment-remotes', () => listProjectGitRemotes(experimentWorkspace()));
+  ipcMain.handle('execution:preview-experiment', (_event, runId: string, createdAt: string, remote: string) => {
+    const root = experimentWorkspace();
+    return evidence.shareExperiment(
+      root,
+      runId,
+      createdAt,
+      remote,
+      () => getRun(runId, workflowVersionLookup()),
+      () => experimentWorkspace() === root,
+    );
+  });
+  ipcMain.handle(
+    'execution:share-experiment',
+    (_event, runId: string, createdAt: string, remote: string, confirmation: ExperimentShareConfirmation) => {
+      if (!confirmation) throw new Error('Review and confirm the sharing preview first.');
+      const root = experimentWorkspace();
+      return evidence.shareExperiment(
+        root,
+        runId,
+        createdAt,
+        remote,
+        () => getRun(runId, workflowVersionLookup()),
+        () => experimentWorkspace() === root,
+        confirmation,
+      );
+    },
+  );
   ipcMain.handle('execution:start-run', async (_event, input: CreateRunInput) => {
     const prepared = await prepareRun(input);
     const remote = isRemoteBackend();

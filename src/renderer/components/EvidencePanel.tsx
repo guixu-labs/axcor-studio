@@ -1,44 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Run } from '../../shared/protocol';
-import type { EvidenceFileChange, EvidenceTest, RunEvidence } from '../../shared/runEvidence';
+import type { EvidenceFileChange, RunEvidence } from '../../shared/runEvidence';
 import type { Messages } from '../i18n';
 import { EvidenceChangeDialog } from './EvidenceChangeDialog';
 
-type Labels = Messages['evidence'];
-
-function EvidenceTests({ test, labels }: { test: EvidenceTest; labels: Labels }): JSX.Element {
-  return (
-    <div className="evidence-tests">
-      <h3>
-        {labels.tests} · {labels.testStatus[test.status]}
-      </h3>
-      {test.status === 'not-run' ? (
-        <p>
-          {labels.testReason[test.reason]} {test.detail}
-        </p>
-      ) : (
-        <>
-          <p>
-            <code>{test.command}</code>
-          </p>
-          {test.exitCode !== null && (
-            <p>
-              {labels.exitCode} {test.exitCode}
-            </p>
-          )}
-          {test.signal && (
-            <p>
-              {labels.signal} {test.signal}
-            </p>
-          )}
-          {test.timedOut && <p>{labels.timedOut}</p>}
-          {test.output && <pre className="evidence-payload">{test.output}</pre>}
-          {test.truncated && <p>{labels.truncated}</p>}
-        </>
-      )}
-    </div>
-  );
-}
+import { EvidenceTests } from './EvidenceTests';
+import { ShareExperimentButton } from './SharedExperimentPanel';
 
 function ExperimentCommit({
   evidence,
@@ -58,10 +25,16 @@ function ExperimentCommit({
   const experiment = evidence.experiment;
   if (experiment?.state === 'committed') {
     return (
-      <div className="experiment-summary" role="status">
-        <strong>{labels.experimentSaved}</strong>
+      <div className="experiment-summary">
+        <strong role="status">{labels.experimentSaved}</strong>
         <code>{experiment.branch}</code>
         <code title={experiment.commit}>{experiment.commit.slice(0, 12)}</code>
+        <ShareExperimentButton
+          key={experiment.commit}
+          runId={evidence.runId}
+          createdAt={evidence.runCreatedAt}
+          messages={messages}
+        />
       </div>
     );
   }

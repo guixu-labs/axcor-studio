@@ -988,6 +988,7 @@ export default function App(): JSX.Element {
           workspace={workspace}
           refreshRequest={versionRefresh}
           messages={t.versionPage}
+          experimentMessages={t}
           checkout={checkoutToEditor}
           stage={() => withSavedWorkspace(target => window.workbench.stageWorkspaceChanges(target.id))}
           commit={(message, branch, tag) =>

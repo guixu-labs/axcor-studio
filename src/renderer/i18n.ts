@@ -13,6 +13,30 @@ export interface Messages {
   workspaceReady: string;
   workbench: string;
   versions: string;
+  sharedExperiment: {
+    title: string;
+    team: string;
+    remote: string;
+    noRemote: string;
+    noExperiments: string;
+    unreadable: string;
+    preview: string;
+    confirm: string;
+    sharing: string;
+    published: string;
+    alreadyShared: string;
+    sourceUnpublished: string;
+    run: string;
+    version: string;
+    snapshot: string;
+    snapshotLogs: string;
+    optionalLogs: string;
+    publishedLogs: string;
+    checkout: string;
+    loading: string;
+    fileUnavailable: string;
+    noChanges: string;
+  };
   versionPage: {
     versionBranch: string;
     currentVersion: string;
@@ -296,6 +320,30 @@ export interface Messages {
 
 export const messages: Record<LocaleId, Messages> = {
   'zh-CN': {
+    sharedExperiment: {
+      title: '共享实验',
+      team: '团队实验',
+      remote: '项目远端',
+      noRemote: '请先为项目配置 Git 远端。',
+      noExperiments: '获取远端更新后可查看团队实验。',
+      unreadable: '无法读取实验',
+      preview: '预览共享',
+      confirm: '确认共享',
+      sharing: '正在共享实验…',
+      published: '实验已共享',
+      alreadyShared: '该实验已共享',
+      sourceUnpublished: '请先将来源工作流分支或版本标签推送到此远端。',
+      run: '来源运行',
+      version: '来源工作流版本',
+      snapshot: '实验快照',
+      snapshotLogs: '快照内日志（随快照发布）',
+      optionalLogs: '独立日志（勾选后共享）',
+      publishedLogs: '已共享的独立日志',
+      checkout: '打开实验快照',
+      loading: '正在加载…',
+      fileUnavailable: '此文件可在实验快照中查看。',
+      noChanges: '快照中没有变更文件。',
+    },
     providerTesting: '测试中…',
     deleteProvider: '删除',
     openFileHint: '从左侧工作区打开文件',
@@ -614,6 +662,30 @@ export const messages: Record<LocaleId, Messages> = {
     add: '添加',
   },
   'en-US': {
+    sharedExperiment: {
+      title: 'Shared experiment',
+      team: 'Team experiments',
+      remote: 'Project remote',
+      noRemote: 'Configure a Git remote for this project first.',
+      noExperiments: 'Fetch remote updates to find team experiments.',
+      unreadable: 'Unable to read experiment',
+      preview: 'Preview sharing',
+      confirm: 'Confirm sharing',
+      sharing: 'Sharing experiment…',
+      published: 'Experiment shared',
+      alreadyShared: 'Experiment already shared',
+      sourceUnpublished: 'Push the source workflow branch or version tag to this remote first.',
+      run: 'Source run',
+      version: 'Source workflow version',
+      snapshot: 'Experiment snapshot',
+      snapshotLogs: 'Logs included in the snapshot',
+      optionalLogs: 'Standalone logs (select to share)',
+      publishedLogs: 'Shared standalone logs',
+      checkout: 'Open experiment snapshot',
+      loading: 'Loading…',
+      fileUnavailable: 'Open the experiment snapshot to view this file.',
+      noChanges: 'The snapshot contains no changed files.',
+    },
     providerTesting: 'Testing…',
     deleteProvider: 'Delete',
     openFileHint: 'Open a file from the workspace sidebar',

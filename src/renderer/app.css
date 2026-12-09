@@ -2412,3 +2412,14 @@ h3.settings-field-title {
   overflow: auto;
   scrollbar-width: thin;
 }
+.shared-experiment-dialog {
+  width: min(680px, calc(100vw - 40px));
+  overflow-wrap: anywhere;
+}
+.shared-experiment-scroll {
+  max-height: 55vh;
+  overflow: auto;
+}
+.shared-experiment-metadata dd {
+  margin: 0 0 6px;
+}

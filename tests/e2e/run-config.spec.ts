@@ -38,6 +38,7 @@ test.describe('run configuration', () => {
       ].join('\n'),
     );
     await fs.writeFile(path.join(workspaceDir, 'notes.md'), '# Not a workflow\n');
+    await fs.writeFile(path.join(workspaceDir, '.gitignore'), 'standalone.log\n');
     const git = (...args: string[]) =>
       execFileSync('git', ['-C', workspaceDir, ...args], { encoding: 'utf8' }).trim();
     git('init', '-q');
@@ -409,6 +410,93 @@ test.describe('run configuration', () => {
     await window.getByText('运行产物', { exact: true }).click();
     await expect(panel).toBeHidden();
   });
+
+  for (const acceptance of ['passed', 'failed'] as const) {
+    test(`shares a ${acceptance} experiment with a second clone`, async () => {
+      const fixture = await fs.mkdtemp(path.join(os.tmpdir(), 'axcor-shared-'));
+      const bare = path.join(fixture, 'project.git');
+      const clone = path.join(fixture, 'reviewer');
+      const git = (root: string, ...args: string[]) =>
+        execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
+      let reviewer: ElectronApplication | undefined;
+      try {
+        git(fixture, 'init', '--bare', '-q', bare);
+        git(workspaceDir, 'remote', 'add', 'sharing', bare);
+        git(workspaceDir, 'push', 'sharing', fullCommit + ':refs/heads/candidate');
+        git(fixture, 'clone', '-q', '-b', 'candidate', bare, clone);
+        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 640));
+        await window.getByRole('button', { name: '运行', exact: true }).click();
+        await window.getByLabel('运行文件', { exact: true }).fill('workflow.yaml');
+        await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
+        const command =
+          `printf acceptance-output; printf artifact > acceptance.log; ` +
+          `printf new > added.txt; printf optional-content > standalone.log; rm workflow.yaml; exit ${acceptance === 'passed' ? 0 : 1}`;
+        await window.getByRole('textbox', { name: /验收测试命令/ }).fill(command);
+        await window.getByRole('button', { name: '运行工作流' }).click();
+        const panel = window.getByRole('region', { name: '运行产物详情' });
+        await panel.getByRole('button', { name: '提交实验记录', exact: true }).click();
+        const save = window.getByRole('dialog', { name: '提交实验记录' });
+        await save.getByRole('textbox', { name: '提交说明' }).fill('共享验收实验');
+        await save.getByRole('button', { name: '提交实验记录', exact: true }).click();
+        await panel.getByRole('button', { name: '共享实验', exact: true }).click();
+        const share = window.getByRole('dialog', { name: '共享实验' });
+        await share.getByRole('button', { name: '预览共享' }).click();
+        await expect(share.getByRole('alert')).toContainText('请先将来源工作流分支或版本标签推送到此远端');
+        git(workspaceDir, 'push', 'sharing', 'HEAD:refs/heads/candidate');
+        await share.getByRole('button', { name: '预览共享' }).click();
+        await expect(share).toContainText('acceptance-output');
+        await expect(share).toContainText('acceptance.log');
+        await expect(share).toContainText('added.txt');
+        await expect(share).toContainText('workflow.yaml');
+        const optionalLog = share.getByRole('checkbox', { name: 'standalone.log' });
+        await expect(optionalLog).not.toBeChecked();
+        if (acceptance === 'passed') await optionalLog.check();
+        expect(git(bare, 'branch', '--list', 'experiments/*')).toBe('');
+        await share.getByRole('button', { name: '确认共享' }).click();
+        await expect(share.getByRole('status')).toContainText('实验已共享');
+
+        reviewer = await launchWorkbench({
+          args: ['--no-sandbox', `--user-data-dir=${test.info().outputPath('reviewer-profile')}`],
+          workspace: clone,
+          executionUrl: executionBackendUrl,
+        });
+        const page = await workbenchPage(reviewer);
+        await page.getByRole('button', { name: '版本', exact: true }).click();
+        await page.getByRole('button', { name: '获取远端更新' }).click();
+        await page.getByRole('button', { name: 'run-params-1', exact: true }).click();
+        const report = page.getByRole('dialog', { name: '共享实验' });
+        await expect(report).toContainText(acceptance === 'passed' ? '成功' : '失败');
+        await expect(report).toContainText('acceptance-output');
+        await expect(report).toContainText('added.txt');
+        await report.getByText('notes.md', { exact: true }).click();
+        await expect(report.getByText('# Workflow output', { exact: true })).toBeVisible();
+        if (acceptance === 'passed') {
+          await report.getByText('standalone.log', { exact: true }).click();
+          await expect(report.getByText('optional-content', { exact: true })).toBeVisible();
+        } else {
+          await expect(report.getByText('standalone.log', { exact: true })).toHaveCount(0);
+        }
+        await report.getByRole('button', { name: '打开实验快照' }).click();
+        await expect(page.getByRole('button', { name: '工作台', exact: true })).toHaveAttribute(
+          'aria-current',
+          'page',
+        );
+        const root = await page.evaluate(async () => (await globalThis.window.workbench.getWorkspace())?.root);
+        expect(root).toBeTruthy();
+        expect(root).not.toBe(await fs.realpath(clone));
+        expect(await fs.readFile(path.join(root!, 'added.txt'), 'utf8')).toBe('new');
+        expect(await fs.readFile(path.join(root!, 'acceptance.log'), 'utf8')).toBe('artifact');
+        expect(await fs.readFile(path.join(root!, 'notes.md'), 'utf8')).toBe('# Workflow output\n');
+        await expect(fs.access(path.join(root!, 'workflow.yaml'))).rejects.toMatchObject({ code: 'ENOENT' });
+        await expect(fs.access(path.join(root!, 'standalone.log'))).rejects.toMatchObject({ code: 'ENOENT' });
+        expect(git(clone, 'status', '--porcelain')).toBe('');
+      } finally {
+        await reviewer?.close();
+        git(workspaceDir, 'remote', 'remove', 'sharing');
+        await fs.rm(fixture, { recursive: true, force: true });
+      }
+    });
+  }
 
   async function checkoutVersion(name: string): Promise<string> {
     await window.getByRole('button', { name: '版本', exact: true }).click();

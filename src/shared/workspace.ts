@@ -1,3 +1,4 @@
+import type { SharedExperiment } from './sharedExperiment';
 import type { WorkspaceNode } from '../workspaceFiles';
 
 export const DEFAULT_REMOTE_INSIGHT_PORT = 21025;
@@ -44,7 +45,7 @@ export interface WorkspaceFileChange {
   paths: string[] | null;
 }
 
-export type WorkspaceVersionKind = 'branch' | 'tag' | 'commit' | 'remote-branch' | 'remote-tag';
+export type WorkspaceVersionKind = 'branch' | 'tag' | 'commit' | 'remote-branch' | 'remote-tag' | 'shared-experiment';
 
 export interface FetchedProjectGitRef {
   kind: 'remote-branch' | 'remote-tag';
@@ -66,6 +67,14 @@ export interface WorkspaceCommitResult {
 }
 
 export interface WorkspaceBridge {
+  listSharedExperiments(id: string, remote: string): Promise<{ records: SharedExperiment[]; unreadable: string[] }>;
+  readSharedExperimentFile(
+    id: string,
+    remote: string,
+    experiment: string,
+    tip: string,
+    file: string,
+  ): Promise<string | undefined>;
   listVersions(id: string): Promise<WorkspaceVersions | null>;
   initWorkspaceGit(id: string): Promise<void>;
   fetchWorkspaceVersions(id: string, remote: string): Promise<void>;

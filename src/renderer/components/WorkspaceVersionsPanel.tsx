@@ -6,6 +6,7 @@ import type {
   WorkspaceVersions,
 } from '../../shared/workspace';
 import type { Messages } from '../i18n';
+import { SharedExperimentsSection } from './SharedExperimentPanel';
 import { SidebarSection } from './SidebarFrame';
 
 const SHORT_COMMIT_LENGTH = 12;
@@ -16,6 +17,7 @@ interface Props {
   stage: () => Promise<void>;
   commit: (message: string, branch?: string, tag?: string) => Promise<WorkspaceCommitResult>;
   messages: Messages['versionPage'];
+  experimentMessages: Messages;
   refreshRequest: number;
 }
 
@@ -25,6 +27,7 @@ export function WorkspaceVersionsPanel({
   stage,
   commit,
   messages,
+  experimentMessages,
   refreshRequest,
 }: Props): JSX.Element {
   const [versions, setVersions] = useState<WorkspaceVersions | null>();
@@ -83,7 +86,10 @@ export function WorkspaceVersionsPanel({
   }> = [
     { title: messages.branches, items: versions?.refs.filter(ref => ref.kind === 'branch') ?? [] },
     { title: messages.tags, items: versions?.refs.filter(ref => ref.kind === 'tag') ?? [] },
-    { title: messages.remoteBranches, items: remote?.refs.filter(ref => ref.kind === 'remote-branch') ?? [] },
+    {
+      title: messages.remoteBranches,
+      items: remote?.refs.filter(ref => ref.kind === 'remote-branch' && !ref.name.startsWith('experiments/')) ?? [],
+    },
     { title: messages.remoteTags, items: remote?.refs.filter(ref => ref.kind === 'remote-tag') ?? [] },
     {
       title: messages.commits,
@@ -260,6 +266,17 @@ export function WorkspaceVersionsPanel({
               </button>
               {syncStatus('fetch')}
             </SidebarSection>
+          )}
+          {workspace?.kind === 'local' && remote && (
+            <SharedExperimentsSection
+              key={remote.name}
+              workspace={workspace}
+              remote={remote.name}
+              refresh={versions}
+              disabled={disabled}
+              messages={experimentMessages}
+              checkout={(id, tip) => checkout('shared-experiment', id, remote.name, tip)}
+            />
           )}
           <form
             noValidate

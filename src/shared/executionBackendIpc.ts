@@ -1,3 +1,4 @@
+import type { ExperimentShareConfirmation, ExperimentSharePreview } from './sharedExperiment';
 import type { RunEvidence } from './runEvidence';
 import type { CreateRunInput, ReviewerThinkingMode, Run, RunEvent } from './protocol';
 
@@ -65,6 +66,14 @@ export interface ExecutionBackendBridge {
   listRuns(): Promise<Run[]>;
   getRun(runId: string): Promise<Run>;
   getRunEvidence(runId: string, createdAt: string): Promise<RunEvidence | undefined>;
+  listExperimentRemotes(): Promise<string[]>;
+  previewExperiment(runId: string, createdAt: string, remote: string): Promise<ExperimentSharePreview>;
+  shareExperiment(
+    runId: string,
+    createdAt: string,
+    remote: string,
+    confirmation: ExperimentShareConfirmation,
+  ): Promise<'published' | 'already-shared'>;
   commitExperiment(runId: string, createdAt: string, message: string): Promise<RunEvidence>;
   stopRun(runId: string): Promise<void>;
   getRunSessions(runId: string): Promise<RunSession[]>;

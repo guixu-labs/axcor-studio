@@ -10,8 +10,13 @@ import type { WorkflowVersion } from './shared/protocol';
 const execFileAsync = promisify(execFile);
 export const RUN_EVIDENCE_WORKTREES = path.join(os.tmpdir(), 'axcor-run-evidence');
 
-async function git(cwd: string, args: string[], env = process.env): Promise<string> {
-  const { stdout } = await execFileAsync('git', args, { cwd, env, windowsHide: true, timeout: 60_000 });
+export async function git(cwd: string, args: string[], env = process.env, input?: string): Promise<string> {
+  const command = execFileAsync('git', args, { cwd, env, windowsHide: true, timeout: 60_000 });
+  if (input !== undefined) {
+    command.child.stdin?.on('error', () => {});
+    command.child.stdin?.end(input);
+  }
+  const { stdout } = await command;
   return stdout.replace(/\r?\n$/, '');
 }
 
@@ -237,7 +242,7 @@ export async function listProjectGitRemotes(root: string): Promise<string[]> {
   return remotes ? remotes.split(/\r?\n/) : [];
 }
 
-async function assertProjectGitRemote(root: string, remote: string): Promise<void> {
+export async function assertProjectGitRemote(root: string, remote: string): Promise<void> {
   if (typeof remote !== 'string' || !(await listProjectGitRemotes(root)).includes(remote)) {
     throw new Error('Choose a Git remote configured in this project.');
   }
@@ -247,9 +252,9 @@ function fetchedRefsRoot(remote: string): string {
   return 'refs/axcor/remotes/' + createHash('sha256').update(remote).digest('hex') + '/';
 }
 
-async function gitNetwork(root: string, args: string[]): Promise<void> {
+export async function gitNetwork(root: string, args: string[]): Promise<string> {
   try {
-    await git(root, args, { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' });
+    return await git(root, args, { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' });
   } catch (error) {
     const { stdout, stderr, killed } = error as { stdout?: string; stderr?: string; killed?: boolean };
     if (killed) throw new Error('Git did not finish within 60 seconds. Verify the remote and try again.');
@@ -353,7 +358,16 @@ export async function listWorkspaceVersions(root: string): Promise<WorkspaceVers
   const remotes = await Promise.all(
     remoteNames.map(async name => ({ name, refs: await listFetchedProjectGitRefs(root, name) })),
   );
-  const commits = await git(root, ['log', '-n', '100', '--all', '--format=%H%x00%s', ...(commit ? [commit] : [])]);
+  const commits = await git(root, [
+    'log',
+    '-n',
+    '100',
+    '--exclude=refs/axcor/remotes/*/heads/experiments/*',
+    '--exclude=refs/remotes/*/experiments/*',
+    '--all',
+    '--format=%H%x00%s',
+    ...(commit ? [commit] : []),
+  ]);
   const refsByName = new Map(
     refs
       .split('\n')
@@ -474,6 +488,7 @@ export async function checkoutWorkspaceVersion(
   storage: string,
   remote?: string,
   expectedCommit?: string,
+  independent = false,
 ): Promise<string> {
   const commitPattern = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
   if (typeof name !== 'string' || !name || name.startsWith('-') || /[\r\n\0]/.test(name)) {
@@ -509,6 +524,7 @@ export async function checkoutWorkspaceVersion(
   const evidenceRoot = await realpath(RUN_EVIDENCE_WORKTREES).catch(() => RUN_EVIDENCE_WORKTREES);
   const workspaceAt = async (directory: string): Promise<string | undefined> => {
     const dir = await realpath(directory);
+    if (independent && dir === repo) return undefined;
     if (dir === evidenceRoot || dir.startsWith(evidenceRoot + path.sep)) return undefined;
     const target = path.join(dir, prefix);
     if ((await realpath(target)) !== target || !(await lstat(target)).isDirectory()) return undefined;
@@ -532,6 +548,7 @@ export async function checkoutWorkspaceVersion(
         ([first, ...fields]) =>
           first.startsWith('worktree ') &&
           !fields.some(field => field === 'bare' || field.startsWith('prunable')) &&
+          (!independent || fields.includes('detached')) &&
           (kind === 'branch' ? fields.includes('branch ' + ref) : fields.includes('HEAD ' + commit)),
       )
       .sort((a, b) => Number(b.includes('detached')) - Number(a.includes('detached')));
