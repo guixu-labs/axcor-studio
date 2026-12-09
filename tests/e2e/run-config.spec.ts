@@ -188,7 +188,12 @@ test.describe('run configuration', () => {
             work_dir: workDir,
             max_parallel: null,
             pause_reason: null,
-            created_at: '2026-11-03T12:00:00+00:00',
+            created_at:
+              postedLabel === 'share-passed'
+                ? '2026-11-03T12:00:10+00:00'
+                : postedLabel === 'share-failed'
+                  ? '2026-11-03T12:00:20+00:00'
+                  : '2026-11-03T12:00:00+00:00',
             finished_at: isolated ? '2026-11-03T12:01:00+00:00' : null,
             reopened_at: null,
             error: null,
@@ -427,10 +432,16 @@ test.describe('run configuration', () => {
         await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 640));
         await window.getByRole('button', { name: '运行', exact: true }).click();
         await window.getByLabel('运行文件', { exact: true }).fill('workflow.yaml');
+        await window.getByLabel('运行名称').fill('share-' + acceptance);
         await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
-        const command =
-          `printf acceptance-output; printf artifact > acceptance.log; ` +
-          `printf new > added.txt; printf optional-content > standalone.log; rm workflow.yaml; exit ${acceptance === 'passed' ? 0 : 1}`;
+        const command = [
+          'printf acceptance-output',
+          'printf artifact > acceptance.log',
+          'printf new > added.txt',
+          'printf optional-content > standalone.log',
+          'rm workflow.yaml',
+          `exit ${acceptance === 'passed' ? 0 : 1}`,
+        ].join('; ');
         await window.getByRole('textbox', { name: /验收测试命令/ }).fill(command);
         await window.getByRole('button', { name: '运行工作流' }).click();
         const panel = window.getByRole('region', { name: '运行产物详情' });
@@ -438,6 +449,7 @@ test.describe('run configuration', () => {
         const save = window.getByRole('dialog', { name: '提交实验记录' });
         await save.getByRole('textbox', { name: '提交说明' }).fill('共享验收实验');
         await save.getByRole('button', { name: '提交实验记录', exact: true }).click();
+        await expect(save).toBeHidden();
         await panel.getByRole('button', { name: '共享实验', exact: true }).click();
         const share = window.getByRole('dialog', { name: '共享实验' });
         await share.getByRole('button', { name: '预览共享' }).click();
@@ -454,10 +466,11 @@ test.describe('run configuration', () => {
         expect(git(bare, 'branch', '--list', 'experiments/*')).toBe('');
         await share.getByRole('button', { name: '确认共享' }).click();
         await expect(share.getByRole('status')).toContainText('实验已共享');
+        expect(git(workspaceDir, 'status', '--porcelain')).toBe('');
 
         reviewer = await launchWorkbench({
           args: ['--no-sandbox', `--user-data-dir=${test.info().outputPath('reviewer-profile')}`],
-          workspace: clone,
+          workspace: acceptance === 'passed' ? clone : path.join(clone, 'historical'),
           executionUrl: executionBackendUrl,
         });
         const page = await workbenchPage(reviewer);

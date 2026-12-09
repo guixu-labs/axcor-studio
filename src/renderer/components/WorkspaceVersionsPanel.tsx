@@ -103,7 +103,11 @@ export function WorkspaceVersionsPanel({
     },
   ];
   const checkoutTarget = rows.flatMap(row => row.items).find(item => item.kind + ':' + item.name === selected);
-  const pushTarget = checkoutTarget?.kind === 'branch' || checkoutTarget?.kind === 'tag' ? checkoutTarget : undefined;
+  const pushTarget =
+    checkoutTarget?.kind === 'tag' ||
+    (checkoutTarget?.kind === 'branch' && !checkoutTarget.name.startsWith('experiments/'))
+      ? checkoutTarget
+      : undefined;
   const disabled =
     !workspace || (workspace.kind === 'ssh' && !workspace.connected) || pending || loading || Boolean(syncOperation);
   const hasStaged = versions?.changes.some(change => change.staged);

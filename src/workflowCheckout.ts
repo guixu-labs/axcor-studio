@@ -319,6 +319,9 @@ export async function pushProjectGitRef(root: string, remote: string, kind: stri
   if ((kind !== 'branch' && kind !== 'tag') || !name || typeof name !== 'string') {
     throw new Error('Choose a local Git branch or tag to push.');
   }
+  if (kind === 'branch' && name.startsWith('experiments/')) {
+    throw new Error('Use the experiment sharing preview to publish an experiment.');
+  }
   const ref = (kind === 'branch' ? 'refs/heads/' : 'refs/tags/') + name;
   await git(root, ['check-ref-format', ref]).catch(() => {
     throw new Error('Choose a valid local Git branch or tag.');
@@ -501,7 +504,7 @@ export async function checkoutWorkspaceVersion(
   const workspace = await realpath(root);
   const repo = await realpath(await git(workspace, ['rev-parse', '--show-toplevel']));
   const commonDir = await realpath(await git(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']));
-  const prefix = relativeWithin(repo, workspace);
+  const prefix = independent ? '' : relativeWithin(repo, workspace);
   let ref = name;
   if (kind === 'tag') ref = 'refs/tags/' + name;
   if (kind === 'branch') ref = 'refs/heads/' + name;
