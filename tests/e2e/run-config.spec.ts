@@ -464,8 +464,86 @@ test.describe('run configuration', () => {
         await expect(optionalLog).not.toBeChecked();
         if (acceptance === 'passed') await optionalLog.check();
         expect(git(bare, 'branch', '--list', 'experiments/*')).toBe('');
-        await share.getByRole('button', { name: '确认共享' }).click();
-        await expect(share.getByRole('status')).toContainText('实验已共享');
+        if (acceptance === 'passed') {
+          const hook = path.join(bare, 'hooks', 'pre-receive');
+          const reason = 'fixture-policy-violation-'.repeat(32);
+          await fs.writeFile(hook, '#!/bin/sh\nprintf "%s\\n" "' + reason + '" >&2\nexit 1\n', { mode: 0o755 });
+          await share.getByRole('button', { name: '确认共享' }).click();
+          await expect(share.getByRole('alert')).toContainText('远端尚无此实验');
+          await expect(share.getByRole('alert')).toContainText(reason);
+          await expect(share.getByRole('button', { name: '确认共享' })).toBeInViewport();
+          expect(await share.evaluate(node => node.scrollWidth)).toBeLessThanOrEqual(
+            (await share.boundingBox())!.width,
+          );
+          expect(git(bare, 'branch', '--list', 'experiments/*')).toBe('');
+          await fs.unlink(hook);
+        }
+        const confirm = share.getByRole('button', { name: '确认共享' });
+        if (acceptance === 'passed') {
+          // Let Git update the real remote before discarding its successful response.
+          const bin = path.join(fixture, 'bin');
+          const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+          await fs.mkdir(bin);
+          await fs.writeFile(
+            path.join(bin, 'git'),
+            [
+              '#!/bin/sh',
+              'for arg do',
+              '  case "$arg" in',
+              '    --force-with-lease=refs/heads/experiments/*)',
+              '      "$AXCOR_TEST_REAL_GIT" "$@" >/dev/null 2>&1 || exit $?',
+              '      echo "Fixture lost the push response" >&2',
+              '      exit 1 ;;',
+              '  esac',
+              'done',
+              'exec "$AXCOR_TEST_REAL_GIT" "$@"',
+              '',
+            ].join('\n'),
+            { mode: 0o755 },
+          );
+          const gitPath = await app.evaluate(
+            (_electron, { bin, realGit }) => {
+              const previous = process.env.PATH;
+              process.env.AXCOR_TEST_REAL_GIT = realGit;
+              process.env.PATH = bin + ':' + previous;
+              return previous;
+            },
+            { bin, realGit },
+          );
+          try {
+            await confirm.click();
+            await expect(share.getByRole('status')).toHaveText('该实验已共享');
+          } finally {
+            await app.evaluate((_electron, gitPath) => {
+              process.env.PATH = gitPath;
+              delete process.env.AXCOR_TEST_REAL_GIT;
+            }, gitPath);
+          }
+
+          const [ref] = git(bare, 'for-each-ref', '--format=%(refname)', 'refs/heads/experiments/').split('\n');
+          expect(ref).toMatch(/^refs\/heads\/experiments\/[a-f0-9]{64}$/);
+          const tip = git(bare, 'rev-parse', ref);
+          const localBranch = await panel.getByText(/^experiments\/run-params-1-/).innerText();
+          const localSnapshot = git(workspaceDir, 'rev-parse', localBranch);
+          git(bare, 'update-ref', '-d', 'refs/heads/candidate');
+          await share.getByRole('button', { name: '完成' }).click();
+          await panel.getByRole('button', { name: '共享实验', exact: true }).click();
+          await share.getByRole('button', { name: '预览共享' }).click();
+          await expect(optionalLog).not.toBeChecked();
+          await confirm.click();
+          await expect(share.getByRole('alert')).toContainText('共享冲突');
+          await optionalLog.check();
+          await confirm.click();
+          await expect(share.getByRole('status')).toHaveText('该实验已共享');
+          expect(git(bare, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads/experiments/')).toBe(
+            ref + ' ' + tip,
+          );
+          expect(git(workspaceDir, 'rev-parse', localBranch)).toBe(localSnapshot);
+          git(workspaceDir, 'push', 'sharing', 'HEAD:refs/heads/candidate');
+        } else {
+          await confirm.click();
+          await expect(share.getByRole('status')).toContainText('实验已共享');
+        }
         expect(git(workspaceDir, 'status', '--porcelain')).toBe('');
 
         reviewer = await launchWorkbench({
@@ -503,6 +581,23 @@ test.describe('run configuration', () => {
         await expect(fs.access(path.join(root!, 'workflow.yaml'))).rejects.toMatchObject({ code: 'ENOENT' });
         await expect(fs.access(path.join(root!, 'standalone.log'))).rejects.toMatchObject({ code: 'ENOENT' });
         expect(git(clone, 'status', '--porcelain')).toBe('');
+        if (acceptance === 'passed') {
+          const ref = git(bare, 'for-each-ref', '--format=%(refname)', 'refs/heads/experiments/');
+          const snapshot = git(root!, 'rev-parse', 'HEAD');
+          await fs.writeFile(path.join(root!, 'added.txt'), 'reviewer changes');
+          git(workspaceDir, 'push', 'sharing', ':' + ref);
+          await page.getByRole('button', { name: '版本', exact: true }).click();
+          const experiment = page.getByRole('button', { name: 'run-params-1', exact: true });
+          await expect(experiment).toBeVisible();
+          await page.getByRole('button', { name: '获取远端更新' }).click();
+          await expect(experiment).toHaveCount(0);
+          await expect(page.getByText('此远端没有已获取的团队实验。')).toBeVisible();
+          expect(git(root!, 'rev-parse', 'HEAD')).toBe(snapshot);
+          expect(await fs.readFile(path.join(root!, 'added.txt'), 'utf8')).toBe('reviewer changes');
+          expect(await page.evaluate(async () => (await globalThis.window.workbench.getWorkspace())?.root)).toBe(
+            root,
+          );
+        }
       } finally {
         await reviewer?.close();
         git(workspaceDir, 'remote', 'remove', 'sharing');

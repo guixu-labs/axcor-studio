@@ -26,6 +26,10 @@ export interface Messages {
     published: string;
     alreadyShared: string;
     sourceUnpublished: string;
+    retryShare: string;
+    shareConflict: string;
+    shareUnverified: string;
+    shareUnreadable: string;
     run: string;
     version: string;
     snapshot: string;
@@ -325,7 +329,7 @@ export const messages: Record<LocaleId, Messages> = {
       team: '团队实验',
       remote: '项目远端',
       noRemote: '请先为项目配置 Git 远端。',
-      noExperiments: '获取远端更新后可查看团队实验。',
+      noExperiments: '此远端没有已获取的团队实验。',
       unreadable: '无法读取实验',
       preview: '预览共享',
       confirm: '确认共享',
@@ -333,6 +337,10 @@ export const messages: Record<LocaleId, Messages> = {
       published: '实验已共享',
       alreadyShared: '该实验已共享',
       sourceUnpublished: '请先将来源工作流分支或版本标签推送到此远端。',
+      retryShare: '远端尚无此实验。解决 Git 错误后，可再次确认共享同一实验。',
+      shareConflict: '共享冲突。同一实验 ID 的远端快照或报告与本地不同，双方记录均已保留。',
+      shareUnverified: '暂时无法核对远端实验。再次确认可重新核对同一实验。',
+      shareUnreadable: '远端已有同一实验 ID，但无法读取其报告。双方记录均已保留。',
       run: '来源运行',
       version: '来源工作流版本',
       snapshot: '实验快照',
@@ -667,7 +675,7 @@ export const messages: Record<LocaleId, Messages> = {
       team: 'Team experiments',
       remote: 'Project remote',
       noRemote: 'Configure a Git remote for this project first.',
-      noExperiments: 'Fetch remote updates to find team experiments.',
+      noExperiments: 'No team experiments have been fetched from this remote.',
       unreadable: 'Unable to read experiment',
       preview: 'Preview sharing',
       confirm: 'Confirm sharing',
@@ -675,6 +683,12 @@ export const messages: Record<LocaleId, Messages> = {
       published: 'Experiment shared',
       alreadyShared: 'Experiment already shared',
       sourceUnpublished: 'Push the source workflow branch or version tag to this remote first.',
+      retryShare: 'The remote has no record of this experiment. Resolve the Git error and confirm sharing again.',
+      shareConflict:
+        'Sharing conflict. The remote has a different snapshot or report for this ID. Both records remain intact.',
+      shareUnverified: 'The remote experiment could not be verified. Confirm again to check the same experiment.',
+      shareUnreadable:
+        'The report on the remote could not be read for this experiment ID. Both records remain intact.',
       run: 'Source run',
       version: 'Source workflow version',
       snapshot: 'Experiment snapshot',

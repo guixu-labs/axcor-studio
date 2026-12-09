@@ -2420,6 +2420,12 @@ h3.settings-field-title {
   max-height: 55vh;
   overflow: auto;
 }
+.shared-experiment-dialog form:has(.shared-experiment-error) .shared-experiment-scroll {
+  max-height: 40vh;
+}
+.shared-experiment-dialog p.shared-experiment-error {
+  max-height: 17vh;
+}
 .shared-experiment-metadata dd {
   margin: 0 0 6px;
 }

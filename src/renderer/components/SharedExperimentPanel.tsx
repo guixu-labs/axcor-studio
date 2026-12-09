@@ -115,7 +115,17 @@ function ExperimentContents({
 
 function errorMessage(error: unknown, messages: Messages): string {
   const detail = error instanceof Error ? error.message : String(error);
-  if (detail.includes('AXCOR_EXPERIMENT_SOURCE_UNPUBLISHED')) return messages.sharedExperiment.sourceUnpublished;
+  const reason = detail.replace(/^Error invoking remote method '[^']+': Error: /, '');
+  const labels = messages.sharedExperiment;
+  if (reason.startsWith('AXCOR_EXPERIMENT_SOURCE_UNPUBLISHED: ')) return labels.sourceUnpublished;
+  if (reason.startsWith('AXCOR_EXPERIMENT_CONFLICT: ')) return labels.shareConflict;
+  if (reason.startsWith('AXCOR_EXPERIMENT_UNREADABLE: ')) return labels.shareUnreadable;
+  for (const [code, message] of [
+    ['AXCOR_EXPERIMENT_RETRY: ', labels.retryShare],
+    ['AXCOR_EXPERIMENT_UNVERIFIED: ', labels.shareUnverified],
+  ]) {
+    if (reason.startsWith(code)) return message + '\n' + reason.slice(code.length);
+  }
   return detail;
 }
 
@@ -248,7 +258,11 @@ export function ShareExperimentButton({
               </fieldset>
             )}
           </div>
-          {error && <p role="alert">{error}</p>}
+          {error && (
+            <p role="alert" className="shared-experiment-error" tabIndex={0}>
+              {error}
+            </p>
+          )}
           {result && <p role="status">{result === 'published' ? labels.published : labels.alreadyShared}</p>}
           <div className="workbench-dialog-actions">
             <button

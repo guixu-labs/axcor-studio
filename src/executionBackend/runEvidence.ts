@@ -332,7 +332,7 @@ export class RunEvidenceCollector {
         workflowPath = run.workflowVersion.path;
       }
     }
-    const preview = await previewSharedExperiment(canonical, remote, evidence, id, workflowPath);
+    const preview = await previewSharedExperiment(canonical, remote, evidence, id, workflowPath, confirmation);
     if (!currentWorkspace()) throw new Error('The active workspace changed.');
     return confirmation === undefined ? preview : publishSharedExperiment(canonical, remote, preview, confirmation);
   }

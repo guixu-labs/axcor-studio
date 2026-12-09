@@ -218,17 +218,20 @@ export async function readSharedExperimentFile(
   return content.includes('\0') ? undefined : content;
 }
 
-async function refreshSharingRemote(root: string, remote: string): Promise<string> {
+async function sharingDestination(root: string, remote: string): Promise<string> {
   await assertProjectGitRemote(root, remote);
   const fetchUrl = await git(root, ['remote', 'get-url', '--', remote]);
   const pushUrl = await git(root, ['remote', 'get-url', '--push', '--all', '--', remote]);
   if (fetchUrl !== pushUrl) throw new Error('Choose a Git remote with the same fetch and push destination.');
-  await fetchProjectGitRemote(root, remote);
   return createHash('sha256').update(fetchUrl).digest('hex');
 }
 
-async function assertSourcePublished(root: string, remote: string, sourceCommit: string): Promise<void> {
-  for (const ref of await listFetchedProjectGitRefs(root, remote)) {
+async function assertSourcePublished(
+  root: string,
+  refs: Awaited<ReturnType<typeof listFetchedProjectGitRefs>>,
+  sourceCommit: string,
+): Promise<void> {
+  for (const ref of refs) {
     if (ref.kind === 'remote-branch' && ref.name.startsWith(branchPrefix)) continue;
     try {
       await git(root, ['--no-replace-objects', 'merge-base', '--is-ancestor', sourceCommit, ref.commit]);
@@ -248,6 +251,7 @@ export async function previewSharedExperiment(
   evidence: RunEvidence,
   id: string,
   workflowPath?: string,
+  confirmation?: ExperimentShareConfirmation,
 ): Promise<ExperimentSharePreview> {
   if (evidence.experiment?.state !== 'committed' || !evidence.outcome || !evidence.test) {
     throw new Error('Save the local experiment before sharing it.');
@@ -274,8 +278,14 @@ export async function previewSharedExperiment(
   );
   const content = await experimentContents(root, report);
   const optionalLogs = evidence.standaloneLogs ?? [];
-  const destination = await refreshSharingRemote(root, remote);
-  await assertSourcePublished(root, remote, sourceCommit);
+  const destination = await sharingDestination(root, remote);
+  if (!confirmation) {
+    await fetchProjectGitRemote(root, remote);
+    const refs = await listFetchedProjectGitRefs(root, remote);
+    if (!refs.some(ref => ref.kind === 'remote-branch' && ref.name === branchPrefix + id)) {
+      await assertSourcePublished(root, refs, sourceCommit);
+    }
+  }
   const fingerprint = createHash('sha256')
     .update(JSON.stringify([destination, report, optionalLogs]))
     .digest('hex');
@@ -304,13 +314,27 @@ export async function publishSharedExperiment(
   const report = readReport(JSON.stringify({ ...preview.report, standaloneLogs }), preview.report.id);
   const ref = 'refs/heads/' + branchPrefix + report.id;
   const reconcile = async (): Promise<boolean> => {
-    const refs = await gitNetwork(root, ['ls-remote', '--refs', '--', remote, ref]);
-    if (!refs) return false;
-    const [tip, advertisedRef] = refs.split('\t');
-    requireReport(advertisedRef === ref && sha.test(tip));
-    await fetchProjectGitRemote(root, remote);
-    const existing = await getFetchedSharedExperiment(root, remote, report.id, tip).catch(() => {
-      throw new Error('AXCOR_EXPERIMENT_CONFLICT: The remote experiment exists and could not be verified.');
+    let tip: string;
+    try {
+      const refs = await gitNetwork(root, ['ls-remote', '--refs', '--', remote, ref]);
+      if (!refs) return false;
+      const [advertisedTip, advertisedRef] = refs.split('\t');
+      requireReport(advertisedRef === ref && sha.test(advertisedTip));
+      tip = advertisedTip;
+      await fetchProjectGitRemote(root, remote);
+      const fetched = await listFetchedProjectGitRefs(root, remote);
+      if (
+        !fetched.some(
+          branch =>
+            branch.kind === 'remote-branch' && branch.name === branchPrefix + report.id && branch.commit === tip,
+        )
+      )
+        throw new Error('The remote experiment changed during verification.');
+    } catch (error) {
+      throw new Error('AXCOR_EXPERIMENT_UNVERIFIED: ' + (error as Error).message);
+    }
+    const existing = await readSharedExperiment(root, report.id, tip).catch(() => {
+      throw new Error('AXCOR_EXPERIMENT_UNREADABLE: The remote experiment report could not be verified.');
     });
     if (JSON.stringify(existing.report) !== JSON.stringify(report)) {
       throw new Error('AXCOR_EXPERIMENT_CONFLICT: The remote experiment has a different snapshot or report.');
@@ -318,6 +342,8 @@ export async function publishSharedExperiment(
     return true;
   };
   if (await reconcile()) return 'already-shared';
+  await fetchProjectGitRemote(root, remote);
+  await assertSourcePublished(root, await listFetchedProjectGitRefs(root, remote), report.sourceCommit);
   const tip = await writeSharedExperimentTip(root, report);
   try {
     await gitNetwork(root, [
@@ -336,7 +362,7 @@ export async function publishSharedExperiment(
     ]);
   } catch (error) {
     if (await reconcile()) return 'already-shared';
-    throw error;
+    throw new Error('AXCOR_EXPERIMENT_RETRY: ' + (error as Error).message);
   }
   return 'published';
 }
