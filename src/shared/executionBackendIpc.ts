@@ -1,4 +1,11 @@
-import type { ExperimentShareConfirmation, ExperimentSharePreview } from './sharedExperiment';
+import type {
+  ExperimentInsightDetails,
+  ExperimentInsightOpenResult,
+  ExperimentInsightUploadTarget,
+  ExperimentShareConfirmation,
+  ExperimentSharePreview,
+  SharedExperiment,
+} from './sharedExperiment';
 import type { RunEvidence } from './runEvidence';
 import type { CreateRunInput, ReviewerThinkingMode, Run, RunEvent } from './protocol';
 
@@ -16,6 +23,7 @@ export interface InsightImportResult {
   sessionId?: string;
   insightUrl?: string;
   imported?: boolean;
+  framework?: string;
   error?: string;
 }
 
@@ -74,6 +82,16 @@ export interface ExecutionBackendBridge {
     remote: string,
     confirmation: ExperimentShareConfirmation,
   ): Promise<'published' | 'already-shared'>;
+  experimentInsightDetails(remote: string, id: string, tip: string): Promise<ExperimentInsightDetails>;
+  prepareExperimentInsight(remote: string, id: string, tip: string): Promise<ExperimentInsightUploadTarget>;
+  uploadExperimentInsight(
+    remote: string,
+    id: string,
+    tip: string,
+    sessionId: string,
+    submitter: string,
+  ): Promise<SharedExperiment>;
+  openExperimentInsight(remote: string, id: string, tip: string): Promise<ExperimentInsightOpenResult>;
   commitExperiment(runId: string, createdAt: string, message: string): Promise<RunEvidence>;
   stopRun(runId: string): Promise<void>;
   getRunSessions(runId: string): Promise<RunSession[]>;

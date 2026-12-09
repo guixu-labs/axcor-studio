@@ -5,6 +5,7 @@ import type {
   ExperimentSharePreview,
   SharedExperiment,
   SharedExperimentReport,
+  SharedExperimentInsight,
 } from './shared/sharedExperiment';
 import {
   assertProjectGitRemote,
@@ -16,6 +17,7 @@ import {
 
 const branchPrefix = 'experiments/';
 const reportFile = 'report.json';
+const insightFile = 'insight.json';
 const sha = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const experimentId = /^[a-f0-9]{64}$/;
 export const experimentLogLimit = 64 * 1024;
@@ -157,17 +159,118 @@ async function experimentContents(root: string, report: SharedExperimentReport) 
 
 export async function readSharedExperiment(root: string, id: string, tip: string): Promise<SharedExperiment> {
   requireReport(experimentId.test(id) && sha.test(tip));
-  const tree = await git(root, ['--no-replace-objects', 'ls-tree', '--full-tree', tip]);
-  const blob = new RegExp('^100644 blob ([0-9a-f]{40}|[0-9a-f]{64})\\t' + reportFile.replace('.', '\\.') + '$').exec(
-    tree,
-  );
+  const tree = await git(root, ['--no-replace-objects', 'ls-tree', '--full-tree', '-z', tip]);
+  const entries = tree.split('\0').filter(Boolean);
+  const reportEntry = entries.find(entry => entry.slice(entry.indexOf('\t') + 1) === reportFile);
+  const referenceEntry = entries.find(entry => entry.slice(entry.indexOf('\t') + 1) === insightFile);
+  requireReport(entries.length === (referenceEntry ? 2 : 1));
+  const blob = /^100644 blob ([0-9a-f]{40}|[0-9a-f]{64})\t/.exec(reportEntry ?? '')?.[1];
   requireReport(blob);
-  const size = Number(await git(root, ['--no-replace-objects', 'cat-file', '-s', blob[1]]));
+  const size = Number(await git(root, ['--no-replace-objects', 'cat-file', '-s', blob]));
   requireReport(size > 0 && size <= reportLimit);
-  const report = readReport(await git(root, ['--no-replace-objects', 'cat-file', 'blob', blob[1]]), id);
+  const report = readReport(await git(root, ['--no-replace-objects', 'cat-file', 'blob', blob]), id);
   const metadataParents = await parents(root, tip);
   requireReport(metadataParents.length === 1 && metadataParents[0] === report.snapshotCommit);
-  return { report, tip, ...(await experimentContents(root, report)) };
+  const reference = /^100644 blob ([0-9a-f]{40}|[0-9a-f]{64})\t/.exec(referenceEntry ?? '')?.[1];
+  let insight: SharedExperimentInsight | undefined;
+  if (reference && Number(await git(root, ['--no-replace-objects', 'cat-file', '-s', reference])) <= 4096) {
+    try {
+      insight = readInsightReference(
+        JSON.parse(await git(root, ['--no-replace-objects', 'cat-file', 'blob', reference])),
+      );
+    } catch {
+      // The optional session must not hide the report or snapshot if the reference is unreadable.
+    }
+  }
+  return {
+    report,
+    tip,
+    ...(insight && { insight }),
+    ...(referenceEntry && !insight && { insightUnreadable: true as const }),
+    ...(await experimentContents(root, report)),
+  };
+}
+
+function readInsightReference(value: unknown): SharedExperimentInsight | undefined {
+  if (!value || typeof value !== 'object') return;
+  const { schemaVersion, lakeIdentity, sid, recording } = value as Partial<SharedExperimentInsight>;
+  if (
+    schemaVersion !== 1 ||
+    typeof lakeIdentity !== 'string' ||
+    !experimentId.test(lakeIdentity) ||
+    !textWithin(sid, 1024) ||
+    !sid ||
+    !/^[\w.-]+$/.test(sid) ||
+    sid === '.' ||
+    sid === '..' ||
+    (recording !== 'native' && recording !== 'capture')
+  )
+    return;
+  return { schemaVersion, lakeIdentity, sid, recording };
+}
+
+export async function updateSharedExperimentInsight(
+  root: string,
+  remote: string,
+  expected: SharedExperiment,
+  reference: SharedExperimentInsight,
+  signal: AbortSignal,
+): Promise<SharedExperiment> {
+  const insight = readInsightReference(reference);
+  if (!insight) throw new Error('Invalid experiment Insight reference.');
+  const { id, snapshotCommit } = expected.report;
+  const ref = 'refs/heads/' + branchPrefix + id;
+  const conflict =
+    'AXCOR_EXPERIMENT_CONFLICT: The remote experiment has a different snapshot, report or Insight reference.';
+  const destination = await sharingDestination(root, remote);
+  const originalReport = await regularBlob(root, expected.tip, reportFile);
+  const latest = async () => {
+    if ((await sharingDestination(root, remote)) !== destination) throw new Error(conflict);
+    await fetchProjectGitRemote(root, remote);
+    signal.throwIfAborted();
+    const refs = await listFetchedProjectGitRefs(root, remote);
+    const remoteTip = refs.find(item => item.kind === 'remote-branch' && item.name === branchPrefix + id)?.commit;
+    if (!remoteTip) throw new Error(conflict);
+    const record = await readSharedExperiment(root, id, remoteTip);
+    const report = await regularBlob(root, record.tip, reportFile);
+    if (!report || report !== originalReport || record.report.snapshotCommit !== snapshotCommit) {
+      throw new Error(conflict);
+    }
+    if (record.insight) {
+      if (JSON.stringify(record.insight) !== JSON.stringify(insight)) throw new Error(conflict);
+    } else if (record.insightUnreadable) {
+      throw new Error(conflict);
+    }
+    return { record, report };
+  };
+  const { record, report } = await latest();
+  if (record.insight) return record;
+  const blob = await git(root, ['hash-object', '-w', '--stdin'], process.env, JSON.stringify(insight));
+  const entries = `100644 blob ${report}\t${reportFile}\n100644 blob ${blob}\t${insightFile}\n`;
+  const tree = await git(root, ['mktree'], process.env, entries);
+  const tip = await git(root, ['commit-tree', tree, '-p', snapshotCommit, '-m', 'Link Insight to experiment ' + id]);
+  signal.throwIfAborted();
+  try {
+    await gitNetwork(root, [
+      '-c',
+      'remote.' + remote + '.mirror=false',
+      '-c',
+      'push.pushOption=',
+      'push',
+      '--porcelain',
+      '--no-follow-tags',
+      '--recurse-submodules=no',
+      '--force-with-lease=' + ref + ':' + record.tip,
+      '--',
+      remote,
+      tip + ':' + ref,
+    ]);
+  } catch (error) {
+    const reconciled = await latest();
+    if (reconciled.record.insight) return reconciled.record;
+    throw error;
+  }
+  return (await latest()).record;
 }
 
 export async function listSharedExperiments(root: string, remote: string) {

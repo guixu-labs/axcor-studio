@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { ExperimentSharePreview, SharedExperiment } from '../../shared/sharedExperiment';
 import type { Workspace } from '../../shared/workspace';
 import type { Messages } from '../i18n';
+import { ExperimentInsight } from './ExperimentInsight';
 import { EvidenceTests } from './EvidenceTests';
 import { SidebarSection } from './SidebarFrame';
 
@@ -264,6 +265,7 @@ export function ShareExperimentButton({
             </p>
           )}
           {result && <p role="status">{result === 'published' ? labels.published : labels.alreadyShared}</p>}
+          {result && <p>{messages.experimentInsight.shareHint}</p>}
           <div className="workbench-dialog-actions">
             <button
               className="secondary-button"
@@ -292,6 +294,7 @@ export function SharedExperimentsSection({
   disabled,
   messages,
   checkout,
+  openInsight,
 }: {
   workspace: Workspace;
   remote: string;
@@ -299,6 +302,7 @@ export function SharedExperimentsSection({
   disabled: boolean;
   messages: Messages;
   checkout: (name: string, tip: string) => Promise<void>;
+  openInsight: (path: string) => void;
 }): JSX.Element {
   const labels = messages.sharedExperiment;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -317,6 +321,7 @@ export function SharedExperimentsSection({
         if (current) {
           setRecords(result.records);
           setUnreadable(result.unreadable);
+          setSelected(record => result.records.find(item => item.report.id === record?.report.id) ?? record);
         }
       })
       .catch(error => {
@@ -369,6 +374,20 @@ export function SharedExperimentsSection({
         <h2 id={heading}>{labels.title}</h2>
         {selected && (
           <div className="shared-experiment-scroll">
+            <ExperimentInsight
+              key={selected.report.id}
+              record={selected}
+              remote={remote}
+              messages={messages.experimentInsight}
+              onOpen={path => {
+                dialog.current?.close();
+                openInsight(path);
+              }}
+              onUpdate={record => {
+                setRecords(items => items.map(item => (item.report.id === record.report.id ? record : item)));
+                setSelected(current => (current?.report.id === record.report.id ? record : current));
+              }}
+            />
             <ExperimentContents
               key={selected.tip}
               record={selected}

@@ -22,6 +22,9 @@ test.describe('run configuration', () => {
   let sessionStops: number;
   let fullCommit: string;
   let originalBranch: string;
+  let uploadedSession: string | undefined;
+  let lakeReadDenied: boolean;
+  let lakeImports: number;
 
   test.beforeAll(async () => {
     workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-run-params-'));
@@ -73,6 +76,58 @@ test.describe('run configuration', () => {
           body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
         } catch {
           /* keep empty */
+        }
+        const fixtureReply = (value: unknown) => res.end(JSON.stringify(value));
+        if (req.url === '/api/observe/data?pageSize=1') {
+          fixtureReply({ items: [] });
+          return;
+        }
+        if (req.url === '/api/settings/lake-config') {
+          fixtureReply({ configured: true, address: 'https://lake.example.test/context', branch: 'main' });
+          return;
+        }
+        if (req.url === '/api/v1/sessions/sess-exec/transcript-source') {
+          fixtureReply({
+            ok: true,
+            source: 'claude-jsonl',
+            sessionId: 'portable-session',
+            filePath: '/author-only/run.jsonl',
+          });
+          return;
+        }
+        if (req.url === '/api/ingest/import-file') {
+          fixtureReply({ imported: true, taskId: body.sessionId, framework: 'claude-code' });
+          return;
+        }
+        if (req.url === '/api/ingest/lake') {
+          if (body.action === 'upload') {
+            uploadedSession = String(body.taskId);
+            fixtureReply({ sid: uploadedSession, folder: uploadedSession + '.native/' });
+            return;
+          }
+          if (body.action === 'test') {
+            fixtureReply(
+              lakeReadDenied ? { success: false, message: 'fatal: Authentication failed' } : { success: true },
+            );
+            return;
+          }
+          if (body.action === 'list') {
+            fixtureReply({ sessions: uploadedSession ? [{ sid: uploadedSession, recording: 'native' }] : [] });
+            return;
+          }
+          if (body.action === 'import') {
+            lakeImports += 1;
+            fixtureReply({
+              result: { query: 'Fixture prompt' },
+              insightUrl: '/run/solo:' + uploadedSession + '?framework=claude-code',
+            });
+            return;
+          }
+        }
+        if (req.url === '/run/solo:portable-session?framework=claude-code') {
+          res.setHeader('Content-Type', 'text/html');
+          res.end('<h1>Shared Insight fixture</h1>');
+          return;
         }
         if (req.method === 'POST' && req.url === '/api/v1/runs') {
           capturedBodies.push(body);
@@ -206,18 +261,19 @@ test.describe('run configuration', () => {
             res.end(
               JSON.stringify({
                 run: record,
-                sessions: isolated
-                  ? []
-                  : [
-                      {
-                        session_id: 'sess-exec',
-                        role: 'executor',
-                        context: null,
-                        state: 'running',
-                        stop_reason: null,
-                        in_flight: true,
-                      },
-                    ],
+                sessions:
+                  isolated && postedLabel !== 'share-failed'
+                    ? []
+                    : [
+                        {
+                          session_id: 'sess-exec',
+                          role: 'executor',
+                          context: null,
+                          state: isolated ? 'stopped' : 'running',
+                          stop_reason: null,
+                          in_flight: !isolated,
+                        },
+                      ],
               }),
             );
           }
@@ -244,10 +300,14 @@ test.describe('run configuration', () => {
     sessionState = 'running';
     sessionReplies = [];
     sessionStops = 0;
+    uploadedSession = undefined;
+    lakeReadDenied = false;
+    lakeImports = 0;
     app = await launchWorkbench({
       args: ['--no-sandbox', `--user-data-dir=${test.info().outputPath('profile')}`],
       workspace: workspaceDir,
       executionUrl: executionBackendUrl,
+      insightPort: Number(new URL(executionBackendUrl).port),
     });
     window = await workbenchPage(app);
     window.on('pageerror', error => console.error(`[renderer:error] ${error.message}`));
@@ -550,6 +610,7 @@ test.describe('run configuration', () => {
           args: ['--no-sandbox', `--user-data-dir=${test.info().outputPath('reviewer-profile')}`],
           workspace: acceptance === 'passed' ? clone : path.join(clone, 'historical'),
           executionUrl: executionBackendUrl,
+          insightPort: Number(new URL(executionBackendUrl).port),
         });
         const page = await workbenchPage(reviewer);
         await page.getByRole('button', { name: '版本', exact: true }).click();
@@ -566,6 +627,51 @@ test.describe('run configuration', () => {
           await expect(report.getByText('optional-content', { exact: true })).toBeVisible();
         } else {
           await expect(report.getByText('standalone.log', { exact: true })).toHaveCount(0);
+          await expect(report.getByText('尚未上传', { exact: true })).toBeVisible();
+          await expect(report.getByRole('button', { name: '补传 Insight 会话' })).toHaveCount(0);
+          await report.getByRole('button', { name: '完成', exact: true }).click();
+
+          const ref = git(bare, 'for-each-ref', '--format=%(refname)', 'refs/heads/experiments');
+          const reportBlob = git(bare, 'rev-parse', ref + ':report.json');
+          const snapshot = git(bare, 'rev-parse', ref + '^');
+          await share.getByRole('button', { name: '完成', exact: true }).click();
+          await window.getByRole('button', { name: '版本', exact: true }).click();
+          await window.getByRole('button', { name: '获取远端更新' }).click();
+          await window.getByRole('button', { name: 'run-params-1', exact: true }).click();
+          await share.getByRole('button', { name: '补传 Insight 会话' }).click();
+          await expect(share.getByText('sess-exec', { exact: true })).toBeVisible();
+          await expect(share.getByRole('textbox', { name: '提交人' })).toHaveValue('Fixture');
+          await share.getByRole('button', { name: '确认上传会话' }).click();
+          await expect(share.getByText('可打开', { exact: true })).toBeVisible();
+          expect(uploadedSession).toBe('portable-session');
+          expect(git(bare, 'rev-parse', ref + ':report.json')).toBe(reportBlob);
+          expect(git(bare, 'rev-parse', ref + '^')).toBe(snapshot);
+
+          await page.getByRole('button', { name: '获取远端更新' }).click();
+          await page.getByRole('button', { name: 'run-params-1', exact: true }).click();
+          await expect(report.getByRole('button', { name: '在 Insight 中打开' })).toBeVisible();
+          lakeReadDenied = true;
+          await report.getByRole('button', { name: '在 Insight 中打开' }).click();
+          await expect(report.getByText('已上传，当前账号无权访问')).toBeVisible();
+          await expect(report.getByText('acceptance-output', { exact: true })).toBeVisible();
+          await expect(report.getByRole('button', { name: '打开实验快照' })).toBeEnabled();
+          expect(lakeImports).toBe(0);
+
+          lakeReadDenied = false;
+          await report.getByRole('button', { name: '重新检查会话' }).click();
+          await report.getByRole('button', { name: '在 Insight 中打开' }).click();
+          await expect(page.locator('.insight-pane')).toBeVisible();
+          expect(lakeImports).toBe(1);
+          await expect
+            .poll(() =>
+              reviewer?.evaluate(({ webContents }) =>
+                webContents
+                  .getAllWebContents()
+                  .some(contents => contents.getURL().endsWith('/run/solo:portable-session?framework=claude-code')),
+              ),
+            )
+            .toBe(true);
+          await page.getByRole('button', { name: 'run-params-1', exact: true }).click();
         }
         await report.getByRole('button', { name: '打开实验快照' }).click();
         await expect(page.getByRole('button', { name: '工作台', exact: true })).toHaveAttribute(

@@ -30,7 +30,7 @@ import {
   previewSharedExperiment,
   publishSharedExperiment,
 } from '../sharedExperiments';
-import type { ExperimentLog, ExperimentShareConfirmation } from '../shared/sharedExperiment';
+import type { ExperimentLog, ExperimentShareConfirmation, SharedExperimentReport } from '../shared/sharedExperiment';
 import { compareSnapshots, snapshotWorkspace, type FileState, type Snapshot } from './evidenceSnapshot';
 
 const testTimeLimit = 5 * 60 * 1000;
@@ -306,6 +306,15 @@ export class RunEvidenceCollector {
       return updated;
     } finally {
       this.savingExperiments.delete(key);
+    }
+  }
+
+  async authoredExperiment(root: string, report: SharedExperimentReport): Promise<RunEvidence | undefined> {
+    const canonical = await fs.realpath(root);
+    if (this.key(canonical, report.runId, report.runCreatedAt) !== report.id) return;
+    const evidence = await this.read(canonical, report.runId, report.runCreatedAt);
+    if (evidence?.experiment?.state === 'committed' && evidence.experiment.commit === report.snapshotCommit) {
+      return evidence;
     }
   }
 

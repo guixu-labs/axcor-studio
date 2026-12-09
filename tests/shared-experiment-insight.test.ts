@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import {
+  listSharedExperiments,
+  updateSharedExperimentInsight,
+  writeSharedExperimentTip,
+} from '../src/sharedExperiments';
+import { fetchProjectGitRemote, git } from '../src/workflowCheckout';
+
+test('adds an Insight reference to the same experiment without replacing its report or snapshot', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'axcor-shared-insight-'));
+  try {
+    const bare = join(root, 'project.git');
+    const author = join(root, 'author');
+    const reader = join(root, 'reader');
+    await git(root, ['init', '--bare', bare]);
+    await git(root, ['clone', bare, author]);
+    await git(author, ['config', 'user.name', 'Experiment Author']);
+    await git(author, ['config', 'user.email', 'author@example.test']);
+    await git(author, ['commit', '--allow-empty', '-m', 'source']);
+    const sourceCommit = await git(author, ['rev-parse', 'HEAD']);
+    await git(author, ['push', 'origin', 'HEAD:refs/heads/source']);
+    await git(author, ['commit', '--allow-empty', '-m', 'snapshot']);
+    const snapshotCommit = await git(author, ['rev-parse', 'HEAD']);
+    const id = 'a'.repeat(64);
+    const report = {
+      schemaVersion: 1 as const,
+      id,
+      sourceCommit,
+      snapshotCommit,
+      runId: 'test-run',
+      runCreatedAt: '2026-12-09T01:00:00Z',
+      outcome: 'completed' as const,
+      test: { status: 'not-run' as const, reason: 'unconfigured' as const },
+      standaloneLogs: [],
+    };
+    const tip = await writeSharedExperimentTip(author, report);
+    const ref = 'refs/heads/experiments/' + id;
+    await git(author, ['push', 'origin', tip + ':' + ref]);
+    await git(root, ['clone', '-b', 'source', bare, reader]);
+    await fetchProjectGitRemote(reader, 'origin');
+    const before = (await listSharedExperiments(reader, 'origin')).records[0];
+    assert.equal(before.insight, undefined);
+    const pointer = {
+      schemaVersion: 1 as const,
+      lakeIdentity: 'f'.repeat(64),
+      sid: 'portable-id',
+      recording: 'native' as const,
+    };
+    const after = await updateSharedExperimentInsight(
+      author,
+      'origin',
+      before,
+      pointer,
+      new AbortController().signal,
+    );
+    assert.equal(
+      await git(author, ['rev-parse', after.tip + ':report.json']),
+      await git(author, ['rev-parse', tip + ':report.json']),
+    );
+    assert.equal(
+      (await updateSharedExperimentInsight(author, 'origin', before, pointer, new AbortController().signal)).tip,
+      after.tip,
+    );
+    await assert.rejects(
+      updateSharedExperimentInsight(
+        author,
+        'origin',
+        before,
+        { ...pointer, sid: 'different' },
+        new AbortController().signal,
+      ),
+      /AXCOR_EXPERIMENT_CONFLICT/,
+    );
+    await fetchProjectGitRemote(reader, 'origin');
+    assert.deepEqual((await listSharedExperiments(reader, 'origin')).records[0], {
+      ...before,
+      tip: after.tip,
+      insight: pointer,
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

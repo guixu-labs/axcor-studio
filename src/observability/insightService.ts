@@ -127,6 +127,7 @@ export async function importInsightTranscript(
     imported?: boolean;
     reason?: string;
     taskId?: string;
+    framework?: string;
     error?: string;
   } | null;
   signal.throwIfAborted();
@@ -135,7 +136,14 @@ export async function importInsightTranscript(
     return { ok: false, error: 'Context Insight 未从转录文件中读到会话内容。' };
   if (typeof result?.imported !== 'boolean') return { ok: false, error: 'Context Insight 未返回有效的导入结果。' };
   const sessionId = result.taskId || transcript.sessionId;
-  return { ok: true, sessionId, imported: result.imported, insightUrl: `/run/solo:${encodeURIComponent(sessionId)}` };
+  return {
+    ok: true,
+    sessionId,
+    imported: result.imported,
+    ...(typeof result.framework === 'string' &&
+      result.reason !== 'imported-empty' && { framework: result.framework }),
+    insightUrl: `/run/solo:${encodeURIComponent(sessionId)}`,
+  };
 }
 
 async function startInsight(onStarting?: () => void): Promise<void> {

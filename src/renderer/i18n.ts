@@ -13,6 +13,24 @@ export interface Messages {
   workspaceReady: string;
   workbench: string;
   versions: string;
+  experimentInsight: {
+    title: string;
+    status: Record<import('../shared/sharedExperiment').ExperimentInsightStatus, string>;
+    loading: string;
+    upload: string;
+    uploadNotice: string;
+    session: string;
+    submitter: string;
+    cancel: string;
+    uploading: string;
+    confirm: string;
+    opening: string;
+    open: string;
+    retry: string;
+    shareHint: string;
+    linkFailed: string;
+    conflict: string;
+  };
   sharedExperiment: {
     title: string;
     team: string;
@@ -324,6 +342,32 @@ export interface Messages {
 
 export const messages: Record<LocaleId, Messages> = {
   'zh-CN': {
+    experimentInsight: {
+      title: 'Insight 会话',
+      status: {
+        'not-uploaded': '尚未上传',
+        available: '可打开',
+        unauthorized: '已上传，当前账号无权访问',
+        unconfigured: '已上传，请在 Insight 中配置 Context 仓库',
+        'different-lake': '已上传，本机 Insight 使用了不同的 Context 仓库或分支',
+        missing: '已上传，当前 Context 仓库中找不到这条录制',
+        unavailable: '暂时无法检查 Insight 会话，请确认本机 Insight 和 Context 仓库可用',
+      },
+      loading: '正在检查 Insight 会话',
+      upload: '补传 Insight 会话',
+      uploadNotice: '此操作会将所选会话的内容上传到 Insight 配置的 Context 仓库。请确认内容可共享。',
+      session: '会话',
+      submitter: '提交人',
+      cancel: '取消',
+      uploading: '正在上传会话',
+      confirm: '确认上传会话',
+      opening: '正在导入会话',
+      open: '在 Insight 中打开',
+      retry: '重新检查会话',
+      shareHint: '可在「版本 → 团队实验」中打开这条记录并补传 Insight 会话。',
+      linkFailed: '会话已上传至 Insight，但项目引用未保存。请重试同一会话。',
+      conflict: '远端实验的报告、快照或会话引用已变更。请获取远端更新后查看。',
+    },
     sharedExperiment: {
       title: '共享实验',
       team: '团队实验',
@@ -670,6 +714,34 @@ export const messages: Record<LocaleId, Messages> = {
     add: '添加',
   },
   'en-US': {
+    experimentInsight: {
+      title: 'Insight session',
+      status: {
+        'not-uploaded': 'Not uploaded',
+        available: 'Available to open',
+        unauthorized: 'Uploaded, but this account has no access',
+        unconfigured: 'Uploaded. Configure your Context repository in Insight.',
+        'different-lake': 'Uploaded. Insight is configured for a different Context repository or branch.',
+        missing: 'Uploaded. This recording could not be found in the Context repository.',
+        unavailable: 'Unable to check the session. Check the Insight service and Context repository.',
+      },
+      loading: 'Checking the Insight session',
+      upload: 'Upload Insight session',
+      uploadNotice: 'The selected session will be uploaded to the Context repository configured in Insight.',
+      session: 'Session',
+      submitter: 'Submitter',
+      cancel: 'Cancel',
+      uploading: 'Uploading session',
+      confirm: 'Confirm session upload',
+      opening: 'Importing session',
+      open: 'Open in Insight',
+      retry: 'Check session again',
+      shareHint: 'To upload its Insight session, open this record under Versions → Team experiments.',
+      linkFailed:
+        'The session reached Insight, but the project reference could not be saved. Retry the same session.',
+      conflict:
+        'The remote experiment report, snapshot or session reference changed. Fetch remote updates to review it.',
+    },
     sharedExperiment: {
       title: 'Shared experiment',
       team: 'Team experiments',

@@ -989,6 +989,10 @@ export default function App(): JSX.Element {
           refreshRequest={versionRefresh}
           messages={t.versionPage}
           experimentMessages={t}
+          openInsight={path => {
+            setInsightPath(path);
+            openContentTab(insightTab);
+          }}
           checkout={checkoutToEditor}
           stage={() => withSavedWorkspace(target => window.workbench.stageWorkspaceChanges(target.id))}
           commit={(message, branch, tag) =>

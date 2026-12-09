@@ -39,6 +39,10 @@ async function mapRecordedRun(record: BackendRun, lookup?: WorkflowVersionLookup
 let remote: { url?: string } | undefined;
 let requests = new AbortController();
 
+export function executionWorkspaceSignal(): AbortSignal {
+  return requests.signal;
+}
+
 function invalidateRequests(): void {
   requests.abort();
   requests = new AbortController();

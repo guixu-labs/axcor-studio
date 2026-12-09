@@ -19,6 +19,7 @@ interface Props {
   messages: Messages['versionPage'];
   experimentMessages: Messages;
   refreshRequest: number;
+  openInsight: (path: string) => void;
 }
 
 export function WorkspaceVersionsPanel({
@@ -29,6 +30,7 @@ export function WorkspaceVersionsPanel({
   messages,
   experimentMessages,
   refreshRequest,
+  openInsight,
 }: Props): JSX.Element {
   const [versions, setVersions] = useState<WorkspaceVersions | null>();
   const [refresh, setRefresh] = useState(0);
@@ -279,6 +281,7 @@ export function WorkspaceVersionsPanel({
               refresh={versions}
               disabled={disabled}
               messages={experimentMessages}
+              openInsight={openInsight}
               checkout={(id, tip) => checkout('shared-experiment', id, remote.name, tip)}
             />
           )}
