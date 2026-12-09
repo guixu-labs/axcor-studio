@@ -23,6 +23,8 @@ import type {
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const PROVIDER_TEST_TIMEOUT_MS = 30_000;
+// The Controller validates entries in sequence. Each reviewer can try four modes with a 45 s timeout.
+const PROVIDER_SAVE_VALIDATION_TIMEOUT_MS_PER_ENTRY = 200_000;
 type WorkflowVersionLookup = (workDir: string, programRef: string) => Promise<WorkflowVersion | undefined>;
 
 async function mapRecordedRun(record: BackendRun, lookup?: WorkflowVersionLookup): Promise<Run> {
@@ -383,7 +385,12 @@ export async function listSessionModels(runtime?: string): Promise<SessionModelO
 }
 
 export async function saveProviders(keys: ProviderKeyInput[]): Promise<{ ok: boolean; error?: string }> {
-  const result = await backendRequest<{ ok?: boolean; error?: string }>('POST', '/api/v1/auth/keys', { keys });
+  const result = await backendRequest<{ ok?: boolean; error?: string }>(
+    'POST',
+    '/api/v1/auth/keys',
+    { keys },
+    REQUEST_TIMEOUT_MS + keys.length * PROVIDER_SAVE_VALIDATION_TIMEOUT_MS_PER_ENTRY,
+  );
   return { ok: result.ok === true, error: result.error };
 }
 

@@ -333,6 +333,18 @@ test.describe('run configuration', () => {
     expect(path.dirname(String(capturedBodies[0].program_path))).toBe(capturedBodies[0].work_dir);
     expect(await fs.readFile(path.join(workspaceDir, 'notes.md'), 'utf8')).toBe('# Not a workflow\n');
 
+    const overview = window.locator('.run-overview .run-overview-stats').first();
+    await expect(overview).toContainText('工作流版本');
+    await expect(overview).toContainText(/\b[0-9a-f]{40}:workflow\.yaml/);
+    const executionDirectory = overview.locator('dd').filter({ hasText: String(capturedBodies[0].work_dir) });
+    await expect(executionDirectory).toBeVisible();
+    expect(await executionDirectory.evaluate(node => node.scrollWidth)).toBeLessThanOrEqual(
+      await executionDirectory.evaluate(node => node.clientWidth),
+    );
+    const copy = overview.getByRole('button', { name: '复制提交 SHA' });
+    await copy.click();
+    await expect(overview.getByRole('button', { name: '已复制提交 SHA' })).toBeVisible();
+
     const change = panel.getByRole('listitem').filter({ hasText: 'notes.md' });
     await change.locator('summary').click();
     await expect(change.locator('pre')).toContainText('-# Not a workflow');
