@@ -76,6 +76,8 @@ export interface Messages {
     fetchRemoteFailed: string;
     remoteBranches: string;
     remoteTags: string;
+    remoteCommitSha: string;
+    checkoutRemoteCommit: string;
     pushVersion: string;
     pushVersionTo: (remote: string) => string;
     pushingVersion: string;
@@ -584,6 +586,8 @@ export const messages: Record<LocaleId, Messages> = {
       fetchRemoteFailed: '获取失败。',
       remoteBranches: '远端分支',
       remoteTags: '远端版本',
+      remoteCommitSha: '所选远端的完整提交 SHA',
+      checkoutRemoteCommit: '按 SHA 检出',
       pushVersion: '推送所选版本',
       pushVersionTo: remote => `推送到 ${remote}`,
       pushingVersion: '正在推送所选版本…',
@@ -968,6 +972,8 @@ export const messages: Record<LocaleId, Messages> = {
       fetchRemoteFailed: 'Fetch failed.',
       remoteBranches: 'Remote branches',
       remoteTags: 'Remote versions',
+      remoteCommitSha: 'Full commit SHA from the selected remote',
+      checkoutRemoteCommit: 'Check out by SHA',
       pushVersion: 'Push selected version',
       pushVersionTo: remote => `Push to ${remote}`,
       pushingVersion: 'Pushing selected version…',

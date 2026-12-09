@@ -432,6 +432,9 @@ export class WorkspaceManager {
         return this.change(async () => {
           const workspace = this.assertCurrent(id);
           let experimentCommit: string | undefined;
+          if (kind === 'remote-commit' && workspace.kind !== 'local') {
+            throw new Error('Git remote sync requires a local project clone.');
+          }
           if (kind === 'shared-experiment') {
             if (workspace.kind !== 'local' || !remote || !expectedCommit) {
               throw new Error('Select a fetched shared experiment.');

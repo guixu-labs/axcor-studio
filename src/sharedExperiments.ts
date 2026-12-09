@@ -44,6 +44,8 @@ function requireReport(valid: unknown): asserts valid {
   if (!valid) throw new Error('Invalid shared experiment report.');
 }
 
+const testStartupCode = /(?:^| )(EACCES|EAGAIN|EINVAL|EIO|EISDIR|EMFILE|ENFILE|ENOENT|ENOMEM|ENOTDIR|EPERM)$/;
+
 function readReport(raw: string, id: string): SharedExperimentReport {
   const data = JSON.parse(raw) as SharedExperimentReport;
   requireReport(data?.schemaVersion === 1 && data.id === id);
@@ -64,6 +66,11 @@ function readReport(raw: string, id: string): SharedExperimentReport {
     requireReport(typeof test.truncated === 'boolean' && typeof test.timedOut === 'boolean');
   }
   requireReport(Array.isArray(standaloneLogs) && standaloneLogs.length <= 16);
+  // Older evidence can contain the shell or working-directory path in its raw spawn error.
+  const detail =
+    test.status === 'not-run' && test.reason === 'start-failed' && typeof test.detail === 'string'
+      ? testStartupCode.exec(test.detail)?.[1]
+      : undefined;
   const seen = new Set<string>();
   for (const log of standaloneLogs) {
     requireReport(
@@ -83,7 +90,7 @@ function readReport(raw: string, id: string): SharedExperimentReport {
     outcome,
     test:
       test.status === 'not-run'
-        ? { status: test.status, reason: test.reason }
+        ? { status: test.status, reason: test.reason, ...(detail && { detail }) }
         : {
             status: test.status,
             command: test.command,
@@ -209,37 +216,72 @@ function readInsightReference(value: unknown): SharedExperimentInsight | undefin
   return { schemaVersion, lakeIdentity, sid, recording };
 }
 
+const insightConflict =
+  'AXCOR_EXPERIMENT_CONFLICT: The remote experiment has a different snapshot, report or Insight reference.';
+
+export async function assertLiveSharedExperiment(
+  root: string,
+  remote: string,
+  expected: SharedExperiment,
+  destination: string,
+  signal: AbortSignal,
+): Promise<void> {
+  if ((await sharingDestination(root, remote)) !== destination) throw new Error(insightConflict);
+  const ref = 'refs/heads/' + branchPrefix + expected.report.id;
+  const advertised = await gitNetwork(root, ['ls-remote', '--refs', '--', remote, ref]);
+  signal.throwIfAborted();
+  if (advertised !== expected.tip + '\t' + ref || (await sharingDestination(root, remote)) !== destination) {
+    throw new Error(insightConflict);
+  }
+}
+
+function pushExperimentTip(root: string, remote: string, ref: string, tip: string, expected = ''): Promise<string> {
+  return gitNetwork(root, [
+    '-c',
+    'remote.' + remote + '.mirror=false',
+    '-c',
+    'push.pushOption=',
+    'push',
+    '--porcelain',
+    '--no-follow-tags',
+    '--recurse-submodules=no',
+    '--force-with-lease=' + ref + ':' + expected,
+    '--',
+    remote,
+    tip + ':' + ref,
+  ]);
+}
+
 export async function updateSharedExperimentInsight(
   root: string,
   remote: string,
   expected: SharedExperiment,
   reference: SharedExperimentInsight,
   signal: AbortSignal,
+  confirmedDestination?: string,
 ): Promise<SharedExperiment> {
   const insight = readInsightReference(reference);
   if (!insight) throw new Error('Invalid experiment Insight reference.');
   const { id, snapshotCommit } = expected.report;
   const ref = 'refs/heads/' + branchPrefix + id;
-  const conflict =
-    'AXCOR_EXPERIMENT_CONFLICT: The remote experiment has a different snapshot, report or Insight reference.';
-  const destination = await sharingDestination(root, remote);
+  const destination = confirmedDestination ?? (await sharingDestination(root, remote));
   const originalReport = await regularBlob(root, expected.tip, reportFile);
   const latest = async () => {
-    if ((await sharingDestination(root, remote)) !== destination) throw new Error(conflict);
+    if ((await sharingDestination(root, remote)) !== destination) throw new Error(insightConflict);
     await fetchProjectGitRemote(root, remote);
     signal.throwIfAborted();
     const refs = await listFetchedProjectGitRefs(root, remote);
     const remoteTip = refs.find(item => item.kind === 'remote-branch' && item.name === branchPrefix + id)?.commit;
-    if (!remoteTip) throw new Error(conflict);
+    if (!remoteTip) throw new Error(insightConflict);
     const record = await readSharedExperiment(root, id, remoteTip);
     const report = await regularBlob(root, record.tip, reportFile);
     if (!report || report !== originalReport || record.report.snapshotCommit !== snapshotCommit) {
-      throw new Error(conflict);
+      throw new Error(insightConflict);
     }
     if (record.insight) {
-      if (JSON.stringify(record.insight) !== JSON.stringify(insight)) throw new Error(conflict);
-    } else if (record.insightUnreadable) {
-      throw new Error(conflict);
+      if (JSON.stringify(record.insight) !== JSON.stringify(insight)) throw new Error(insightConflict);
+    } else if (record.insightUnreadable || record.tip !== expected.tip) {
+      throw new Error(insightConflict);
     }
     return { record, report };
   };
@@ -251,20 +293,7 @@ export async function updateSharedExperimentInsight(
   const tip = await git(root, ['commit-tree', tree, '-p', snapshotCommit, '-m', 'Link Insight to experiment ' + id]);
   signal.throwIfAborted();
   try {
-    await gitNetwork(root, [
-      '-c',
-      'remote.' + remote + '.mirror=false',
-      '-c',
-      'push.pushOption=',
-      'push',
-      '--porcelain',
-      '--no-follow-tags',
-      '--recurse-submodules=no',
-      '--force-with-lease=' + ref + ':' + record.tip,
-      '--',
-      remote,
-      tip + ':' + ref,
-    ]);
+    await pushExperimentTip(root, remote, ref, tip, record.tip);
   } catch (error) {
     const reconciled = await latest();
     if (reconciled.record.insight) return reconciled.record;
@@ -321,7 +350,7 @@ export async function readSharedExperimentFile(
   return content.includes('\0') ? undefined : content;
 }
 
-async function sharingDestination(root: string, remote: string): Promise<string> {
+export async function sharingDestination(root: string, remote: string): Promise<string> {
   await assertProjectGitRemote(root, remote);
   const fetchUrl = await git(root, ['remote', 'get-url', '--', remote]);
   const pushUrl = await git(root, ['remote', 'get-url', '--push', '--all', '--', remote]);
@@ -449,20 +478,7 @@ export async function publishSharedExperiment(
   await assertSourcePublished(root, await listFetchedProjectGitRefs(root, remote), report.sourceCommit);
   const tip = await writeSharedExperimentTip(root, report);
   try {
-    await gitNetwork(root, [
-      '-c',
-      'remote.' + remote + '.mirror=false',
-      '-c',
-      'push.pushOption=',
-      'push',
-      '--porcelain',
-      '--no-follow-tags',
-      '--recurse-submodules=no',
-      '--force-with-lease=' + ref + ':',
-      '--',
-      remote,
-      tip + ':' + ref,
-    ]);
+    await pushExperimentTip(root, remote, ref, tip);
   } catch (error) {
     if (await reconcile()) return 'already-shared';
     throw new Error('AXCOR_EXPERIMENT_RETRY: ' + (error as Error).message);

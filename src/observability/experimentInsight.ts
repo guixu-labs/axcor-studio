@@ -84,6 +84,7 @@ export async function uploadExperimentInsight(
   author: string,
   importTranscript: () => Promise<InsightImportResult>,
   signal: AbortSignal,
+  verifyProject?: () => Promise<void>,
 ): Promise<SharedExperimentInsight> {
   const submitter = author.trim();
   if (!submitter || submitter.length > 100 || /[\r\n\0]/.test(submitter)) {
@@ -92,11 +93,13 @@ export async function uploadExperimentInsight(
   const config = await readLakeConfig(url, signal);
   if (!config) throw new Error('Configure the Context repository in Insight settings first.');
   const imported = await importTranscript();
-  if (!imported.ok || !imported.sessionId || !imported.framework) {
+  if (!imported.ok || !imported.sessionId || !/^[a-zA-Z0-9_-]+$/.test(imported.framework ?? '')) {
     throw new Error('Insight could not read a complete session transcript. Check the source recording and retry.');
   }
   const current = await readLakeConfig(url, signal);
   if (config.identity !== current?.identity) throw new Error('The Insight Lake configuration changed. Retry upload.');
+  await verifyProject?.();
+  signal.throwIfAborted();
   let result: { sid?: string; folder?: string };
   try {
     result = await lakeRequest(url, lakeTransferTimeout, signal, {

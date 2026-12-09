@@ -37,6 +37,7 @@ export function WorkspaceVersionsPanel({
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState('');
+  const [remoteCommit, setRemoteCommit] = useState('');
   const [selectedRemote, setSelectedRemote] = useState('');
   const [syncOperation, setSyncOperation] = useState<'fetch' | 'push'>();
   const [syncResult, setSyncResult] = useState<{ operation: 'fetch' | 'push'; error?: string }>();
@@ -112,6 +113,22 @@ export function WorkspaceVersionsPanel({
       : undefined;
   const disabled =
     !workspace || (workspace.kind === 'ssh' && !workspace.connected) || pending || loading || Boolean(syncOperation);
+  const checkoutVersion = async (
+    kind: WorkspaceVersionKind,
+    name: string,
+    remote?: string,
+    expectedCommit?: string,
+  ): Promise<void> => {
+    setCheckoutError('');
+    setPending(true);
+    try {
+      await checkout(kind, name, remote, expectedCommit);
+    } catch (error) {
+      setCheckoutError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setPending(false);
+    }
+  };
   const hasStaged = versions?.changes.some(change => change.staged);
   const hasUnstaged = versions?.changes.some(change => change.unstaged && change.inWorkspace);
   const canSubmit = !disabled && hasStaged;
@@ -420,7 +437,7 @@ export function WorkspaceVersionsPanel({
               )}
             </SidebarSection>
           </form>
-          {rows.some(row => row.items.length) && (
+          {(rows.some(row => row.items.length) || (workspace?.kind === 'local' && remote)) && (
             <SidebarSection title={messages.checkoutVersion}>
               <div className="version-checkout-options">
                 {rows
@@ -476,21 +493,48 @@ export function WorkspaceVersionsPanel({
                 disabled={disabled || !checkoutTarget}
                 onClick={() => {
                   if (!checkoutTarget) return;
-                  setCheckoutError('');
-                  setPending(true);
                   const fetched = checkoutTarget.kind === 'remote-branch' || checkoutTarget.kind === 'remote-tag';
-                  void checkout(
+                  void checkoutVersion(
                     checkoutTarget.kind,
                     checkoutTarget.name,
                     fetched ? remote.name : undefined,
                     fetched ? checkoutTarget.commit : undefined,
-                  )
-                    .catch(error => setCheckoutError(error instanceof Error ? error.message : String(error)))
-                    .finally(() => setPending(false));
+                  );
                 }}
               >
                 {messages.checkout}
               </button>
+              {workspace?.kind === 'local' && remote && (
+                <form
+                  onSubmit={event => {
+                    event.preventDefault();
+                    void checkoutVersion('remote-commit', remoteCommit.trim().toLowerCase(), remote.name);
+                  }}
+                >
+                  <label className="sidebar-field">
+                    <span className="sidebar-field-title">{messages.remoteCommitSha}</span>
+                    <input
+                      className="sidebar-input"
+                      value={remoteCommit}
+                      maxLength={64}
+                      disabled={disabled}
+                      autoComplete="off"
+                      spellCheck={false}
+                      onChange={event => {
+                        setRemoteCommit(event.target.value);
+                        setCheckoutError('');
+                      }}
+                    />
+                  </label>
+                  <button
+                    className="secondary-button sidebar-button"
+                    type="submit"
+                    disabled={disabled || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(remoteCommit.trim())}
+                  >
+                    {messages.checkoutRemoteCommit}
+                  </button>
+                </form>
+              )}
               {checkoutError && (
                 <p className="sidebar-notice sidebar-error" role="alert">
                   {checkoutError}

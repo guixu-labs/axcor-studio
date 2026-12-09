@@ -498,7 +498,14 @@ export async function checkoutWorkspaceVersion(
     throw new Error('Invalid Git version.');
   }
   const remoteRef = kind === 'remote-branch' || kind === 'remote-tag';
-  if (kind !== 'branch' && kind !== 'tag' && !remoteRef && (kind !== 'commit' || !commitPattern.test(name))) {
+  const remoteCommit = kind === 'remote-commit' && commitPattern.test(name);
+  if (
+    kind !== 'branch' &&
+    kind !== 'tag' &&
+    !remoteRef &&
+    !remoteCommit &&
+    (kind !== 'commit' || !commitPattern.test(name))
+  ) {
     throw new Error('Invalid Git version.');
   }
   const workspace = await realpath(root);
@@ -508,26 +515,57 @@ export async function checkoutWorkspaceVersion(
   let ref = name;
   if (kind === 'tag') ref = 'refs/tags/' + name;
   if (kind === 'branch') ref = 'refs/heads/' + name;
-  if (remoteRef) {
-    if (typeof remote !== 'string' || typeof expectedCommit !== 'string' || !commitPattern.test(expectedCommit)) {
+  const originalObjects = independent || remoteCommit ? ['--no-replace-objects'] : [];
+  if (remoteRef || remoteCommit) {
+    if (!remote || (remoteRef && (!expectedCommit || !commitPattern.test(expectedCommit)))) {
       throw new Error('Select a fetched Git version first.');
     }
     await assertProjectGitRemote(repo, remote);
-    ref = fetchedRefsRoot(remote) + (kind === 'remote-branch' ? 'heads/' : 'tags/') + name;
+    if (remoteRef) {
+      ref = fetchedRefsRoot(remote) + (kind === 'remote-branch' ? 'heads/' : 'tags/') + name;
+    }
   }
-  if (kind !== 'commit') await git(repo, ['show-ref', '--verify', ref]);
-  const commit = await git(repo, ['rev-parse', '--verify', '--end-of-options', ref + '^{commit}']);
+  if (kind !== 'commit' && !remoteCommit) await git(repo, ['show-ref', '--verify', ref]);
+  const commit = await git(repo, [
+    ...originalObjects,
+    'rev-parse',
+    '--verify',
+    '--end-of-options',
+    ref + '^{commit}',
+  ]).catch(error => {
+    if (remoteCommit) throw new Error('Enter the full SHA of a commit fetched from the selected remote.');
+    throw error;
+  });
+  if (remoteCommit && remote) {
+    const refs = await listFetchedProjectGitRefs(repo, remote);
+    let reachable = false;
+    for (const item of refs) {
+      if (item.kind === 'remote-branch' && item.name.startsWith('experiments/')) continue;
+      try {
+        await git(repo, ['--no-replace-objects', 'merge-base', '--is-ancestor', commit, item.commit]);
+        reachable = true;
+        break;
+      } catch (error) {
+        if ((error as { code?: number }).code !== 1) throw error;
+      }
+    }
+    if (commit !== name || !reachable) {
+      throw new Error('This commit is not in a fetched branch or version tag of the selected remote.');
+    }
+  }
   if (expectedCommit && expectedCommit !== commit) {
     throw new Error('The selected Git version changed. Refresh the version list and select it again.');
   }
   const treePath = prefix.split(path.sep).join('/');
-  if (prefix && (await git(repo, ['cat-file', '-t', commit + ':' + treePath]).catch(() => '')) !== 'tree') {
+  if (
+    prefix &&
+    (await git(repo, [...originalObjects, 'cat-file', '-t', commit + ':' + treePath]).catch(() => '')) !== 'tree'
+  ) {
     throw new Error('The selected version does not contain this workspace directory.');
   }
   const evidenceRoot = await realpath(RUN_EVIDENCE_WORKTREES).catch(() => RUN_EVIDENCE_WORKTREES);
   const workspaceAt = async (directory: string): Promise<string | undefined> => {
     const dir = await realpath(directory);
-    if (independent && dir === repo) return undefined;
     if (dir === evidenceRoot || dir.startsWith(evidenceRoot + path.sep)) return undefined;
     const target = path.join(dir, prefix);
     if ((await realpath(target)) !== target || !(await lstat(target)).isDirectory()) return undefined;
@@ -551,7 +589,6 @@ export async function checkoutWorkspaceVersion(
         ([first, ...fields]) =>
           first.startsWith('worktree ') &&
           !fields.some(field => field === 'bare' || field.startsWith('prunable')) &&
-          (!independent || fields.includes('detached')) &&
           (kind === 'branch' ? fields.includes('branch ' + ref) : fields.includes('HEAD ' + commit)),
       )
       .sort((a, b) => Number(b.includes('detached')) - Number(a.includes('detached')));
@@ -560,16 +597,20 @@ export async function checkoutWorkspaceVersion(
       if (target) return target;
     }
   };
-  const existing = await findExisting();
+  const existing = independent ? undefined : await findExisting();
   if (existing) return existing;
   const storageRelative = path.relative(repo, path.resolve(storage));
   const storageInRepo =
     !path.isAbsolute(storageRelative) && storageRelative !== '..' && !storageRelative.startsWith('..' + path.sep);
   const worktreeStorage = storageInRepo ? path.join(commonDir, 'axcor-studio-worktrees') : storage;
   await mkdir(worktreeStorage, { recursive: true, mode: 0o700 });
-  const directory = await mkdtemp(path.join(await realpath(worktreeStorage), 'version-'));
+  const directory = await mkdtemp(
+    path.join(await realpath(worktreeStorage), independent ? 'experiment-' : 'version-'),
+  );
   try {
     await git(repo, [
+      ...originalObjects,
+      ...(independent ? ['-c', 'core.sparseCheckout=false'] : []),
       '-c',
       'core.hooksPath=' + (process.platform === 'win32' ? 'NUL' : '/dev/null'),
       'worktree',
@@ -582,7 +623,7 @@ export async function checkoutWorkspaceVersion(
   } catch (error) {
     await git(repo, ['worktree', 'remove', '--force', '--', directory]).catch(() => {});
     await rm(directory, { recursive: true, force: true });
-    const concurrent = await findExisting().catch(() => undefined);
+    const concurrent = independent ? undefined : await findExisting().catch(() => undefined);
     if (concurrent) return concurrent;
     throw error;
   }

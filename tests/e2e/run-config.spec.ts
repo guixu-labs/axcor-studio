@@ -641,7 +641,14 @@ test.describe('run configuration', () => {
           await share.getByRole('button', { name: '补传 Insight 会话' }).click();
           await expect(share.getByText('sess-exec', { exact: true })).toBeVisible();
           await expect(share.getByRole('textbox', { name: '提交人' })).toHaveValue('Fixture');
-          await share.getByRole('button', { name: '确认上传会话' }).click();
+          const upload = share.getByRole('button', { name: '确认上传会话' });
+          const unlinkedTip = git(bare, 'rev-parse', ref);
+          git(bare, 'update-ref', '-d', ref);
+          await upload.click();
+          await expect(share.getByRole('alert')).toContainText('远端实验的报告、快照或会话引用已变更');
+          expect(uploadedSession).toBeUndefined();
+          git(bare, 'update-ref', ref, unlinkedTip);
+          await upload.click();
           await expect(share.getByText('可打开', { exact: true })).toBeVisible();
           expect(uploadedSession).toBe('portable-session');
           expect(git(bare, 'rev-parse', ref + ':report.json')).toBe(reportBlob);

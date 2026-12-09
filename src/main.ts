@@ -223,6 +223,7 @@ app.whenReady().then(() => {
   });
   workspaces.register(sender => sender === workbenchWindow?.webContents, isRemoteChooser);
   registerExecutionBackendIpc(
+    sender => sender === workbenchWindow?.webContents,
     input => workspaces.prepareRun(input),
     () => workspaces.insightTarget(),
     () => (workspaces.workspace?.kind === 'local' ? workspaces.workspace.root : undefined),

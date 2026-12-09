@@ -74,7 +74,9 @@ function runTest(command: string, cwd: string, signal: AbortSignal, timeoutMs: n
       timedOut = true;
       stop();
     }, timeoutMs);
-    child.once('error', error => resolve({ status: 'not-run', reason: 'start-failed', detail: error.message }));
+    child.once('error', error =>
+      resolve({ status: 'not-run', reason: 'start-failed', detail: (error as NodeJS.ErrnoException).code }),
+    );
     child.once('close', (exitCode, exitSignal) => {
       clearTimeout(timer);
       signal.removeEventListener('abort', stop);
@@ -432,7 +434,11 @@ export class RunEvidenceCollector {
     else if (!evidence.changes) evidence.test = { status: 'not-run', reason: 'capture-failed' };
     else {
       evidence.test = await runTest(capture.command, capture.directory, this.stop.signal, this.testTimeoutMs).catch(
-        (error): EvidenceTest => ({ status: 'not-run', reason: 'start-failed', detail: String(error) }),
+        (error): EvidenceTest => ({
+          status: 'not-run',
+          reason: 'start-failed',
+          detail: (error as NodeJS.ErrnoException).code,
+        }),
       );
     }
 

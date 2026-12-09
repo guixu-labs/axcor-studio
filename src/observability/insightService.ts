@@ -94,7 +94,34 @@ export async function findInsightSession(
   url: string,
   sessionId: string,
   workspaceSignal: AbortSignal,
+  requireFramework = false,
 ): Promise<InsightImportResult> {
+  if (requireFramework) {
+    const path = new URL('/api/observe/data', url);
+    path.search = new URLSearchParams({ kind: 'session', q: sessionId, pageSize: '100' }).toString();
+    const signal = AbortSignal.any([workspaceSignal, AbortSignal.timeout(10_000)]);
+    const response = await fetch(path, { redirect: 'error', signal });
+    const result = (await response.json().catch(() => null)) as {
+      items?: Array<{ taskId?: string; framework?: string }>;
+      total?: number;
+    } | null;
+    signal.throwIfAborted();
+    if (!response.ok || !Array.isArray(result?.items) || result.total !== result.items.length) {
+      return { ok: false, error: 'Insight could not uniquely identify the indexed session.' };
+    }
+    const matches = result.items.filter(item => item?.taskId === sessionId);
+    const framework = matches.length === 1 ? matches[0].framework : undefined;
+    if (typeof framework !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(framework)) {
+      return { ok: false, error: 'Insight could not uniquely identify the indexed session.' };
+    }
+    return {
+      ok: true,
+      sessionId,
+      imported: false,
+      framework,
+      insightUrl: `/run/solo:${encodeURIComponent(sessionId)}?framework=${framework}`,
+    };
+  }
   const path = new URL('/api/observe/stats', url);
   path.searchParams.set('taskId', sessionId);
   const signal = AbortSignal.any([workspaceSignal, AbortSignal.timeout(10_000)]);

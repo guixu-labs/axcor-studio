@@ -90,8 +90,8 @@ const executionBackend: ExecutionBackendBridge = {
     ipcRenderer.invoke('execution:preview-experiment', runId, createdAt, remote),
   shareExperiment: (runId, createdAt, remote, confirmation) =>
     ipcRenderer.invoke('execution:share-experiment', runId, createdAt, remote, confirmation),
-  experimentInsightDetails: (remote, id, tip) =>
-    ipcRenderer.invoke('execution:experiment-insight-details', remote, id, tip),
+  experimentInsightDetails: (remote, id, tip, retry) =>
+    ipcRenderer.invoke('execution:experiment-insight-details', remote, id, tip, retry),
   prepareExperimentInsight: (remote, id, tip) =>
     ipcRenderer.invoke('execution:prepare-experiment-insight', remote, id, tip),
   uploadExperimentInsight: (remote, id, tip, sessionId, submitter) =>

@@ -82,7 +82,12 @@ export interface ExecutionBackendBridge {
     remote: string,
     confirmation: ExperimentShareConfirmation,
   ): Promise<'published' | 'already-shared'>;
-  experimentInsightDetails(remote: string, id: string, tip: string): Promise<ExperimentInsightDetails>;
+  experimentInsightDetails(
+    remote: string,
+    id: string,
+    tip: string,
+    retry?: boolean,
+  ): Promise<ExperimentInsightDetails>;
   prepareExperimentInsight(remote: string, id: string, tip: string): Promise<ExperimentInsightUploadTarget>;
   uploadExperimentInsight(
     remote: string,

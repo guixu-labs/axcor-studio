@@ -23,7 +23,6 @@ export function ExperimentInsight({
   const [target, setTarget] = useState<ExperimentInsightUploadTarget>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const [refresh, setRefresh] = useState(0);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -48,7 +47,7 @@ export function ExperimentInsight({
     return () => {
       current = false;
     };
-  }, [client, remote, id, tip, refresh]);
+  }, [client, remote, id, tip]);
 
   async function act(operation: () => Promise<void>): Promise<void> {
     setPending(true);
@@ -147,10 +146,12 @@ export function ExperimentInsight({
           type="button"
           className="secondary-button"
           disabled={pending}
-          onClick={() => {
-            setError('');
-            setRefresh(count => count + 1);
-          }}
+          onClick={() =>
+            void act(async () => {
+              const result = await client.experimentInsightDetails(remote, id, tip, true);
+              if (mounted.current) setDetails(result);
+            })
+          }
         >
           {messages.retry}
         </button>

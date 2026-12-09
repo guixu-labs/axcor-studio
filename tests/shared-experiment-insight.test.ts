@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
+  assertLiveSharedExperiment,
   listSharedExperiments,
+  sharingDestination,
   updateSharedExperimentInsight,
   writeSharedExperimentTip,
 } from '../src/sharedExperiments';
@@ -34,7 +36,11 @@ test('adds an Insight reference to the same experiment without replacing its rep
       runId: 'test-run',
       runCreatedAt: '2026-12-09T01:00:00Z',
       outcome: 'completed' as const,
-      test: { status: 'not-run' as const, reason: 'unconfigured' as const },
+      test: {
+        status: 'not-run' as const,
+        reason: 'start-failed' as const,
+        detail: 'spawn /private/tmp/author/shell ENOENT',
+      },
       standaloneLogs: [],
     };
     const tip = await writeSharedExperimentTip(author, report);
@@ -44,12 +50,16 @@ test('adds an Insight reference to the same experiment without replacing its rep
     await fetchProjectGitRemote(reader, 'origin');
     const before = (await listSharedExperiments(reader, 'origin')).records[0];
     assert.equal(before.insight, undefined);
+    assert.deepEqual(before.report.test, { status: 'not-run', reason: 'start-failed', detail: 'ENOENT' });
     const pointer = {
       schemaVersion: 1 as const,
       lakeIdentity: 'f'.repeat(64),
       sid: 'portable-id',
       recording: 'native' as const,
     };
+    const signal = new AbortController().signal;
+    const destination = await sharingDestination(reader, 'origin');
+    await assertLiveSharedExperiment(reader, 'origin', before, destination, signal);
     const after = await updateSharedExperimentInsight(
       author,
       'origin',
@@ -73,6 +83,11 @@ test('adds an Insight reference to the same experiment without replacing its rep
         { ...pointer, sid: 'different' },
         new AbortController().signal,
       ),
+      /AXCOR_EXPERIMENT_CONFLICT/,
+    );
+    assert.equal((await listSharedExperiments(reader, 'origin')).records[0].tip, before.tip);
+    await assert.rejects(
+      assertLiveSharedExperiment(reader, 'origin', before, destination, signal),
       /AXCOR_EXPERIMENT_CONFLICT/,
     );
     await fetchProjectGitRemote(reader, 'origin');

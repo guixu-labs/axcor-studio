@@ -338,4 +338,19 @@ test('refreshes and prunes fetched refs without changing previously opened workt
     /selected Git version changed/,
   );
   assert.equal(await readFile(path.join(checkout, 'workflow.yaml'), 'utf8'), 'workflow: first');
+  assert.equal(await checkoutWorkspaceVersion(reviewer, 'remote-commit', first, storage, 'origin'), checkout);
+
+  git(reviewer, 'replace', first, second);
+  await writeFile(path.join(checkout, 'workflow.yaml'), 'reviewer draft');
+  const experiment = await checkoutWorkspaceVersion(reviewer, 'commit', first, storage, 'origin', first, true);
+  assert.notEqual(experiment, checkout);
+  assert.equal(await readFile(path.join(experiment, 'workflow.yaml'), 'utf8'), 'workflow: first');
+  assert.equal(await readFile(path.join(checkout, 'workflow.yaml'), 'utf8'), 'reviewer draft');
+
+  git(author, 'push', 'origin', ':refs/heads/candidate');
+  await fetchProjectGitRemote(reviewer, 'origin');
+  await assert.rejects(
+    checkoutWorkspaceVersion(reviewer, 'remote-commit', first, storage, 'origin'),
+    /not in a fetched branch or version tag/,
+  );
 });

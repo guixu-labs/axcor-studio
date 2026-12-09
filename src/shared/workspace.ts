@@ -45,7 +45,8 @@ export interface WorkspaceFileChange {
   paths: string[] | null;
 }
 
-export type WorkspaceVersionKind = 'branch' | 'tag' | 'commit' | 'remote-branch' | 'remote-tag' | 'shared-experiment';
+export type WorkspaceVersionKind =
+  'branch' | 'tag' | 'commit' | 'remote-branch' | 'remote-tag' | 'remote-commit' | 'shared-experiment';
 
 export interface FetchedProjectGitRef {
   kind: 'remote-branch' | 'remote-tag';

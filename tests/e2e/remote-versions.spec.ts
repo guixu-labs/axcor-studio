@@ -139,6 +139,15 @@ test('publishes versions in one Studio clone and fetches and reopens them in ano
     expect(await checkout('origin/v2')).toBe(branchRoot);
     await versions(page).click();
     expect(await checkout(commit.slice(0, 12) + ' Candidate workflow')).toBe(branchRoot);
+    await versions(page).click();
+    const sha = page.getByRole('textbox', { name: '所选远端的完整提交 SHA' });
+    const checkoutBySha = page.getByRole('button', { name: '按 SHA 检出' });
+    await sha.fill(commit.slice(0, 12));
+    await expect(checkoutBySha).toBeDisabled();
+    await sha.fill(commit);
+    await checkoutBySha.click();
+    await expect(workbench).toHaveAttribute('aria-current', 'page');
+    expect(await page.evaluate(async () => (await window.workbench.getWorkspace())?.root)).toBe(branchRoot);
   } finally {
     await reviewerApp.close();
   }
