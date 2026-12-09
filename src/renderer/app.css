@@ -768,6 +768,29 @@ textarea {
 .evidence-event-metadata dd {
   margin: 0;
 }
+.experiment-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-block: 8px;
+}
+.experiment-summary code {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.experiment-dialog textarea {
+  resize: vertical;
+}
+.experiment-dialog .workbench-dialog-actions {
+  margin-top: 12px;
+}
+.experiment-dialog p[role='alert'] {
+  max-height: 28vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .evidence-tests {
   padding-block: 4px;
   border-block: 1px solid var(--border);

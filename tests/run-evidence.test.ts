@@ -15,13 +15,25 @@ function git(cwd: string, ...args: string[]): string {
 
 function commitFixture(source: string): string {
   git(source, 'init', '-q');
+  git(source, 'config', 'user.name', 'Fixture');
+  git(source, 'config', 'user.email', 'fixture@example.test');
   git(source, 'add', '.');
   git(source, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'baseline');
   return git(source, 'rev-parse', 'HEAD');
 }
 
 const scenarios = [
-  { id: 'pass', outcome: 'completed', command: "console.log('verified')", status: 'passed' },
+  {
+    id: 'pass',
+    outcome: 'completed',
+    command: [
+      "const fs = require('node:fs')",
+      "fs.writeFileSync('acceptance.txt', 'verified')",
+      "fs.writeFileSync('private.ignore', 'ignored')",
+      "console.log('verified')",
+    ].join(';'),
+    status: 'passed',
+  },
   { id: 'fail', outcome: 'completed', command: "console.error('broken');process.exit(2)", status: 'failed' },
   { id: 'timeout', outcome: 'completed', command: 'setInterval(() => {}, 100)', status: 'interrupted' },
   { id: 'no-command', outcome: 'completed', command: '', status: 'not-run' },
@@ -46,6 +58,7 @@ test('captures isolated changes and distinguishes test results for each run', as
   const baseline = 'work_dir: .\nbaseline: true\n';
   await fs.writeFile(path.join(source, 'workflow.yaml'), baseline);
   await fs.writeFile(path.join(source, 'removed.txt'), 'delete me\n');
+  await fs.writeFile(path.join(source, '.gitignore'), '*.ignore\n');
   await fs.writeFile(path.join(source, 'unsafe.yaml'), 'base: &base {work_dir: ../shared}\n<<: *base\n');
   const commit = commitFixture(source);
   await fs.writeFile(path.join(source, 'workflow.yaml'), 'uncommitted draft\n');
@@ -174,6 +187,22 @@ test('captures isolated changes and distinguishes test results for each run', as
   assert.equal((await restarted.read(source, 'fail', created))?.test?.status, 'failed');
   assert.equal(await restarted.read(root, 'pass', created), undefined);
   assert.equal(await restarted.read(source, 'pass', '2026-12-02T10:00:00.000Z'), undefined);
+  assert.equal((await restarted.read(source, 'pass', created))?.experiment?.state, 'ready');
+  await assert.rejects(restarted.commitExperiment(source, 'pass', created, ''), /commit message/);
+  const saved = await restarted.commitExperiment(source, 'pass', created, 'Experiment baseline check');
+  const experiment = saved.experiment;
+  assert.equal(experiment?.state, 'committed');
+  assert.equal(git(source, 'rev-parse', experiment.branch + '^'), commit);
+  assert.equal(git(source, 'show', experiment.branch + ':workflow.yaml'), 'pass');
+  assert.equal(git(source, 'show', experiment.branch + ':acceptance.txt'), 'verified');
+  const tree = git(source, 'ls-tree', '-r', '--name-only', experiment.branch).split('\n');
+  assert.ok(tree.includes('added.bin'));
+  assert.ok(!tree.includes('removed.txt'));
+  assert.ok(!tree.includes('private.ignore'));
+  assert.match(git(source, 'show', '-s', '--format=%B', experiment.branch), /Run: "pass"/);
+  assert.equal(git(source, 'rev-parse', 'HEAD'), commit);
+  assert.equal(git(source, 'status', '--porcelain'), '');
+  assert.deepEqual((await restarted.commitExperiment(source, 'pass', created, 'Retry')).experiment, experiment);
 });
 
 test('keeps a session baseline until an explicit, acknowledged end', async t => {

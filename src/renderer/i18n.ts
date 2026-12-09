@@ -161,6 +161,13 @@ export interface Messages {
     collecting: string;
     incomplete: string;
     files: string;
+    commitExperiment: string;
+    experimentDefaultMessage: string;
+    experimentScope: string;
+    experimentMessage: string;
+    experimentSaving: string;
+    experimentSaved: string;
+    experimentUnavailable: string;
     viewChange: string;
     changeBefore: string;
     changeAfter: string;
@@ -304,6 +311,13 @@ export const messages: Record<LocaleId, Messages> = {
       collecting: '等待运行结束或正在采集运行产物。',
       incomplete: '运行产物采集未完成。',
       files: '文件变更',
+      commitExperiment: '提交实验记录',
+      experimentDefaultMessage: '记录实验运行',
+      experimentScope: '将保存运行结束时整棵工作树中已跟踪和未被 Git 忽略的文件到本地实验分支。',
+      experimentMessage: '提交说明',
+      experimentSaving: '正在提交…',
+      experimentSaved: '实验记录已提交',
+      experimentUnavailable: '无法保存此运行的 Git 文件树。',
       viewChange: '查看',
       changeBefore: '运行前',
       changeAfter: '运行后',
@@ -607,6 +621,14 @@ export const messages: Record<LocaleId, Messages> = {
       collecting: 'Waiting for the run to finish or collecting run artifacts.',
       incomplete: 'Run artifact collection is incomplete.',
       files: 'File changes',
+      commitExperiment: 'Commit experiment',
+      experimentDefaultMessage: 'Record experiment run',
+      experimentScope:
+        'Saves all tracked and non-ignored files from the finished worktree on a local experiment branch.',
+      experimentMessage: 'Commit message',
+      experimentSaving: 'Committing…',
+      experimentSaved: 'Experiment committed',
+      experimentUnavailable: 'Could not preserve this run’s Git tree.',
       viewChange: 'View',
       changeBefore: 'Before run',
       changeAfter: 'After run',

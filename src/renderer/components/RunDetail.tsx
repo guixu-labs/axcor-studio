@@ -221,7 +221,7 @@ export function RunDetail({
   const [sessionActionError, setSessionActionError] = useState<string>();
   const isSession = run.runtimeId === 'session';
   const isPaused = run.status === 'paused';
-  const { report, error: evidenceError } = useRunEvidence(run, evidenceActive);
+  const { report, error: evidenceError, commitExperiment } = useRunEvidence(run, evidenceActive);
   const awaitingEnd = isSession && report?.state === 'awaiting-end';
   const stopLabel = awaitingEnd ? messages.evidence.endSession : labels.stop;
   const stopDisabled = (isTerminalRun(run) && !awaitingEnd) || report?.sessionEnded;
@@ -453,7 +453,13 @@ export function RunDetail({
           </div>
         </section>
       </div>
-      <EvidencePanel key={run.createdAt} report={report} error={evidenceError} messages={messages} />
+      <EvidencePanel
+        key={run.createdAt}
+        report={report}
+        error={evidenceError}
+        messages={messages}
+        onCommit={commitExperiment}
+      />
       <dialog
         className="workbench-dialog"
         ref={stopDialog}

@@ -25,6 +25,11 @@ export type EvidenceTest =
       timedOut: boolean;
     };
 
+export type RunExperiment =
+  | { state: 'ready'; repository: string; baseCommit: string }
+  | { state: 'committed'; branch: string; commit: string }
+  | { state: 'unavailable'; error: string };
+
 export interface RunEvidence {
   runId: string;
   runCreatedAt: string;
@@ -37,4 +42,5 @@ export interface RunEvidence {
   changes?: EvidenceFileChange[];
   test?: EvidenceTest;
   error?: string;
+  experiment?: RunExperiment;
 }

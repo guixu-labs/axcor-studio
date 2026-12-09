@@ -65,6 +65,7 @@ export interface ExecutionBackendBridge {
   listRuns(): Promise<Run[]>;
   getRun(runId: string): Promise<Run>;
   getRunEvidence(runId: string, createdAt: string): Promise<RunEvidence | undefined>;
+  commitExperiment(runId: string, createdAt: string, message: string): Promise<RunEvidence>;
   stopRun(runId: string): Promise<void>;
   getRunSessions(runId: string): Promise<RunSession[]>;
   injectPrompt(runId: string, sessionId: string, prompt: string): Promise<void>;

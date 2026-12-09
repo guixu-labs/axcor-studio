@@ -75,6 +75,77 @@ export async function removeGitWorktree(worktree: GitWorktree): Promise<void> {
   await rm(worktree.allocation, { recursive: true, force: true });
 }
 
+const experimentRef = (key: string): string => 'refs/axcor/experiments/' + key;
+
+export async function retainExperimentTree(worktree: GitWorktree, key: string): Promise<void> {
+  const root = await realpath(await git(worktree.directory, ['rev-parse', '--show-toplevel']));
+  if (root !== worktree.directory) throw new Error('The experiment directory is no longer an isolated Git worktree.');
+  const gitDir = ['rev-parse', '--path-format=absolute', '--git-common-dir'];
+  const [source, checkout] = await Promise.all([
+    git(worktree.repository, gitDir).then(directory => realpath(directory)),
+    git(worktree.directory, gitDir).then(directory => realpath(directory)),
+  ]);
+  if (source !== checkout) throw new Error('The experiment worktree belongs to a different repository.');
+
+  await git(worktree.directory, ['add', '--all', '--', '.']);
+  const tree = await git(worktree.directory, ['write-tree']);
+  await git(worktree.repository, ['update-ref', experimentRef(key), tree, '']);
+}
+
+export async function createExperimentCommit(
+  repository: string,
+  key: string,
+  baseCommit: string,
+  runId: string,
+  createdAt: string,
+  message: string,
+): Promise<{ branch: string; commit: string }> {
+  if (
+    typeof message !== 'string' ||
+    !message.trim() ||
+    message.includes('\0') ||
+    Buffer.byteLength(message) > 16_384
+  ) {
+    throw new Error('Enter a commit message up to 16 KiB.');
+  }
+  const name = runId.replace(/[^a-z0-9_-]/gi, '-').slice(0, 48) || 'run';
+  const branch = `experiments/${name}-${key.slice(0, 12)}`;
+  const ref = 'refs/heads/' + branch;
+  const tree = await git(repository, ['rev-parse', '--verify', experimentRef(key) + '^{tree}']);
+  const marker = 'Axcor-Experiment: ' + key;
+  const existing = await git(repository, ['rev-parse', '--verify', '--quiet', ref]).catch(
+    (error: { code?: number }) => {
+      if (error.code === 1) return undefined;
+      throw error;
+    },
+  );
+  if (existing) {
+    const record = await git(repository, ['show', '-s', '--format=%T%n%P%n%B', existing]);
+    const [existingTree, parent] = record.split('\n', 2);
+    if (existingTree !== tree || parent !== baseCommit || !record.trimEnd().endsWith('\n' + marker)) {
+      throw new Error('The experiment branch already points to a different commit.');
+    }
+    return { branch, commit: existing };
+  }
+
+  const commit = await git(repository, [
+    'commit-tree',
+    tree,
+    '-p',
+    baseCommit,
+    '-m',
+    message.trim(),
+    '-m',
+    `Run: ${JSON.stringify(runId)}\nRun created: ${JSON.stringify(createdAt)}\n${marker}`,
+  ]);
+  await git(repository, ['update-ref', '--create-reflog', ref, commit, '']);
+  return { branch, commit };
+}
+
+export async function releaseExperimentTree(repository: string, key: string): Promise<void> {
+  await git(repository, ['update-ref', '-d', experimentRef(key)]);
+}
+
 export async function prepareGitCheckout(
   workspaceRoot: string,
   programPath: string | undefined,

@@ -41,6 +41,8 @@ test.describe('run configuration', () => {
     const git = (...args: string[]) =>
       execFileSync('git', ['-C', workspaceDir, ...args], { encoding: 'utf8' }).trim();
     git('init', '-q');
+    git('config', 'user.name', 'Fixture');
+    git('config', 'user.email', 'fixture@example.test');
     await fs.mkdir(path.join(workspaceDir, 'historical'));
     await fs.writeFile(path.join(workspaceDir, 'historical/流程.yaml'), 'workflow: historical-release\n');
     git('add', '.');
@@ -390,6 +392,19 @@ test.describe('run configuration', () => {
     await window.keyboard.press('Escape');
     await expect(preview).toBeHidden();
     await expect(viewChange).toBeFocused();
+    const saveExperiment = panel.getByRole('button', { name: '提交实验记录', exact: true });
+    await saveExperiment.click();
+    const experiment = window.getByRole('dialog', { name: '提交实验记录' });
+    await expect(experiment).toBeInViewport();
+    await experiment.getByRole('textbox', { name: '提交说明' }).fill('记录端到端实验');
+    await experiment.getByRole('button', { name: '提交实验记录', exact: true }).click();
+    await expect(experiment).toBeHidden();
+    await expect(panel.getByText('实验记录已提交', { exact: true })).toBeVisible();
+    const branch = await panel.getByText(/^experiments\/run-params-1-/).innerText();
+    expect(execFileSync('git', ['-C', workspaceDir, 'show', branch + ':notes.md'], { encoding: 'utf8' })).toBe(
+      '# Workflow output\n',
+    );
+
     await expect(window.getByRole('log')).toBeInViewport();
     await window.getByText('运行产物', { exact: true }).click();
     await expect(panel).toBeHidden();
