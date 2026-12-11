@@ -46,9 +46,16 @@ const workbench: WorkspaceBridge = {
   saveSshHost: entry => ipcRenderer.invoke('workspace:ssh-host-save', entry),
   reconnect: () => ipcRenderer.invoke('workspace:reconnect'),
   getWorkspace: () => ipcRenderer.invoke('workspace:get'),
+  listSharedExperiments: (id, remote) => ipcRenderer.invoke('workspace:list-shared-experiments', id, remote),
+  readSharedExperimentFile: (id, remote, experiment, tip, file) =>
+    ipcRenderer.invoke('workspace:read-shared-experiment-file', id, remote, experiment, tip, file),
   listVersions: id => ipcRenderer.invoke('workspace:list-versions', id),
   initWorkspaceGit: id => ipcRenderer.invoke('workspace:init-git', id),
-  checkoutVersion: (id, kind, name) => ipcRenderer.invoke('workspace:checkout-version', id, kind, name),
+  fetchWorkspaceVersions: (id, remote) => ipcRenderer.invoke('workspace:fetch-versions', id, remote),
+  pushWorkspaceVersion: (id, remote, kind, name) =>
+    ipcRenderer.invoke('workspace:push-version', id, remote, kind, name),
+  checkoutVersion: (id, kind, name, remote, expectedCommit) =>
+    ipcRenderer.invoke('workspace:checkout-version', id, kind, name, remote, expectedCommit),
   stageWorkspaceChanges: id => ipcRenderer.invoke('workspace:stage-changes', id),
   commitWorkspaceVersion: (id, message, branch, tag) =>
     ipcRenderer.invoke('workspace:commit-version', id, message, branch, tag),
@@ -78,6 +85,19 @@ const executionBackend: ExecutionBackendBridge = {
   listRuns: () => ipcRenderer.invoke('execution:list-runs'),
   getRun: runId => ipcRenderer.invoke('execution:get-run', runId),
   getRunEvidence: (runId, createdAt) => ipcRenderer.invoke('execution:get-run-evidence', runId, createdAt),
+  listExperimentRemotes: () => ipcRenderer.invoke('execution:experiment-remotes'),
+  previewExperiment: (runId, createdAt, remote) =>
+    ipcRenderer.invoke('execution:preview-experiment', runId, createdAt, remote),
+  shareExperiment: (runId, createdAt, remote, confirmation) =>
+    ipcRenderer.invoke('execution:share-experiment', runId, createdAt, remote, confirmation),
+  experimentInsightDetails: (remote, id, tip, retry) =>
+    ipcRenderer.invoke('execution:experiment-insight-details', remote, id, tip, retry),
+  prepareExperimentInsight: (remote, id, tip) =>
+    ipcRenderer.invoke('execution:prepare-experiment-insight', remote, id, tip),
+  uploadExperimentInsight: (remote, id, tip, sessionId, submitter) =>
+    ipcRenderer.invoke('execution:upload-experiment-insight', remote, id, tip, sessionId, submitter),
+  openExperimentInsight: (remote, id, tip) =>
+    ipcRenderer.invoke('execution:open-experiment-insight', remote, id, tip),
   commitExperiment: (runId, createdAt, message) =>
     ipcRenderer.invoke('execution:commit-experiment', runId, createdAt, message),
   stopRun: runId => ipcRenderer.invoke('execution:stop-run', runId),

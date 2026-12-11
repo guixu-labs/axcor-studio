@@ -13,6 +13,52 @@ export interface Messages {
   workspaceReady: string;
   workbench: string;
   versions: string;
+  experimentInsight: {
+    title: string;
+    status: Record<import('../shared/sharedExperiment').ExperimentInsightStatus, string>;
+    loading: string;
+    upload: string;
+    uploadNotice: string;
+    session: string;
+    submitter: string;
+    cancel: string;
+    uploading: string;
+    confirm: string;
+    opening: string;
+    open: string;
+    retry: string;
+    shareHint: string;
+    linkFailed: string;
+    conflict: string;
+  };
+  sharedExperiment: {
+    title: string;
+    team: string;
+    remote: string;
+    noRemote: string;
+    noExperiments: string;
+    unreadable: string;
+    preview: string;
+    confirm: string;
+    sharing: string;
+    published: string;
+    alreadyShared: string;
+    sourceUnpublished: string;
+    retryShare: string;
+    shareConflict: string;
+    shareUnverified: string;
+    shareUnreadable: string;
+    run: string;
+    version: string;
+    snapshot: string;
+    snapshotLogs: string;
+    optionalLogs: string;
+    publishedLogs: string;
+    checkout: string;
+    loading: string;
+    fileUnavailable: string;
+    noChanges: string;
+  };
   versionPage: {
     versionBranch: string;
     currentVersion: string;
@@ -22,6 +68,22 @@ export interface Messages {
     tags: string;
     commits: string;
     checkoutVersion: string;
+    remoteSync: string;
+    remoteName: string;
+    fetchRemote: string;
+    fetchingRemote: string;
+    fetchedRemote: string;
+    fetchRemoteFailed: string;
+    remoteBranches: string;
+    remoteTags: string;
+    remoteCommitSha: string;
+    checkoutRemoteCommit: string;
+    pushVersion: string;
+    pushVersionTo: (remote: string) => string;
+    pushingVersion: string;
+    pushedVersion: string;
+    pushVersionFailed: string;
+    selectedCommit: string;
     checkout: string;
     refreshing: string;
     refresh: string;
@@ -292,6 +354,60 @@ export interface Messages {
 
 export const messages: Record<LocaleId, Messages> = {
   'zh-CN': {
+    experimentInsight: {
+      title: 'Insight 会话',
+      status: {
+        'not-uploaded': '尚未上传',
+        available: '可打开',
+        unauthorized: '已上传，当前账号无权访问',
+        unconfigured: '已上传，请在 Insight 中配置 Context 仓库',
+        'different-lake': '已上传，本机 Insight 使用了不同的 Context 仓库或分支',
+        missing: '已上传，当前 Context 仓库中找不到这条录制',
+        unavailable: '暂时无法检查 Insight 会话，请确认本机 Insight 和 Context 仓库可用',
+      },
+      loading: '正在检查 Insight 会话',
+      upload: '补传 Insight 会话',
+      uploadNotice: '此操作会将所选会话的内容上传到 Insight 配置的 Context 仓库。请确认内容可共享。',
+      session: '会话',
+      submitter: '提交人',
+      cancel: '取消',
+      uploading: '正在上传会话',
+      confirm: '确认上传会话',
+      opening: '正在导入会话',
+      open: '在 Insight 中打开',
+      retry: '重新检查会话',
+      shareHint: '可在「版本 → 团队实验」中打开这条记录并补传 Insight 会话。',
+      linkFailed: '会话已上传至 Insight，但项目引用未保存。请重试同一会话。',
+      conflict: '远端实验的报告、快照或会话引用已变更。请获取远端更新后查看。',
+    },
+    sharedExperiment: {
+      title: '共享实验',
+      team: '团队实验',
+      remote: '项目远端',
+      noRemote: '请先为项目配置 Git 远端。',
+      noExperiments: '此远端没有已获取的团队实验。',
+      unreadable: '无法读取实验',
+      preview: '预览共享',
+      confirm: '确认共享',
+      sharing: '正在共享实验…',
+      published: '实验已共享',
+      alreadyShared: '该实验已共享',
+      sourceUnpublished: '请先将来源工作流分支或版本标签推送到此远端。',
+      retryShare: '远端尚无此实验。解决 Git 错误后，可再次确认共享同一实验。',
+      shareConflict: '共享冲突。同一实验 ID 的远端快照或报告与本地不同，双方记录均已保留。',
+      shareUnverified: '暂时无法核对远端实验。再次确认可重新核对同一实验。',
+      shareUnreadable: '远端已有同一实验 ID，但无法读取其报告。双方记录均已保留。',
+      run: '来源运行',
+      version: '来源工作流版本',
+      snapshot: '实验快照',
+      snapshotLogs: '快照内日志（随快照发布）',
+      optionalLogs: '独立日志（勾选后共享）',
+      publishedLogs: '已共享的独立日志',
+      checkout: '打开实验快照',
+      loading: '正在加载…',
+      fileUnavailable: '此文件可在实验快照中查看。',
+      noChanges: '快照中没有变更文件。',
+    },
     providerTesting: '测试中…',
     deleteProvider: '删除',
     openFileHint: '从左侧工作区打开文件',
@@ -472,6 +588,22 @@ export const messages: Record<LocaleId, Messages> = {
       tags: '版本',
       commits: '最近提交',
       checkoutVersion: '检出版本',
+      remoteSync: '远端同步',
+      remoteName: 'Git 远端',
+      fetchRemote: '获取远端更新',
+      fetchingRemote: '正在获取远端更新…',
+      fetchedRemote: '已获取远端更新。',
+      fetchRemoteFailed: '获取失败。',
+      remoteBranches: '远端分支',
+      remoteTags: '远端版本',
+      remoteCommitSha: '所选远端的完整提交 SHA',
+      checkoutRemoteCommit: '按 SHA 检出',
+      pushVersion: '推送所选版本',
+      pushVersionTo: remote => `推送到 ${remote}`,
+      pushingVersion: '正在推送所选版本…',
+      pushedVersion: '已推送所选版本。',
+      pushVersionFailed: '推送失败。',
+      selectedCommit: '所选提交 SHA',
       checkout: '检出到编辑区',
       refreshing: '正在读取 Git 版本…',
       refresh: '刷新版本',
@@ -606,6 +738,64 @@ export const messages: Record<LocaleId, Messages> = {
     add: '添加',
   },
   'en-US': {
+    experimentInsight: {
+      title: 'Insight session',
+      status: {
+        'not-uploaded': 'Not uploaded',
+        available: 'Available to open',
+        unauthorized: 'Uploaded, but this account has no access',
+        unconfigured: 'Uploaded. Configure your Context repository in Insight.',
+        'different-lake': 'Uploaded. Insight is configured for a different Context repository or branch.',
+        missing: 'Uploaded. This recording could not be found in the Context repository.',
+        unavailable: 'Unable to check the session. Check the Insight service and Context repository.',
+      },
+      loading: 'Checking the Insight session',
+      upload: 'Upload Insight session',
+      uploadNotice: 'The selected session will be uploaded to the Context repository configured in Insight.',
+      session: 'Session',
+      submitter: 'Submitter',
+      cancel: 'Cancel',
+      uploading: 'Uploading session',
+      confirm: 'Confirm session upload',
+      opening: 'Importing session',
+      open: 'Open in Insight',
+      retry: 'Check session again',
+      shareHint: 'To upload its Insight session, open this record under Versions → Team experiments.',
+      linkFailed:
+        'The session reached Insight, but the project reference could not be saved. Retry the same session.',
+      conflict:
+        'The remote experiment report, snapshot or session reference changed. Fetch remote updates to review it.',
+    },
+    sharedExperiment: {
+      title: 'Shared experiment',
+      team: 'Team experiments',
+      remote: 'Project remote',
+      noRemote: 'Configure a Git remote for this project first.',
+      noExperiments: 'No team experiments have been fetched from this remote.',
+      unreadable: 'Unable to read experiment',
+      preview: 'Preview sharing',
+      confirm: 'Confirm sharing',
+      sharing: 'Sharing experiment…',
+      published: 'Experiment shared',
+      alreadyShared: 'Experiment already shared',
+      sourceUnpublished: 'Push the source workflow branch or version tag to this remote first.',
+      retryShare: 'The remote has no record of this experiment. Resolve the Git error and confirm sharing again.',
+      shareConflict:
+        'Sharing conflict. The remote has a different snapshot or report for this ID. Both records remain intact.',
+      shareUnverified: 'The remote experiment could not be verified. Confirm again to check the same experiment.',
+      shareUnreadable:
+        'The report on the remote could not be read for this experiment ID. Both records remain intact.',
+      run: 'Source run',
+      version: 'Source workflow version',
+      snapshot: 'Experiment snapshot',
+      snapshotLogs: 'Logs included in the snapshot',
+      optionalLogs: 'Standalone logs (select to share)',
+      publishedLogs: 'Shared standalone logs',
+      checkout: 'Open experiment snapshot',
+      loading: 'Loading…',
+      fileUnavailable: 'Open the experiment snapshot to view this file.',
+      noChanges: 'The snapshot contains no changed files.',
+    },
     providerTesting: 'Testing…',
     deleteProvider: 'Delete',
     openFileHint: 'Open a file from the workspace sidebar',
@@ -794,6 +984,22 @@ export const messages: Record<LocaleId, Messages> = {
       tags: 'Versions',
       commits: 'Recent commits',
       checkoutVersion: 'Check out a version',
+      remoteSync: 'Remote sync',
+      remoteName: 'Git remote',
+      fetchRemote: 'Fetch remote updates',
+      fetchingRemote: 'Fetching remote updates…',
+      fetchedRemote: 'Fetched remote updates.',
+      fetchRemoteFailed: 'Fetch failed.',
+      remoteBranches: 'Remote branches',
+      remoteTags: 'Remote versions',
+      remoteCommitSha: 'Full commit SHA from the selected remote',
+      checkoutRemoteCommit: 'Check out by SHA',
+      pushVersion: 'Push selected version',
+      pushVersionTo: remote => `Push to ${remote}`,
+      pushingVersion: 'Pushing selected version…',
+      pushedVersion: 'Pushed selected version.',
+      pushVersionFailed: 'Push failed.',
+      selectedCommit: 'Selected commit SHA',
       checkout: 'Check out to editor',
       refreshing: 'Loading Git versions…',
       refresh: 'Refresh versions',

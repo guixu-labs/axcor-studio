@@ -1,6 +1,19 @@
-import { app, ipcMain } from 'electron';
+import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import path from 'node:path';
 import { RunEvidenceCollector } from './runEvidence';
+import type { ExperimentShareConfirmation } from '../shared/sharedExperiment';
+import { git, listProjectGitRemotes } from '../workflowCheckout';
+import {
+  assertLiveSharedExperiment,
+  getFetchedSharedExperiment,
+  sharingDestination,
+  updateSharedExperimentInsight,
+} from '../sharedExperiments';
+import {
+  getExperimentInsightStatus,
+  openExperimentInsight,
+  uploadExperimentInsight,
+} from '../observability/experimentInsight';
 import type { ProviderKeyInput } from '../shared/executionBackendIpc';
 import { ExecutionBackendApiError } from './api';
 import type { CreateRunInput, WorkflowVersion } from '../shared/protocol';
@@ -8,6 +21,7 @@ import { probeInsight } from '../observability/insightService';
 import type { InsightTarget } from '../observability/insightView';
 import { subscribeExecutionEvents, unsubscribeExecutionEvents } from './events';
 import {
+  executionWorkspaceSignal,
   getRun,
   getWorkflowRunDetails,
   getSessionRunDetails,
@@ -32,7 +46,19 @@ import {
   testProviderKey,
 } from './http';
 
+async function readyForExperimentInsight(target: InsightTarget, signal: AbortSignal): Promise<boolean> {
+  try {
+    await target.ensureReady();
+    signal.throwIfAborted();
+    return true;
+  } catch {
+    signal.throwIfAborted();
+    return false;
+  }
+}
+
 export function registerExecutionBackendIpc(
+  isWorkbench: (sender: WebContents) => boolean,
   prepareRun: (input: CreateRunInput) => Promise<CreateRunInput>,
   insightTarget: () => InsightTarget,
   localWorkspaceRoot: () => string | undefined,
@@ -43,14 +69,152 @@ export function registerExecutionBackendIpc(
     isRemoteBackend() ? undefined : getWorkflowRunDetails(id),
   );
   app.once('before-quit', () => evidence.close());
-  ipcMain.handle('execution:get-run-evidence', (_event, runId: string, createdAt: string) => {
+  const guard = (event: IpcMainInvokeEvent): void => {
+    if (!isWorkbench(event.sender) || !event.senderFrame || event.senderFrame !== event.sender.mainFrame) {
+      throw new Error('Invalid workspace caller.');
+    }
+  };
+  ipcMain.handle('execution:get-run-evidence', (event, runId: string, createdAt: string) => {
+    guard(event);
     const root = localWorkspaceRoot();
     return root ? evidence.read(root, runId, createdAt) : undefined;
   });
-  ipcMain.handle('execution:commit-experiment', (_event, runId: string, createdAt: string, message: string) => {
+  ipcMain.handle('execution:commit-experiment', (event, runId: string, createdAt: string, message: string) => {
+    guard(event);
     const root = localWorkspaceRoot();
     if (!root || isRemoteBackend()) throw new Error('Experiment commits require a local workspace.');
     return evidence.commitExperiment(root, runId, createdAt, message);
+  });
+  function experimentWorkspace(): string {
+    const root = localWorkspaceRoot();
+    if (!root || isRemoteBackend()) throw new Error('Sharing experiments requires a local workspace.');
+    return root;
+  }
+  ipcMain.handle('execution:experiment-remotes', event => {
+    guard(event);
+    return listProjectGitRemotes(experimentWorkspace());
+  });
+  ipcMain.handle('execution:preview-experiment', (event, runId: string, createdAt: string, remote: string) => {
+    guard(event);
+    const root = experimentWorkspace();
+    return evidence.shareExperiment(
+      root,
+      runId,
+      createdAt,
+      remote,
+      () => getRun(runId, workflowVersionLookup()),
+      () => experimentWorkspace() === root,
+    );
+  });
+  ipcMain.handle(
+    'execution:share-experiment',
+    (event, runId: string, createdAt: string, remote: string, confirmation: ExperimentShareConfirmation) => {
+      guard(event);
+      if (!confirmation) throw new Error('Review and confirm the sharing preview first.');
+      const root = experimentWorkspace();
+      return evidence.shareExperiment(
+        root,
+        runId,
+        createdAt,
+        remote,
+        () => getRun(runId, workflowVersionLookup()),
+        () => experimentWorkspace() === root,
+        confirmation,
+      );
+    },
+  );
+  ipcMain.handle(
+    'execution:experiment-insight-details',
+    async (event, remote: string, id: string, tip: string, retry = false) => {
+      guard(event);
+      const root = experimentWorkspace();
+      const signal = executionWorkspaceSignal();
+      const record = await getFetchedSharedExperiment(root, remote, id, tip);
+      signal.throwIfAborted();
+      if (record.insight) {
+        const target = insightTarget();
+        if (retry === true && !(await readyForExperimentInsight(target, signal))) {
+          return { status: 'unavailable', canUpload: false };
+        }
+        const status = await getExperimentInsightStatus(target.url, record.insight, signal);
+        return { status, canUpload: false };
+      }
+      if (record.insightUnreadable) return { status: 'unavailable', canUpload: false };
+      const canUpload = Boolean(await evidence.authoredExperiment(root, record.report));
+      signal.throwIfAborted();
+      return { status: 'not-uploaded', canUpload };
+    },
+  );
+  ipcMain.handle('execution:prepare-experiment-insight', async (event, remote: string, id: string, tip: string) => {
+    guard(event);
+    const root = experimentWorkspace();
+    const signal = executionWorkspaceSignal();
+    const record = await getFetchedSharedExperiment(root, remote, id, tip);
+    const local = await evidence.authoredExperiment(root, record.report);
+    if (!local || record.insight || record.insightUnreadable) {
+      throw new Error('Choose an experiment you shared without an Insight reference.');
+    }
+    signal.throwIfAborted();
+    let sessionId = local.runId;
+    if (!local.sessionEnded) {
+      const sessions = await getRunSessions(local.runId);
+      const member = sessions.find(session => session.role === 'executor') ?? sessions[0];
+      if (!member) throw new Error('This workflow run has no recorded session to upload.');
+      sessionId = member.session_id;
+    }
+    const submitter = await git(root, ['config', '--get', 'user.name']).catch(() => '');
+    signal.throwIfAborted();
+    return { sessionId, submitter };
+  });
+  ipcMain.handle(
+    'execution:upload-experiment-insight',
+    async (event, remote: string, id: string, tip: string, sessionId: string, submitter: string) => {
+      guard(event);
+      const root = experimentWorkspace();
+      const signal = executionWorkspaceSignal();
+      const record = await getFetchedSharedExperiment(root, remote, id, tip);
+      const local = await evidence.authoredExperiment(root, record.report);
+      if (!local || record.insight || record.insightUnreadable) {
+        throw new Error('Choose an experiment you shared without an Insight reference.');
+      }
+      signal.throwIfAborted();
+      const destination = await sharingDestination(root, remote);
+      const validSession = local.sessionEnded
+        ? sessionId === local.runId
+        : (await getRunSessions(local.runId)).some(session => session.session_id === sessionId);
+      if (!validSession) throw new Error('The selected session no longer belongs to this experiment.');
+      const target = insightTarget();
+      await target.ensureReady();
+      signal.throwIfAborted();
+      const reference = await uploadExperimentInsight(
+        target.url,
+        id,
+        submitter,
+        () => importSessionToInsight(sessionId, target.url, true),
+        signal,
+        () => assertLiveSharedExperiment(root, remote, record, destination, signal),
+      );
+      try {
+        return await updateSharedExperimentInsight(root, remote, record, reference, signal, destination);
+      } catch (error) {
+        signal.throwIfAborted();
+        if (error instanceof Error && error.message.includes('AXCOR_EXPERIMENT_CONFLICT')) throw error;
+        throw new Error(
+          'AXCOR_EXPERIMENT_INSIGHT_LINK_FAILED: ' +
+            'Insight upload completed, but the project reference could not be saved.',
+        );
+      }
+    },
+  );
+  ipcMain.handle('execution:open-experiment-insight', async (event, remote: string, id: string, tip: string) => {
+    guard(event);
+    const signal = executionWorkspaceSignal();
+    const record = await getFetchedSharedExperiment(experimentWorkspace(), remote, id, tip);
+    signal.throwIfAborted();
+    if (!record.insight) return { status: 'not-uploaded' };
+    const target = insightTarget();
+    if (!(await readyForExperimentInsight(target, signal))) return { status: 'unavailable' };
+    return openExperimentInsight(target.url, record.insight, signal);
   });
   ipcMain.handle('execution:start-run', async (_event, input: CreateRunInput) => {
     const prepared = await prepareRun(input);

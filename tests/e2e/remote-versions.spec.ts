@@ -1,0 +1,154 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { expect, test } from '@playwright/test';
+import type { Page } from 'playwright';
+import { launchWorkbench, workbenchPage } from './launch';
+
+function git(root: string, ...args: string[]): string {
+  return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+}
+
+const versions = (page: Page) => page.getByRole('button', { name: '版本', exact: true });
+const pickVersion = (page: Page, name: string) => page.getByRole('radio', { name, exact: true });
+
+test('publishes versions in one Studio clone and fetches and reopens them in another', async () => {
+  test.setTimeout(60_000);
+  const directory = test.info().outputPath('repositories');
+  await fs.mkdir(directory, { recursive: true });
+  const remote = path.join(directory, 'remote.git');
+  const author = path.join(directory, 'author');
+  const reviewer = path.join(directory, 'reviewer');
+  git(directory, 'init', '--bare', '--initial-branch=main', remote);
+  git(directory, 'clone', remote, author);
+  git(author, 'config', 'user.name', 'Axcor fixture');
+  git(author, 'config', 'user.email', 'fixture@example.test');
+  await fs.writeFile(path.join(author, 'workflow.yaml'), 'workflow: original\n');
+  git(author, 'add', '.');
+  git(author, 'commit', '-m', 'Original workflow');
+  git(author, 'push', 'origin', 'main');
+  git(directory, 'clone', remote, reviewer);
+  git(author, 'switch', '-c', 'candidate');
+  await fs.writeFile(path.join(author, 'workflow.yaml'), 'workflow: candidate\n');
+  git(author, 'commit', '-am', 'Candidate workflow');
+  git(author, 'tag', '-a', 'v2', '-m', 'Release candidate');
+  git(author, 'config', 'push.followTags', 'true');
+  git(author, 'branch', 'protected');
+  git(reviewer, 'tag', 'v2');
+  const commit = git(author, 'rev-parse', 'HEAD');
+
+  const authorApp = await launchWorkbench({
+    args: ['--no-sandbox', `--user-data-dir=${test.info().outputPath('author-profile')}`],
+    workspace: author,
+  });
+  try {
+    const page = await workbenchPage(authorApp);
+    await authorApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 640));
+    await versions(page).click();
+    const push = page.getByRole('button', { name: '推送所选版本' });
+    await expect(push).toBeDisabled();
+    await pickVersion(page, 'candidate').check();
+    await push.click();
+    await expect(page.getByText('已推送所选版本。')).toBeVisible();
+    expect(git(remote, 'rev-parse', 'refs/heads/candidate')).toBe(commit);
+    expect(git(remote, 'tag', '--list')).toBe('');
+
+    await pickVersion(page, 'v2').check();
+    await push.click();
+    await expect(page.getByText('已推送所选版本。')).toBeVisible();
+    expect(git(remote, 'rev-parse', 'refs/tags/v2^{commit}')).toBe(commit);
+
+    const hook = path.join(remote, 'hooks', 'pre-receive');
+    const rejection =
+      'Protected branch: request write access from the repository maintainers before pushing. ' +
+      'Additional policy context: '.repeat(12) +
+      'Open a pull request for review.';
+    await fs.writeFile(hook, `#!/bin/sh\nprintf '%s\\n' '${rejection}' >&2\nexit 1\n`, { mode: 0o700 });
+    await pickVersion(page, 'protected').check();
+    await push.click();
+    const alert = page.getByRole('alert');
+    await expect(alert).toContainText('推送失败。');
+    await expect(alert).toContainText(rejection);
+    expect(await alert.evaluate(element => element.scrollWidth)).toBe(
+      await alert.evaluate(element => element.clientWidth),
+    );
+    expect(git(remote, 'branch', '--list', 'protected')).toBe('');
+
+    await fs.unlink(hook);
+    git(author, 'push', 'origin', 'candidate:refs/heads/main');
+    await pickVersion(page, 'main').check();
+    await push.click();
+    await expect(alert).toContainText('non-fast-forward');
+    expect(git(remote, 'rev-parse', 'refs/heads/main')).toBe(commit);
+  } finally {
+    await authorApp.close();
+  }
+
+  const workflow = path.join(reviewer, 'workflow.yaml');
+  await fs.writeFile(workflow, 'workflow: staged\n');
+  git(reviewer, 'add', 'workflow.yaml');
+  await fs.writeFile(workflow, 'workflow: unstaged\n');
+  const status = git(reviewer, 'status', '--porcelain');
+  const reviewerApp = await launchWorkbench({
+    args: ['--no-sandbox', `--user-data-dir=${test.info().outputPath('reviewer-profile')}`],
+    workspace: reviewer,
+  });
+  try {
+    const page = await workbenchPage(reviewerApp);
+    await versions(page).click();
+    await page.getByRole('button', { name: '获取远端更新' }).click();
+    await expect(page.getByText('已获取远端更新。')).toBeVisible();
+    expect(git(reviewer, 'rev-parse', 'refs/tags/v2')).toBe(git(reviewer, 'rev-parse', 'HEAD'));
+    expect(git(reviewer, 'status', '--porcelain')).toBe(status);
+    expect(git(reviewer, 'show', ':workflow.yaml')).toBe('workflow: staged');
+    expect(await fs.readFile(workflow, 'utf8')).toBe('workflow: unstaged\n');
+
+    async function checkout(name: string): Promise<string> {
+      await pickVersion(page, name).check();
+      await expect(page.getByText(commit, { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: '检出到编辑区' }).click();
+      await expect(page.getByRole('button', { name: '工作台', exact: true })).toHaveAttribute('aria-current', 'page');
+      const root = await page.evaluate(async () => (await window.workbench.getWorkspace())?.root);
+      expect(root).toBeTruthy();
+      return root!;
+    }
+
+    const workbench = page.getByRole('button', { name: '工作台', exact: true });
+    await workbench.click();
+    await page.getByRole('button', { name: 'workflow.yaml', exact: true }).click();
+    await page.locator('.monaco-editor').click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.insertText('workflow: unsaved');
+    await expect(page.locator('.view-lines')).toContainText('workflow: unsaved');
+    await versions(page).click();
+    await pickVersion(page, 'origin/candidate').check();
+    await page.getByRole('button', { name: '检出到编辑区' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: '请先保存或关闭有未保存改动的编辑器。' })).toBeVisible();
+    expect(await fs.readFile(workflow, 'utf8')).toBe('workflow: unstaged\n');
+
+    await workbench.click();
+    await expect(page.locator('.view-lines')).toContainText('workflow: unsaved');
+    await page.getByRole('button', { name: '关闭 workflow.yaml', exact: true }).click();
+    await page.getByRole('button', { name: '不保存', exact: true }).click();
+    await versions(page).click();
+    const branchRoot = await checkout('origin/candidate');
+    expect(branchRoot).not.toBe(await fs.realpath(reviewer));
+    expect(git(branchRoot, 'rev-parse', 'HEAD')).toBe(commit);
+    expect(await fs.readFile(path.join(branchRoot, 'workflow.yaml'), 'utf8')).toBe('workflow: candidate\n');
+    await versions(page).click();
+    expect(await checkout('origin/v2')).toBe(branchRoot);
+    await versions(page).click();
+    expect(await checkout(commit.slice(0, 12) + ' Candidate workflow')).toBe(branchRoot);
+    await versions(page).click();
+    const sha = page.getByRole('textbox', { name: '所选远端的完整提交 SHA' });
+    const checkoutBySha = page.getByRole('button', { name: '按 SHA 检出' });
+    await sha.fill(commit.slice(0, 12));
+    await expect(checkoutBySha).toBeDisabled();
+    await sha.fill(commit);
+    await checkoutBySha.click();
+    await expect(workbench).toHaveAttribute('aria-current', 'page');
+    expect(await page.evaluate(async () => (await window.workbench.getWorkspace())?.root)).toBe(branchRoot);
+  } finally {
+    await reviewerApp.close();
+  }
+});

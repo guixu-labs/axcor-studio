@@ -2357,6 +2357,18 @@ h3.settings-field-title {
 .version-ref-choice {
   cursor: pointer;
 }
+.version-selected-commit {
+  margin-block: 6px;
+}
+.version-selected-commit code {
+  display: block;
+  color: var(--text);
+  user-select: text;
+}
+.version-push-button,
+.versions-content .sidebar-button + .sidebar-notice {
+  margin-top: 6px;
+}
 .version-checkout-options {
   display: grid;
   min-width: 0;
@@ -2373,4 +2385,21 @@ h3.settings-field-title {
   max-height: 156px;
   overflow: auto;
   scrollbar-width: thin;
+}
+.shared-experiment-dialog {
+  width: min(680px, calc(100vw - 40px));
+  overflow-wrap: anywhere;
+}
+.shared-experiment-scroll {
+  max-height: 55vh;
+  overflow: auto;
+}
+.shared-experiment-dialog form:has(.shared-experiment-error) .shared-experiment-scroll {
+  max-height: 40vh;
+}
+.shared-experiment-dialog p.shared-experiment-error {
+  max-height: 17vh;
+}
+.shared-experiment-metadata dd {
+  margin: 0 0 6px;
 }

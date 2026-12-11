@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import {
   checkoutWorkspaceVersion,
   commitWorkspaceVersion,
+  fetchProjectGitRemote,
   initWorkspaceGit,
   listWorkspaceVersions,
   prepareGitCheckout,
@@ -143,7 +144,7 @@ test('lists an unborn branch and retains versions on other refs', async t => {
   assert.deepEqual(await listWorkspaceVersions(repo), {
     commit: null,
     branch: 'draft',
-    refs: [{ kind: 'branch', name: 'main' }],
+    refs: [{ kind: 'branch', name: 'main', commit }],
     commits: [{ commit, subject: 'first' }],
     changes: [],
   });
@@ -294,4 +295,62 @@ test('removes a checkout when Git attributes change the workflow file bytes', as
     1,
   );
   assert.deepEqual(await readdir(storage), []);
+});
+
+test('refreshes and prunes fetched refs without changing previously opened worktrees', async t => {
+  const scratch = await mkdtemp(path.join(await realpath(tmpdir()), 'axcor-fetched-refs-'));
+  t.after(() => rm(scratch, { recursive: true, force: true }));
+  const origin = path.join(scratch, 'remote.git');
+  const author = path.join(scratch, 'author');
+  const reviewer = path.join(scratch, 'reviewer');
+  const storage = path.join(scratch, 'worktrees');
+  git(scratch, 'init', '--bare', '--initial-branch=main', origin);
+  git(scratch, 'clone', origin, author);
+  git(author, 'config', 'user.name', 'Fixture');
+  git(author, 'config', 'user.email', 'fixture@example.test');
+  await writeFile(path.join(author, 'workflow.yaml'), 'workflow: base');
+  git(author, 'add', '.');
+  git(author, 'commit', '-m', 'Base');
+  git(author, 'push', 'origin', 'main');
+  git(scratch, 'clone', origin, reviewer);
+
+  git(author, 'switch', '-c', 'candidate');
+  await writeFile(path.join(author, 'workflow.yaml'), 'workflow: first');
+  git(author, 'commit', '-am', 'First candidate');
+  const first = git(author, 'rev-parse', 'HEAD');
+  git(author, 'tag', 'v1');
+  git(author, 'push', 'origin', 'candidate', 'refs/tags/v1');
+  await fetchProjectGitRemote(reviewer, 'origin');
+  const checkout = await checkoutWorkspaceVersion(reviewer, 'remote-branch', 'candidate', storage, 'origin', first);
+
+  await writeFile(path.join(author, 'workflow.yaml'), 'workflow: second');
+  git(author, 'commit', '-am', 'Second candidate');
+  const second = git(author, 'rev-parse', 'HEAD');
+  git(author, 'push', 'origin', 'candidate', ':refs/tags/v1');
+  await fetchProjectGitRemote(reviewer, 'origin');
+  const versions = await listWorkspaceVersions(reviewer);
+  assert.deepEqual(
+    versions?.remotes?.[0]?.refs.filter(ref => ref.name !== 'main'),
+    [{ kind: 'remote-branch', name: 'candidate', commit: second }],
+  );
+  await assert.rejects(
+    checkoutWorkspaceVersion(reviewer, 'remote-branch', 'candidate', storage, 'origin', first),
+    /selected Git version changed/,
+  );
+  assert.equal(await readFile(path.join(checkout, 'workflow.yaml'), 'utf8'), 'workflow: first');
+  assert.equal(await checkoutWorkspaceVersion(reviewer, 'remote-commit', first, storage, 'origin'), checkout);
+
+  git(reviewer, 'replace', first, second);
+  await writeFile(path.join(checkout, 'workflow.yaml'), 'reviewer draft');
+  const experiment = await checkoutWorkspaceVersion(reviewer, 'commit', first, storage, 'origin', first, true);
+  assert.notEqual(experiment, checkout);
+  assert.equal(await readFile(path.join(experiment, 'workflow.yaml'), 'utf8'), 'workflow: first');
+  assert.equal(await readFile(path.join(checkout, 'workflow.yaml'), 'utf8'), 'reviewer draft');
+
+  git(author, 'push', 'origin', ':refs/heads/candidate');
+  await fetchProjectGitRemote(reviewer, 'origin');
+  await assert.rejects(
+    checkoutWorkspaceVersion(reviewer, 'remote-commit', first, storage, 'origin'),
+    /not in a fetched branch or version tag/,
+  );
 });

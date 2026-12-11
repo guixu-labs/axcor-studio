@@ -40,6 +40,10 @@ async function mapRecordedRun(record: BackendRun, lookup?: WorkflowVersionLookup
 let remote: { url?: string } | undefined;
 let requests = new AbortController();
 
+export function executionWorkspaceSignal(): AbortSignal {
+  return requests.signal;
+}
+
 function invalidateRequests(): void {
   requests.abort();
   requests = new AbortController();
@@ -308,7 +312,11 @@ export async function injectSessionPrompt(runId: string, sessionId: string, prom
   );
 }
 
-export async function importSessionToInsight(sessionId: string, insightUrl: string): Promise<InsightImportResult> {
+export async function importSessionToInsight(
+  sessionId: string,
+  insightUrl: string,
+  requireFramework = false,
+): Promise<InsightImportResult> {
   const signal = requests.signal;
   const sessionPath = `/api/v1/sessions/${encodeURIComponent(sessionId)}`;
   const transcript = await backendRequest<{
@@ -322,13 +330,13 @@ export async function importSessionToInsight(sessionId: string, insightUrl: stri
     throw error;
   });
   signal.throwIfAborted();
-  if (transcript === undefined) {
+  if (transcript === undefined || (requireFramework && transcript.ok === false)) {
     const session = await backendRequest<{ native_session_id?: string }>('GET', sessionPath);
     signal.throwIfAborted();
     if (!session?.native_session_id) {
       return { ok: false, error: 'Axcor 尚未记录此会话的原生会话 ID。' };
     }
-    return findInsightSession(insightUrl, session.native_session_id, signal);
+    return findInsightSession(insightUrl, session.native_session_id, signal, requireFramework);
   }
   if (transcript?.ok === false) return { ok: false, error: transcript.error };
   if (!transcript?.ok || !transcript.source || !transcript.sessionId || !transcript.filePath) {

@@ -24,6 +24,9 @@ test.describe('run configuration', () => {
   let sessionStops: number;
   let fullCommit: string;
   let originalBranch: string;
+  let uploadedSession: string | undefined;
+  let lakeReadDenied: boolean;
+  let lakeImports: number;
 
   test.beforeAll(async () => {
     workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-run-params-'));
@@ -40,6 +43,7 @@ test.describe('run configuration', () => {
       ].join('\n'),
     );
     await fs.writeFile(path.join(workspaceDir, 'notes.md'), '# Not a workflow\n');
+    await fs.writeFile(path.join(workspaceDir, '.gitignore'), 'standalone.log\n');
     const git = (...args: string[]) =>
       execFileSync('git', ['-C', workspaceDir, ...args], { encoding: 'utf8' }).trim();
     git('init', '-q');
@@ -74,6 +78,58 @@ test.describe('run configuration', () => {
           body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
         } catch {
           /* keep empty */
+        }
+        const fixtureReply = (value: unknown) => res.end(JSON.stringify(value));
+        if (req.url === '/api/observe/data?pageSize=1') {
+          fixtureReply({ items: [] });
+          return;
+        }
+        if (req.url === '/api/settings/lake-config') {
+          fixtureReply({ configured: true, address: 'https://lake.example.test/context', branch: 'main' });
+          return;
+        }
+        if (req.url === '/api/v1/sessions/sess-exec/transcript-source') {
+          fixtureReply({
+            ok: true,
+            source: 'claude-jsonl',
+            sessionId: 'portable-session',
+            filePath: '/author-only/run.jsonl',
+          });
+          return;
+        }
+        if (req.url === '/api/ingest/import-file') {
+          fixtureReply({ imported: true, taskId: body.sessionId, framework: 'claude-code' });
+          return;
+        }
+        if (req.url === '/api/ingest/lake') {
+          if (body.action === 'upload') {
+            uploadedSession = String(body.taskId);
+            fixtureReply({ sid: uploadedSession, folder: uploadedSession + '.native/' });
+            return;
+          }
+          if (body.action === 'test') {
+            fixtureReply(
+              lakeReadDenied ? { success: false, message: 'fatal: Authentication failed' } : { success: true },
+            );
+            return;
+          }
+          if (body.action === 'list') {
+            fixtureReply({ sessions: uploadedSession ? [{ sid: uploadedSession, recording: 'native' }] : [] });
+            return;
+          }
+          if (body.action === 'import') {
+            lakeImports += 1;
+            fixtureReply({
+              result: { query: 'Fixture prompt' },
+              insightUrl: '/run/solo:' + uploadedSession + '?framework=claude-code',
+            });
+            return;
+          }
+        }
+        if (req.url === '/run/solo:portable-session?framework=claude-code') {
+          res.setHeader('Content-Type', 'text/html');
+          res.end('<h1>Shared Insight fixture</h1>');
+          return;
         }
         if (req.method === 'POST' && req.url === '/api/v1/runs') {
           capturedBodies.push(body);
@@ -189,7 +245,12 @@ test.describe('run configuration', () => {
             work_dir: workDir,
             max_parallel: null,
             pause_reason: null,
-            created_at: '2026-11-03T12:00:00+00:00',
+            created_at:
+              postedLabel === 'share-passed'
+                ? '2026-11-03T12:00:10+00:00'
+                : postedLabel === 'share-failed'
+                  ? '2026-11-03T12:00:20+00:00'
+                  : '2026-11-03T12:00:00+00:00',
             finished_at: isolated ? '2026-11-03T12:01:00+00:00' : null,
             reopened_at: null,
             error: null,
@@ -202,18 +263,19 @@ test.describe('run configuration', () => {
             res.end(
               JSON.stringify({
                 run: record,
-                sessions: isolated
-                  ? []
-                  : [
-                      {
-                        session_id: 'sess-exec',
-                        role: 'executor',
-                        context: null,
-                        state: 'running',
-                        stop_reason: null,
-                        in_flight: true,
-                      },
-                    ],
+                sessions:
+                  isolated && postedLabel !== 'share-failed'
+                    ? []
+                    : [
+                        {
+                          session_id: 'sess-exec',
+                          role: 'executor',
+                          context: null,
+                          state: isolated ? 'stopped' : 'running',
+                          stop_reason: null,
+                          in_flight: !isolated,
+                        },
+                      ],
               }),
             );
           }
@@ -240,10 +302,14 @@ test.describe('run configuration', () => {
     sessionState = 'running';
     sessionReplies = [];
     sessionStops = 0;
+    uploadedSession = undefined;
+    lakeReadDenied = false;
+    lakeImports = 0;
     app = await launchWorkbench({
       args: ['--no-sandbox', `--user-data-dir=${test.info().outputPath('profile')}`],
       workspace: workspaceDir,
       executionUrl: executionBackendUrl,
+      insightPort: Number(new URL(executionBackendUrl).port),
     });
     window = await workbenchPage(app);
     window.on('pageerror', error => console.error(`[renderer:error] ${error.message}`));
@@ -420,6 +486,249 @@ test.describe('run configuration', () => {
     await window.getByText('运行产物', { exact: true }).click();
     await expect(panel).toBeHidden();
   });
+
+  for (const acceptance of ['passed', 'failed'] as const) {
+    test(`shares a ${acceptance} experiment with a second clone`, async () => {
+      const fixture = await fs.mkdtemp(path.join(os.tmpdir(), 'axcor-shared-'));
+      const bare = path.join(fixture, 'project.git');
+      const clone = path.join(fixture, 'reviewer');
+      const git = (root: string, ...args: string[]) =>
+        execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
+      let reviewer: ElectronApplication | undefined;
+      try {
+        git(fixture, 'init', '--bare', '-q', bare);
+        git(workspaceDir, 'remote', 'add', 'sharing', bare);
+        git(workspaceDir, 'push', 'sharing', fullCommit + ':refs/heads/candidate');
+        git(fixture, 'clone', '-q', '-b', 'candidate', bare, clone);
+        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 640));
+        await window.getByRole('button', { name: '运行', exact: true }).click();
+        await window.getByLabel('运行文件', { exact: true }).fill('workflow.yaml');
+        await window.getByLabel('运行名称').fill('share-' + acceptance);
+        await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
+        const command = [
+          'printf acceptance-output',
+          'printf artifact > acceptance.log',
+          'printf new > added.txt',
+          'printf optional-content > standalone.log',
+          'rm workflow.yaml',
+          `exit ${acceptance === 'passed' ? 0 : 1}`,
+        ].join('; ');
+        await window.getByRole('textbox', { name: /验收测试命令/ }).fill(command);
+        await window.getByRole('button', { name: '运行工作流' }).click();
+        const panel = window.getByRole('region', { name: '运行产物详情' });
+        await panel.getByRole('button', { name: '提交实验记录', exact: true }).click();
+        const save = window.getByRole('dialog', { name: '提交实验记录' });
+        await save.getByRole('textbox', { name: '提交说明' }).fill('共享验收实验');
+        await save.getByRole('button', { name: '提交实验记录', exact: true }).click();
+        await expect(save).toBeHidden();
+        await panel.getByRole('button', { name: '共享实验', exact: true }).click();
+        const share = window.getByRole('dialog', { name: '共享实验' });
+        await share.getByRole('button', { name: '预览共享' }).click();
+        await expect(share.getByRole('alert')).toContainText('请先将来源工作流分支或版本标签推送到此远端');
+        git(workspaceDir, 'push', 'sharing', 'HEAD:refs/heads/candidate');
+        await share.getByRole('button', { name: '预览共享' }).click();
+        await expect(share).toContainText('acceptance-output');
+        await expect(share).toContainText('acceptance.log');
+        await expect(share).toContainText('added.txt');
+        await expect(share).toContainText('workflow.yaml');
+        const optionalLog = share.getByRole('checkbox', { name: 'standalone.log' });
+        await expect(optionalLog).not.toBeChecked();
+        if (acceptance === 'passed') await optionalLog.check();
+        expect(git(bare, 'branch', '--list', 'experiments/*')).toBe('');
+        if (acceptance === 'passed') {
+          const hook = path.join(bare, 'hooks', 'pre-receive');
+          const reason = 'fixture-policy-violation-'.repeat(32);
+          await fs.writeFile(hook, '#!/bin/sh\nprintf "%s\\n" "' + reason + '" >&2\nexit 1\n', { mode: 0o755 });
+          await share.getByRole('button', { name: '确认共享' }).click();
+          await expect(share.getByRole('alert')).toContainText('远端尚无此实验');
+          await expect(share.getByRole('alert')).toContainText(reason);
+          await expect(share.getByRole('button', { name: '确认共享' })).toBeInViewport();
+          expect(await share.evaluate(node => node.scrollWidth)).toBeLessThanOrEqual(
+            (await share.boundingBox())!.width,
+          );
+          expect(git(bare, 'branch', '--list', 'experiments/*')).toBe('');
+          await fs.unlink(hook);
+        }
+        const confirm = share.getByRole('button', { name: '确认共享' });
+        if (acceptance === 'passed') {
+          // Let Git update the real remote before discarding its successful response.
+          const bin = path.join(fixture, 'bin');
+          const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+          await fs.mkdir(bin);
+          await fs.writeFile(
+            path.join(bin, 'git'),
+            [
+              '#!/bin/sh',
+              'for arg do',
+              '  case "$arg" in',
+              '    --force-with-lease=refs/heads/experiments/*)',
+              '      "$AXCOR_TEST_REAL_GIT" "$@" >/dev/null 2>&1 || exit $?',
+              '      echo "Fixture lost the push response" >&2',
+              '      exit 1 ;;',
+              '  esac',
+              'done',
+              'exec "$AXCOR_TEST_REAL_GIT" "$@"',
+              '',
+            ].join('\n'),
+            { mode: 0o755 },
+          );
+          const gitPath = await app.evaluate(
+            (_electron, { bin, realGit }) => {
+              const previous = process.env.PATH;
+              process.env.AXCOR_TEST_REAL_GIT = realGit;
+              process.env.PATH = bin + ':' + previous;
+              return previous;
+            },
+            { bin, realGit },
+          );
+          try {
+            await confirm.click();
+            await expect(share.getByRole('status')).toHaveText('该实验已共享');
+          } finally {
+            await app.evaluate((_electron, gitPath) => {
+              process.env.PATH = gitPath;
+              delete process.env.AXCOR_TEST_REAL_GIT;
+            }, gitPath);
+          }
+
+          const [ref] = git(bare, 'for-each-ref', '--format=%(refname)', 'refs/heads/experiments/').split('\n');
+          expect(ref).toMatch(/^refs\/heads\/experiments\/[a-f0-9]{64}$/);
+          const tip = git(bare, 'rev-parse', ref);
+          const localBranch = await panel.getByText(/^experiments\/run-params-1-/).innerText();
+          const localSnapshot = git(workspaceDir, 'rev-parse', localBranch);
+          git(bare, 'update-ref', '-d', 'refs/heads/candidate');
+          await share.getByRole('button', { name: '完成' }).click();
+          await panel.getByRole('button', { name: '共享实验', exact: true }).click();
+          await share.getByRole('button', { name: '预览共享' }).click();
+          await expect(optionalLog).not.toBeChecked();
+          await confirm.click();
+          await expect(share.getByRole('alert')).toContainText('共享冲突');
+          await optionalLog.check();
+          await confirm.click();
+          await expect(share.getByRole('status')).toHaveText('该实验已共享');
+          expect(git(bare, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads/experiments/')).toBe(
+            ref + ' ' + tip,
+          );
+          expect(git(workspaceDir, 'rev-parse', localBranch)).toBe(localSnapshot);
+          git(workspaceDir, 'push', 'sharing', 'HEAD:refs/heads/candidate');
+        } else {
+          await confirm.click();
+          await expect(share.getByRole('status')).toContainText('实验已共享');
+        }
+        expect(git(workspaceDir, 'status', '--porcelain')).toBe('');
+
+        reviewer = await launchWorkbench({
+          args: ['--no-sandbox', `--user-data-dir=${test.info().outputPath('reviewer-profile')}`],
+          workspace: acceptance === 'passed' ? clone : path.join(clone, 'historical'),
+          executionUrl: executionBackendUrl,
+          insightPort: Number(new URL(executionBackendUrl).port),
+        });
+        const page = await workbenchPage(reviewer);
+        await page.getByRole('button', { name: '版本', exact: true }).click();
+        await page.getByRole('button', { name: '获取远端更新' }).click();
+        await page.getByRole('button', { name: 'run-params-1', exact: true }).click();
+        const report = page.getByRole('dialog', { name: '共享实验' });
+        await expect(report).toContainText(acceptance === 'passed' ? '成功' : '失败');
+        await expect(report).toContainText('acceptance-output');
+        await expect(report).toContainText('added.txt');
+        await report.getByText('notes.md', { exact: true }).click();
+        await expect(report.getByText('# Workflow output', { exact: true })).toBeVisible();
+        if (acceptance === 'passed') {
+          await report.getByText('standalone.log', { exact: true }).click();
+          await expect(report.getByText('optional-content', { exact: true })).toBeVisible();
+        } else {
+          await expect(report.getByText('standalone.log', { exact: true })).toHaveCount(0);
+          await expect(report.getByText('尚未上传', { exact: true })).toBeVisible();
+          await expect(report.getByRole('button', { name: '补传 Insight 会话' })).toHaveCount(0);
+          await report.getByRole('button', { name: '完成', exact: true }).click();
+
+          const ref = git(bare, 'for-each-ref', '--format=%(refname)', 'refs/heads/experiments');
+          const reportBlob = git(bare, 'rev-parse', ref + ':report.json');
+          const snapshot = git(bare, 'rev-parse', ref + '^');
+          await share.getByRole('button', { name: '完成', exact: true }).click();
+          await window.getByRole('button', { name: '版本', exact: true }).click();
+          await window.getByRole('button', { name: '获取远端更新' }).click();
+          await window.getByRole('button', { name: 'run-params-1', exact: true }).click();
+          await share.getByRole('button', { name: '补传 Insight 会话' }).click();
+          await expect(share.getByText('sess-exec', { exact: true })).toBeVisible();
+          await expect(share.getByRole('textbox', { name: '提交人' })).toHaveValue('Fixture');
+          const upload = share.getByRole('button', { name: '确认上传会话' });
+          const unlinkedTip = git(bare, 'rev-parse', ref);
+          git(bare, 'update-ref', '-d', ref);
+          await upload.click();
+          await expect(share.getByRole('alert')).toContainText('远端实验的报告、快照或会话引用已变更');
+          expect(uploadedSession).toBeUndefined();
+          git(bare, 'update-ref', ref, unlinkedTip);
+          await upload.click();
+          await expect(share.getByText('可打开', { exact: true })).toBeVisible();
+          expect(uploadedSession).toBe('portable-session');
+          expect(git(bare, 'rev-parse', ref + ':report.json')).toBe(reportBlob);
+          expect(git(bare, 'rev-parse', ref + '^')).toBe(snapshot);
+
+          await page.getByRole('button', { name: '获取远端更新' }).click();
+          await page.getByRole('button', { name: 'run-params-1', exact: true }).click();
+          await expect(report.getByRole('button', { name: '在 Insight 中打开' })).toBeVisible();
+          lakeReadDenied = true;
+          await report.getByRole('button', { name: '在 Insight 中打开' }).click();
+          await expect(report.getByText('已上传，当前账号无权访问')).toBeVisible();
+          await expect(report.getByText('acceptance-output', { exact: true })).toBeVisible();
+          await expect(report.getByRole('button', { name: '打开实验快照' })).toBeEnabled();
+          expect(lakeImports).toBe(0);
+
+          lakeReadDenied = false;
+          await report.getByRole('button', { name: '重新检查会话' }).click();
+          await report.getByRole('button', { name: '在 Insight 中打开' }).click();
+          await expect(page.locator('.insight-pane')).toBeVisible();
+          expect(lakeImports).toBe(1);
+          await expect
+            .poll(() =>
+              reviewer?.evaluate(({ webContents }) =>
+                webContents
+                  .getAllWebContents()
+                  .some(contents => contents.getURL().endsWith('/run/solo:portable-session?framework=claude-code')),
+              ),
+            )
+            .toBe(true);
+          await page.getByRole('button', { name: 'run-params-1', exact: true }).click();
+        }
+        await report.getByRole('button', { name: '打开实验快照' }).click();
+        await expect(page.getByRole('button', { name: '工作台', exact: true })).toHaveAttribute(
+          'aria-current',
+          'page',
+        );
+        const root = await page.evaluate(async () => (await globalThis.window.workbench.getWorkspace())?.root);
+        expect(root).toBeTruthy();
+        expect(root).not.toBe(await fs.realpath(clone));
+        expect(await fs.readFile(path.join(root!, 'added.txt'), 'utf8')).toBe('new');
+        expect(await fs.readFile(path.join(root!, 'acceptance.log'), 'utf8')).toBe('artifact');
+        expect(await fs.readFile(path.join(root!, 'notes.md'), 'utf8')).toBe('# Workflow output\n');
+        await expect(fs.access(path.join(root!, 'workflow.yaml'))).rejects.toMatchObject({ code: 'ENOENT' });
+        await expect(fs.access(path.join(root!, 'standalone.log'))).rejects.toMatchObject({ code: 'ENOENT' });
+        expect(git(clone, 'status', '--porcelain')).toBe('');
+        if (acceptance === 'passed') {
+          const ref = git(bare, 'for-each-ref', '--format=%(refname)', 'refs/heads/experiments/');
+          const snapshot = git(root!, 'rev-parse', 'HEAD');
+          await fs.writeFile(path.join(root!, 'added.txt'), 'reviewer changes');
+          git(workspaceDir, 'push', 'sharing', ':' + ref);
+          await page.getByRole('button', { name: '版本', exact: true }).click();
+          const experiment = page.getByRole('button', { name: 'run-params-1', exact: true });
+          await expect(experiment).toBeVisible();
+          await page.getByRole('button', { name: '获取远端更新' }).click();
+          await expect(experiment).toHaveCount(0);
+          await expect(page.getByText('此远端没有已获取的团队实验。')).toBeVisible();
+          expect(git(root!, 'rev-parse', 'HEAD')).toBe(snapshot);
+          expect(await fs.readFile(path.join(root!, 'added.txt'), 'utf8')).toBe('reviewer changes');
+          expect(await page.evaluate(async () => (await globalThis.window.workbench.getWorkspace())?.root)).toBe(
+            root,
+          );
+        }
+      } finally {
+        await reviewer?.close();
+        git(workspaceDir, 'remote', 'remove', 'sharing');
+        await fs.rm(fixture, { recursive: true, force: true });
+      }
+    });
+  }
 
   async function checkoutVersion(name: string): Promise<string> {
     await window.getByRole('button', { name: '版本', exact: true }).click();

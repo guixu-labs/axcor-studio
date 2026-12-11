@@ -8,6 +8,7 @@ import type { CreateRunInput, Run, WorkflowVersion } from '../shared/protocol';
 import {
   assertCleanWorkspace,
   createExperimentCommit,
+  git,
   prepareGitCheckout,
   removeGitWorktree,
   releaseExperimentTree,
@@ -23,6 +24,13 @@ import {
   type BackendRunDetailResponse,
   type BackendSessionRecord,
 } from './api';
+import {
+  experimentLogLimit,
+  isExperimentLog,
+  previewSharedExperiment,
+  publishSharedExperiment,
+} from '../sharedExperiments';
+import type { ExperimentLog, ExperimentShareConfirmation, SharedExperimentReport } from '../shared/sharedExperiment';
 import { compareSnapshots, snapshotWorkspace, type FileState, type Snapshot } from './evidenceSnapshot';
 
 const testTimeLimit = 5 * 60 * 1000;
@@ -66,7 +74,9 @@ function runTest(command: string, cwd: string, signal: AbortSignal, timeoutMs: n
       timedOut = true;
       stop();
     }, timeoutMs);
-    child.once('error', error => resolve({ status: 'not-run', reason: 'start-failed', detail: error.message }));
+    child.once('error', error =>
+      resolve({ status: 'not-run', reason: 'start-failed', detail: (error as NodeJS.ErrnoException).code }),
+    );
     child.once('close', (exitCode, exitSignal) => {
       clearTimeout(timer);
       signal.removeEventListener('abort', stop);
@@ -96,6 +106,7 @@ interface Capture {
   command: string;
   worktree?: GitWorktree;
   baseCommit?: string;
+  workflowPath?: string;
 }
 
 export class RunEvidenceCollector {
@@ -139,6 +150,7 @@ export class RunEvidenceCollector {
         command: input.evidence.testCommand.trim(),
         worktree: checkout.worktree,
         baseCommit: checkout.version.commit,
+        workflowPath: checkout.version.path,
       };
       this.stop.signal.throwIfAborted();
       submitted = true;
@@ -299,6 +311,43 @@ export class RunEvidenceCollector {
     }
   }
 
+  async authoredExperiment(root: string, report: SharedExperimentReport): Promise<RunEvidence | undefined> {
+    const canonical = await fs.realpath(root);
+    if (this.key(canonical, report.runId, report.runCreatedAt) !== report.id) return;
+    const evidence = await this.read(canonical, report.runId, report.runCreatedAt);
+    if (evidence?.experiment?.state === 'committed' && evidence.experiment.commit === report.snapshotCommit) {
+      return evidence;
+    }
+  }
+
+  async shareExperiment(
+    root: string,
+    runId: string,
+    createdAt: string,
+    remote: string,
+    recoverVersion: () => Promise<Run>,
+    currentWorkspace: () => boolean,
+    confirmation?: ExperimentShareConfirmation,
+  ) {
+    const canonical = await fs.realpath(root);
+    const evidence = await this.read(canonical, runId, createdAt);
+    if (!evidence || evidence.experiment?.state !== 'committed') {
+      throw new Error('Save the local experiment before sharing it.');
+    }
+    const id = this.key(canonical, runId, createdAt);
+    let workflowPath = evidence.workflowPath;
+    if (!workflowPath && !evidence.sessionEnded) {
+      const run = await recoverVersion().catch(() => undefined);
+      const parent = await git(canonical, ['--no-replace-objects', 'rev-parse', evidence.experiment.commit + '^']);
+      if (run?.id === runId && run.createdAt === createdAt && run.workflowVersion?.commit === parent) {
+        workflowPath = run.workflowVersion.path;
+      }
+    }
+    const preview = await previewSharedExperiment(canonical, remote, evidence, id, workflowPath, confirmation);
+    if (!currentWorkspace()) throw new Error('The active workspace changed.');
+    return confirmation === undefined ? preview : publishSharedExperiment(canonical, remote, preview, confirmation);
+  }
+
   close(): void {
     this.stop.abort();
   }
@@ -371,7 +420,7 @@ export class RunEvidenceCollector {
     capture: Capture,
     outcome: NonNullable<RunEvidence['outcome']>,
   ): Promise<void> {
-    const evidence: RunEvidence = { ...pending, state: 'ready', outcome };
+    const evidence: RunEvidence = { ...pending, state: 'ready', outcome, workflowPath: capture.workflowPath };
     try {
       const after = await snapshotWorkspace(capture.directory);
       evidence.capturedAt = new Date().toISOString();
@@ -385,13 +434,21 @@ export class RunEvidenceCollector {
     else if (!evidence.changes) evidence.test = { status: 'not-run', reason: 'capture-failed' };
     else {
       evidence.test = await runTest(capture.command, capture.directory, this.stop.signal, this.testTimeoutMs).catch(
-        (error): EvidenceTest => ({ status: 'not-run', reason: 'start-failed', detail: String(error) }),
+        (error): EvidenceTest => ({
+          status: 'not-run',
+          reason: 'start-failed',
+          detail: (error as NodeJS.ErrnoException).code,
+        }),
       );
     }
 
     if (capture.worktree && capture.baseCommit) {
       try {
         await retainExperimentTree(capture.worktree, key);
+        evidence.standaloneLogs = await collectStandaloneLogs(capture.worktree.directory).catch(error => {
+          console.error('[evidence] could not collect optional standalone logs', error);
+          return [];
+        });
         evidence.experiment = {
           state: 'ready',
           repository: capture.worktree.repository,
@@ -415,4 +472,32 @@ export class RunEvidenceCollector {
       this.active.set(key, { ...evidence, state: 'incomplete', error: String(error) });
     }
   }
+}
+
+async function collectStandaloneLogs(root: string): Promise<ExperimentLog[]> {
+  const ignored = await git(root, ['ls-files', '-z', '--others', '--ignored', '--exclude-standard']);
+  const logs: ExperimentLog[] = [];
+  let remaining = experimentLogLimit;
+  for (const file of ignored.split('\0')) {
+    if (!file || file.length > 4096 || /[\r\n]/.test(file) || !isExperimentLog(file)) continue;
+    const candidate = path.join(root, file);
+    if ((await fs.realpath(candidate).catch(() => '')) !== candidate) continue;
+    const info = await fs.lstat(candidate).catch(() => undefined);
+    if (!info?.isFile() || info.size > remaining) continue;
+    const handle = await fs.open(candidate, 'r').catch(() => undefined);
+    if (!handle) continue;
+    try {
+      const bytes = Buffer.alloc(remaining + 1);
+      const { bytesRead } = await handle.read(bytes);
+      if (bytesRead > remaining) continue;
+      const content = bytes.subarray(0, bytesRead).toString('utf8');
+      if (content.includes('\0') || Buffer.byteLength(content) > remaining) continue;
+      logs.push({ path: file, content });
+      remaining -= Buffer.byteLength(content);
+      if (remaining === 0 || logs.length === 16) break;
+    } finally {
+      await handle.close();
+    }
+  }
+  return logs;
 }
