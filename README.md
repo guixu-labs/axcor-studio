@@ -12,24 +12,15 @@ Axcor Studio 是用于编写、运行和观察工作流的桌面工作台。你�
 
 ### 准备环境
 
-在本地运行时，需要在桌面应用所在的机器上安装以下服务。使用远程工作区时，在服务器上准备运行环境，详见[远程工作区](#远程工作区)。
-
-- **Workflow Controller** 用于执行 Graph 和 Agent 会话。Studio 通过 `workflow-controller serve` 启动 Axcor 内核的 HTTP API。
-- **Context Insight** 用于查看会话轨迹。运行 `npm install -g context-insight` 安装。详见 [Context Insight npm 包](https://www.npmjs.com/package/context-insight)。
-
-自动启动 Context Insight 时，应用会检查当前 PATH、可用 npm 的全局安装目录以及 NVM 的 Node.js 安装目录。本地、SSH 主机和远程 Docker 容器都按服务实际运行的环境查找。
-
-使用 uv 从 [Axcor v0.4.0 发布页](https://github.com/guixu-labs/axcor/releases/tag/v0.4.0) 安装 Workflow Controller 内核和 Graph 插件。此命令使用 Python 3.12。
+从源码启动时，在仓库根目录运行以下命令。需要 Node.js 22.14+、npm、uv 和 curl，uv 会准备 Python 3.12。
 
 ```bash
-axcor_release_url=https://github.com/guixu-labs/axcor/releases/download/v0.4.0
-uv tool install --python 3.12 "$axcor_release_url/workflow_controller_kernel-1.0.0-py3-none-any.whl" \
-  --with "$axcor_release_url/workflow_controller_plugin_graph-0.1.0-py3-none-any.whl"
+bash scripts/prepare-runtime.sh
+npm start
 ```
 
-升级由 uv 管理的旧工具时，可在安装命令中加 `--force` 替换旧的命令入口。确认运行服务的用户能在 `PATH` 找到新命令，并能执行 `workflow-controller serve --help`。如果旧 Controller 仍在运行，先停止它，再连接 Studio。
-
-Studio 自动启动本地 Workflow Controller 时，首次会创建并使用 `~/Axcor Studio` 作为服务工作目录。Controller 从该目录读取可选的 `workflow-controller-config.yaml`，并将日志和运行记录写入该目录下的 `.workflow-controller/`。用户主目录里的旧配置和运行记录保留在原处，需要继续使用时可按当前 Controller 版本单独迁移。
+脚本会检查 Electron，将 Context Insight、Workflow Controller 和 Graph 插件安装到当前工作树的
+`.runtime/`，并首次构建观测页面。`npm start` 使用独立的服务端口和用户数据目录。在启动页选择「打开本地工作区」。
 
 ### 运行第一个 Agent 会话
 
@@ -37,7 +28,7 @@ Studio 自动启动本地 Workflow Controller 时，首次会创建并使用 `~/
 2. 打开「运行 → 运行配置」，选择「Workflow Controller Session」，选定 Agent 运行时和模型。
 3. 输入提示词「只回复 OK」，点击「运行工作流」。在运行列表中打开刚创建的记录，查看状态和事件日志。会话已被 Context Insight 采集或导入后，可以在运行详情点击「在 Insight 中查看」。
 
-Axcor v0.4.0 的 HTTP API 未提供会话转录路径。如果点击后提示 Context Insight 还没有该会话，请先在 Insight 中导入对应工作区的转录文件，再回到 Studio 打开。
+如果旧版 Controller 无法提供会话转录路径，且 Context Insight 还没有该会话，请先在 Insight 中导入对应工作区的转录文件，再回到 Studio 打开。
 
 会话的「高级设置」可以配置系统提示词、评估器、最大迭代，以及 Reviewer 的启用状态、模型、目标、思考模式和 token 预算。Reviewer 模型和思考模式来自当前服务端的供应商验证结果。选择「启用」思考模式后可设置 token 预算。留空的参数由服务端按项目配置解析。
 
@@ -69,7 +60,7 @@ Axcor v0.4.0 的 HTTP API 未提供会话转录路径。如果点击后提示 Co
 
 ### 连接服务器
 
-1. 运行环境：在服务器上使用对应用户按[准备环境](#准备环境)安装 Python 3.12+、Workflow Controller、Context Insight 和所需的 Agent 框架。为 Controller 和 Insight 分别选定端口，共享服务器上应为每位用户分配独立端口。目前只支持从服务器的 `127.0.0.1` 访问。
+1. 运行环境：在服务器上安装 Python 3.12+、Workflow Controller、Context Insight 和所需的 Agent 框架。确认 SSH 用户能通过 `PATH` 找到 `workflow-controller` 和 `context-insight`。为两个服务分别选定端口，共享服务器上应为每位用户分配独立端口。目前只支持从服务器的 `127.0.0.1` 访问。
 2. 首次连接前，在终端核验服务器主机密钥，确认可用密钥或密码登录，并确认 SSH 服务端允许本地端口转发。桌面应用使用本机的 `known_hosts` 和 SSH 配置，包括跳板机设置，并默认使用 SSH 配置或密钥认证。
 3. 在启动页选择「打开远程工作区」，从本机 `~/.ssh/config` 选择主机，或手动输入 `user@hostname` 和可选的 SSH 端口。手动添加的主机可通过「保存到 SSH 配置」并设置别名。填写服务器上的工作区绝对路径，以及 Controller 和 Insight 的远端端口，然后连接。
 4. 连接后，在「设置 → 模型供应商」为远端 Workflow Controller 配置所需的模型、API 密钥和端点。

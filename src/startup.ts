@@ -1,5 +1,5 @@
 import { ipcMain, type WebContents } from 'electron';
-import { DEFAULT_EXECUTION_BACKEND_URL } from './shared/executionBackendConfig';
+import { localControllerUrl } from './localRuntime';
 import { ensureExecutionBackendRunning } from './executionBackend/lifecycle';
 import { ensureInsightRunning } from './observability/insightService';
 import { initialStartupState, type StartupChoice, type StartupService, type StartupState } from './shared/startup';
@@ -87,7 +87,7 @@ export function registerStartupIpc(
             ? undefined
             : check('execution', async onStarting => {
                 if (!(await ensureExecutionBackendRunning(onStarting))) {
-                  throw new ServiceStartupError('unreachable', DEFAULT_EXECUTION_BACKEND_URL);
+                  throw new ServiceStartupError('unreachable', localControllerUrl);
                 }
               }),
           retry === 'execution' ? undefined : check('insight', ensureInsightRunning),

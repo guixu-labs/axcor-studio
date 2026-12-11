@@ -60,6 +60,13 @@ jobs:
       - name: Verify build architecture
         run: test "$(uname -m)" = arm64
       - run: npm ci
+      - name: Install uv for runtime verification
+        run: |
+          if ! command -v uv >/dev/null; then
+            brew install uv
+          fi
+      - name: Prepare runtime and verify installed versions
+        run: bash scripts/prepare-runtime.sh
       - run: npm run package
       - run: npm run verify:package
       - run: npm run make -- --skip-package

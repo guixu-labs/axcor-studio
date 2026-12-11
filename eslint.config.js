@@ -5,7 +5,15 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['**/.vite/**', 'out/**', 'dist/e2e/**', 'node_modules/**', 'playwright-report/**', 'test-results/**'],
+    ignores: [
+      '.runtime/**',
+      '**/.vite/**',
+      'out/**',
+      'dist/e2e/**',
+      'node_modules/**',
+      'playwright-report/**',
+      'test-results/**',
+    ],
   },
   eslint.configs.recommended,
   ...tseslint.configs.recommended,
