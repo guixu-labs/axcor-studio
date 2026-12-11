@@ -6,6 +6,7 @@ Electron、TypeScript 和 React 桌面工作台。环境依赖和启动方式见
 - 每次测试前先在当前工作树的仓库根目录安装并检查 Electron。新工作树或依赖未安装时先运行 `npm ci`。即使已有 `node_modules`，也要运行 `env -u ELECTRON_SKIP_BINARY_DOWNLOAD -u ELECTRON_OVERRIDE_DIST_PATH node node_modules/electron/install.js`，再用 `test -x "$(env -u ELECTRON_OVERRIDE_DIST_PATH node -p 'require("electron")')"` 确认可执行文件已就绪，经检查后再跑测试。
 - 在仓库根目录先跑受影响的测试。单个测试文件用 `node --test --import tsx tests/<name>.test.ts`。改动涉及界面或跨进程行为时，用 `npm run test:e2e -- tests/e2e/<name>.spec.ts` 跑相关用例。完整 E2E 入口为 `npm run test:e2e`。交付前运行 `npm run lint`、`npm run typecheck` 和 `npm test`。
 - CI 运行 `npm run format:check` 检查 Prettier 格式。可用 `npm run format` 修复格式。ESLint 限制每行最多 120 个字符，含 URL 的行按配置豁免。编辑 `src/renderer/i18n.ts` 时，每个翻译条目单独一行。
+- 启动页及其打开的远程工作区连接窗口可以在页面内显示错误。其他界面的用户可见错误统一使用模态弹窗提示，包括缺少必填输入、操作失败和需要用户处理的后台错误。弹窗应说明失败原因，可关闭，长错误可换行并滚动查看。从正常入口触发失败，验证弹窗出现且关闭后能继续操作。运行记录、状态栏和日志可保留错误详情供回看。
 - 新增界面入口时，从用户首次打开的默认界面走一遍，检查入口是否容易发现、下一步是否明确，以及常用窗口尺寸下能否完成操作。同一行的控件要检查对齐和加载状态下的布局。修改表单错误反馈时，用较长的实际错误格式验证表单宽度和操作位置，确保能查看完整错误。
 - 有独立职责的远程 Python 或 Shell 脚本放在 `remote/`，复用现有脚本打包方式。TypeScript 负责传参、启动进程和管理生命周期。
 - 修改服务启动、重试或 SSH 重连时，同时核对正常启动、失败恢复和退出清理。优先复用现有测试夹具。报告跨进程测试结果时，注明覆盖了哪些测试夹具、真实 SSH 或 Docker 环境，以及实际服务联调。真实容器中运行模拟服务可以验证传输链路，实际服务需要单独验收。

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Run } from '../../shared/protocol';
 import type { EvidenceFileChange, EvidenceTest, RunEvidence } from '../../shared/runEvidence';
+import { errorMessage, useReportError } from './WorkbenchErrorDialog';
 import type { Messages } from '../i18n';
 import { EvidenceChangeDialog } from './EvidenceChangeDialog';
 
@@ -54,7 +55,7 @@ function ExperimentCommit({
   const titleId = useId();
   const [message, setMessage] = useState(() => labels.experimentDefaultMessage + ' ' + evidence.runId);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
+  const reportError = useReportError();
   const experiment = evidence.experiment;
   if (experiment?.state === 'committed') {
     return (
@@ -79,7 +80,6 @@ function ExperimentCommit({
         type="button"
         className="secondary-button"
         onClick={() => {
-          setError('');
           dialog.current?.showModal();
         }}
       >
@@ -101,12 +101,8 @@ function ExperimentCommit({
             event.preventDefault();
             if (pending || !message.trim()) return;
             setPending(true);
-            setError('');
             void onCommit(message)
-              .then(
-                () => dialog.current?.close(),
-                reason => setError(reason instanceof Error ? reason.message : String(reason)),
-              )
+              .then(() => dialog.current?.close(), reportError)
               .finally(() => setPending(false));
           }}
         >
@@ -120,7 +116,6 @@ function ExperimentCommit({
               onChange={event => setMessage(event.target.value)}
             />
           </label>
-          {error && <p role="alert">{error}</p>}
           <div className="workbench-dialog-actions">
             <button
               className="secondary-button"
@@ -227,25 +222,28 @@ function EvidenceReport({
 
 export function useRunEvidence(run: Run, active = false) {
   const [report, setReport] = useState<RunEvidence>();
-  const [error, setError] = useState('');
+  const reportError = useReportError();
   const { id, createdAt } = run;
 
   useEffect(() => {
     if (!active) return;
     let cancelled = false;
+    let lastReadError: string | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function refresh(): Promise<void> {
       try {
         const evidence = await window.executionBackend.getRunEvidence(id, createdAt);
         if (cancelled) return;
-        setError('');
+        lastReadError = undefined;
         setReport(evidence);
         if (evidence?.state === 'collecting' || evidence?.state === 'awaiting-end') {
           timer = setTimeout(() => void refresh(), 1000);
         }
       } catch (error) {
         if (cancelled) return;
-        setError(error instanceof Error ? error.message : String(error));
+        const message = errorMessage(error);
+        if (message !== lastReadError) reportError(message);
+        lastReadError = message;
         timer = setTimeout(() => void refresh(), 3000);
       }
     }
@@ -254,11 +252,10 @@ export function useRunEvidence(run: Run, active = false) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [id, createdAt, active]);
+  }, [id, createdAt, active, reportError]);
 
   return {
     report: report?.runId === id && report.runCreatedAt === createdAt ? report : undefined,
-    error,
     commitExperiment: async (message: string): Promise<void> => {
       setReport(await window.executionBackend.commitExperiment(id, createdAt, message));
     },
@@ -267,17 +264,15 @@ export function useRunEvidence(run: Run, active = false) {
 
 export function EvidencePanel({
   report,
-  error,
   messages,
   onCommit,
 }: {
   report?: RunEvidence;
-  error: string;
   messages: Messages;
   onCommit: (message: string) => Promise<void>;
 }): JSX.Element | null {
   const headingId = useId();
-  if (!report && !error) return null;
+  if (!report) return null;
   const labels = messages.evidence;
   return (
     <section className="evidence-panel" aria-labelledby={headingId}>
@@ -286,12 +281,7 @@ export function EvidencePanel({
           {labels.title}
         </summary>
         <div className="evidence-scroll" tabIndex={0} aria-label={labels.details} role="region">
-          {error && (
-            <p role="status">
-              {labels.incomplete} {error}
-            </p>
-          )}
-          {report && <EvidenceReport evidence={report} messages={messages} onCommit={onCommit} />}
+          <EvidenceReport evidence={report} messages={messages} onCommit={onCommit} />
         </div>
       </details>
     </section>
