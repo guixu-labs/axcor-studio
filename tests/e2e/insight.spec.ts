@@ -34,7 +34,10 @@ const sessionRecord = {
   in_flight: false,
 };
 
-function startFixtureBackend(isReady = () => true): Promise<{ url: string; close: () => void }> {
+function startFixtureBackend(
+  isReady = () => true,
+  isTranscriptReady = () => true,
+): Promise<{ url: string; close: () => void }> {
   const server = http.createServer((req, res) => {
     if (req.method === 'GET' && req.url === '/api/v1/sessions') {
       res.setHeader('Content-Type', 'application/json');
@@ -69,6 +72,10 @@ function startFixtureBackend(isReady = () => true): Promise<{ url: string; close
     }
     if (req.method === 'GET' && req.url === '/api/v1/sessions/sess-1/transcript-source') {
       res.setHeader('Content-Type', 'application/json');
+      if (!isTranscriptReady()) {
+        res.end(JSON.stringify({ ok: false, error: 'Workflow Controller 尚未生成转录。' }));
+        return;
+      }
       res.end(
         JSON.stringify({
           ok: true,
@@ -260,6 +267,31 @@ http.createServer((req, res) => {
     await expect.poll(() => insightLoaded(app, insightOrigin + '/run/solo:sdk-session')).toBe(true);
     await tabs.getByRole('button', { name: '关闭 观测', exact: true }).click();
     await expect(page.getByRole('tabpanel', { name: 'workflow.md' })).toBeVisible();
+  });
+
+  test('shows an import error dialog and retries when the transcript is ready', async () => {
+    let transcriptReady = false;
+    const backend = await startFixtureBackend(undefined, () => transcriptReady);
+    try {
+      await launch(backend.url);
+      page = await workbenchPage(app);
+      await page.getByRole('button', { name: '运行', exact: true }).click();
+      await page.getByRole('option', { name: /workflow\.md/ }).click();
+      const run = page.getByRole('tabpanel', { name: 'workflow.md' });
+      const button = run.getByRole('button', { name: '在 Insight 中查看' });
+      await button.click();
+      const error = page.getByRole('dialog', { name: '操作失败', exact: true });
+      await expect(error).toHaveAccessibleDescription('Workflow Controller 尚未生成转录。');
+      await error.getByRole('button', { name: '关闭', exact: true }).click();
+      await expect(button).toBeEnabled();
+
+      transcriptReady = true;
+      await button.click();
+      await expect.poll(() => insightLoaded(app, insightOrigin + '/run/solo:sdk-session')).toBe(true);
+      await expect(error).toBeHidden();
+    } finally {
+      backend.close();
+    }
   });
 
   test('starts Insight on launch and waits for it before opening the workbench', async () => {

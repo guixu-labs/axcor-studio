@@ -82,7 +82,17 @@ test.describe('settings', () => {
     await window.getByRole('option', { name: 'GitHub Light' }).click();
     await expect(emptyPanel).toHaveCSS('background-color', 'rgb(255, 255, 255)');
     const image = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j1ioAAAAASUVORK5CYII=';
-    await window.getByLabel('背景图', { exact: true }).setInputFiles({
+    const imageInput = window.getByLabel('背景图', { exact: true });
+    await imageInput.setInputFiles({
+      name: 'oversized.png',
+      mimeType: 'image/png',
+      buffer: Buffer.alloc(3 * 1024 * 1024 + 1),
+    });
+    const error = window.getByRole('dialog', { name: '操作失败', exact: true });
+    await expect(error).toHaveAccessibleDescription('请选择不超过 3 MB 的背景图。');
+    await error.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(emptyPanel).toHaveCSS('background-image', 'none');
+    await imageInput.setInputFiles({
       name: 'background.png',
       mimeType: 'image/png',
       buffer: Buffer.from(image, 'base64'),

@@ -110,7 +110,7 @@ test.describe('execution backend auto-start', () => {
   test('spawns the execution backend when the configured URL is not answering', async () => {
     await window.getByRole('button', { name: '运行', exact: true }).click();
     await expect(window.getByRole('option', { name: /auto-started/ })).toBeVisible({ timeout: 20_000 });
-    await expect(window.locator('.run-list-error')).toHaveCount(0);
+    await expect(window.getByRole('dialog', { name: '操作失败', exact: true })).toBeHidden();
     const cwd = path.join(home, 'Axcor Studio');
     expect(await fs.readFile(path.join(cwd, 'fixture-cwd'), 'utf8')).toBe(await fs.realpath(cwd));
     expect(await fs.readFile(path.join(home, 'workflow-controller-config.yaml'), 'utf8')).toBe('legacy config');

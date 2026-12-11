@@ -551,7 +551,9 @@ test.describe('execution runs', () => {
     await expect(send).toBeEnabled();
     await expect(send).not.toHaveCSS('background-color', disabledBackground);
     await send.click();
-    await expect(detail.getByRole('alert')).toContainText('暂时无法发送');
+    const error = window.getByRole('dialog', { name: '操作失败', exact: true });
+    await expect(error).toHaveAccessibleDescription(/暂时无法发送/);
+    await error.getByRole('button', { name: '关闭', exact: true }).click();
     await expect(reply).toHaveValue('保留未发送的回复');
     await pause.click();
     await expect(status).toHaveText('已暂停');

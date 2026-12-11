@@ -17,8 +17,7 @@
   color: inherit;
   font: inherit;
 }
-.remote-workspace-form [role='alert'],
-.workspace-error {
+.remote-workspace-form [role='alert'] {
   overflow-wrap: anywhere;
 }
 .workspace-remote-actions {
@@ -29,10 +28,6 @@
 .workspace-remote-actions button {
   padding: 3px 7px;
   font-size: 11px;
-}
-.workspace-error {
-  margin: 4px 8px;
-  font-size: 12px;
 }
 .remote-workspace-form p {
   margin: 0;

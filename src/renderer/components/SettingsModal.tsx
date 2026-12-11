@@ -1,9 +1,10 @@
 import { DEFAULT_EXECUTION_BACKEND_URL } from '../../shared/executionBackendConfig';
 import { defaultFont, defaultTheme, fonts, themes } from '../settings';
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { localeOptions, type LocaleId, type Messages } from '../i18n';
 import { loadWorkbenchState, saveWorkbenchState } from '../workbench/storage';
 import type { ProviderKey } from '../../shared/executionBackendIpc';
+import { errorMessage, useReportError } from './WorkbenchErrorDialog';
 
 export type ThemeId = string;
 export type FontId = string;
@@ -32,6 +33,8 @@ interface BackgroundImageFieldProps {
   hasImage: boolean;
   chooseLabel: string;
   removeLabel: string;
+  tooLargeError: string;
+  readError: string;
   onChange: (dataUrl: string) => void;
 }
 
@@ -42,9 +45,12 @@ function BackgroundImageField({
   hasImage,
   chooseLabel,
   removeLabel,
+  tooLargeError,
+  readError,
   onChange,
 }: BackgroundImageFieldProps): JSX.Element {
   const input = useRef<HTMLInputElement>(null);
+  const reportError = useReportError();
   return (
     <div className="settings-field">
       <span className="settings-field-icon" aria-hidden="true">
@@ -63,11 +69,16 @@ function BackgroundImageField({
             onChange={event => {
               const file = event.target.files?.[0];
               event.target.value = '';
-              if (!file || file.size > MAX_BACKGROUND_IMAGE_BYTES) return;
+              if (!file) return;
+              if (file.size > MAX_BACKGROUND_IMAGE_BYTES) {
+                reportError(tooLargeError);
+                return;
+              }
               const reader = new FileReader();
               reader.onload = () => {
                 if (typeof reader.result === 'string') onChange(reader.result);
               };
+              reader.onerror = () => reportError(reader.error ?? readError);
               reader.readAsDataURL(file);
             }}
           />
@@ -242,23 +253,17 @@ function providerRuntimeLabel(runtime?: string): string {
   return PROVIDER_RUNTIME_OPTIONS.find(item => item.id === runtime)?.label ?? runtime ?? '';
 }
 
-type ProviderResult = { failed: boolean; message: string };
-
-function ProviderFeedback({ result }: { result?: ProviderResult }): JSX.Element {
+function ProviderFeedback({ result: message }: { result?: string }): JSX.Element {
   return (
-    <span
-      className={result?.failed ? 'provider-feedback provider-feedback-error' : 'provider-feedback'}
-      title={result?.message}
-    >
+    <span className="provider-feedback" title={message}>
       <span role="status">
-        {result && !result.failed && (
+        {message && (
           <>
             <span aria-hidden="true">✓ </span>
-            {result.message}
+            {message}
           </>
         )}
       </span>
-      <span role="alert">{result?.failed && result.message}</span>
     </span>
   );
 }
@@ -272,7 +277,7 @@ function ProviderSection({
   icon: string;
   title: string;
   children: ReactNode;
-  result?: ProviderResult;
+  result?: string;
 }): JSX.Element {
   return (
     <section className="settings-field">
@@ -299,12 +304,13 @@ async function providerIdentity(provider: ProviderKey): Promise<string> {
 }
 
 function ProvidersPanel({ messages }: { messages: Messages }): JSX.Element {
+  const reportError = useReportError();
   const [providers, setProviders] = useState<Array<ProviderKey & { identity: string }> | null>(null);
   const [providerNames, setProviderNames] = useState(() =>
     loadWorkbenchState<Record<string, string>>(providerNamesStorageKey, {}),
   );
   const [nameDraft, setNameDraft] = useState('');
-  const [listResult, setListResult] = useState<ProviderResult>();
+  const [listResult, setListResult] = useState<string>();
   const [activeIndex, setActiveIndex] = useState<number>();
   const [key, setKey] = useState('');
   const [model, setModel] = useState('');
@@ -312,26 +318,23 @@ function ProvidersPanel({ messages }: { messages: Messages }): JSX.Element {
   const [runtime, setRuntime] = useState('claude_sdk');
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState<string>();
-  const [candidateResult, setCandidateResult] = useState<ProviderResult>();
-  const [cardResult, setCardResult] = useState<ProviderResult & { cardId: string }>();
+  const [candidateResult, setCandidateResult] = useState<string>();
+  const [cardResult, setCardResult] = useState<{ message: string; cardId: string }>();
   const [expandedCard, setExpandedCard] = useState<string | null>(null);
 
-  const refresh = async (): Promise<void> => {
+  const refresh = useCallback(async (): Promise<void> => {
     try {
       const rows = await window.executionBackend.listProviders();
       setProviders(
         await Promise.all(rows.map(async provider => ({ ...provider, identity: await providerIdentity(provider) }))),
       );
     } catch (refreshError) {
-      setListResult({
-        failed: true,
-        message: refreshError instanceof Error ? refreshError.message : String(refreshError),
-      });
+      reportError(refreshError);
     }
-  };
+  }, [reportError]);
   useEffect(() => {
     void refresh();
-  }, []);
+  }, [refresh]);
 
   const saveProviderName = (identity: string): void => {
     const names = { ...providerNames };
@@ -345,7 +348,7 @@ function ProvidersPanel({ messages }: { messages: Messages }): JSX.Element {
 
   const run = async (
     action: () => Promise<void>,
-    report: (result?: ProviderResult) => void,
+    report: (result?: string) => void,
     testId?: string,
   ): Promise<void> => {
     setBusy(true);
@@ -354,22 +357,18 @@ function ProvidersPanel({ messages }: { messages: Messages }): JSX.Element {
     try {
       await action();
     } catch (actionError) {
-      const detail = actionError instanceof Error ? actionError.message : String(actionError);
-      report({ failed: true, message: testId ? `${messages.providerTestFailed}：${detail}` : detail });
+      const detail = errorMessage(actionError);
+      reportError(testId ? `${messages.providerTestFailed}：${detail}` : detail);
     } finally {
       setTesting(undefined);
       setBusy(false);
     }
   };
 
-  const testResult = (result: { success?: boolean; error?: string }): ProviderResult => {
-    if (result.success === false || result.error) {
-      return {
-        failed: true,
-        message: result.error ? `${messages.providerTestFailed}：${result.error}` : messages.providerTestFailed,
-      };
-    }
-    return { failed: false, message: messages.providerTestPassed };
+  const providerTestError = (result: { success?: boolean; error?: string }): string | undefined => {
+    if (result.error) return `${messages.providerTestFailed}：${result.error}`;
+    if (result.success === false) return messages.providerTestFailed;
+    return undefined;
   };
 
   const testCandidate = (): Promise<void> =>
@@ -381,7 +380,9 @@ function ProvidersPanel({ messages }: { messages: Messages }): JSX.Element {
           baseUrl.trim(),
           runtime,
         );
-        setCandidateResult(testResult(result));
+        const error = providerTestError(result);
+        if (error) reportError(error);
+        else setCandidateResult(messages.providerTestPassed);
       },
       setCandidateResult,
       'candidate',
@@ -389,7 +390,8 @@ function ProvidersPanel({ messages }: { messages: Messages }): JSX.Element {
 
   const addProvider = async (): Promise<void> => {
     if (!key.trim()) {
-      setCandidateResult({ failed: true, message: messages.providerKey + ' 不能为空' });
+      setCandidateResult(undefined);
+      reportError(messages.providerKeyRequired);
       return;
     }
     await run(async () => {
@@ -407,13 +409,13 @@ function ProvidersPanel({ messages }: { messages: Messages }): JSX.Element {
       });
       const saved = await window.executionBackend.saveProviders(rows);
       if (!saved.ok) {
-        setCandidateResult({ failed: true, message: saved.error ?? '保存失败' });
+        reportError(saved.error ?? messages.providerSaveFailed);
         return;
       }
       setKey('');
       setModel('');
       setBaseUrl('');
-      setCandidateResult({ failed: false, message: messages.providerSaved });
+      setCandidateResult(messages.providerSaved);
       setListResult(undefined);
       await refresh();
     }, setCandidateResult);
@@ -495,9 +497,7 @@ function ProvidersPanel({ messages }: { messages: Messages }): JSX.Element {
       </ProviderSection>
       <ProviderSection icon="☷" title={messages.providersExisting} result={listResult}>
         <div className="provider-list">
-          {providers === null && !listResult?.failed && (
-            <p className="providers-empty">{messages.providersDescription}</p>
-          )}
+          {providers === null && <p className="providers-empty">{messages.providersDescription}</p>}
           {providers?.length === 0 && (
             <p className="providers-empty">
               {messages.providerUntested} — {messages.providersDescription}
@@ -510,8 +510,8 @@ function ProvidersPanel({ messages }: { messages: Messages }): JSX.Element {
             const defaultName =
               [providerRuntimeLabel(provider.runtime), provider.model].filter(Boolean).join(' · ') ||
               messages.defaultBadge;
-            const reportCardResult = (result?: ProviderResult): void =>
-              setCardResult(result && { ...result, cardId });
+            const reportCardResult = (result?: string): void =>
+              setCardResult(result ? { message: result, cardId } : undefined);
             return (
               <div
                 className={
@@ -581,14 +581,15 @@ function ProvidersPanel({ messages }: { messages: Messages }): JSX.Element {
                         onClick={() =>
                           void run(
                             async () => {
-                              const result = testResult(
-                                await window.executionBackend.testProvider(provider.provider_index),
-                              );
-                              reportCardResult(result);
-                              if (!result.failed) {
-                                setListResult(undefined);
-                                await refresh();
+                              const result = await window.executionBackend.testProvider(provider.provider_index);
+                              const error = providerTestError(result);
+                              if (error) {
+                                reportError(error);
+                                return;
                               }
+                              reportCardResult(messages.providerTestPassed);
+                              setListResult(undefined);
+                              await refresh();
                             },
                             reportCardResult,
                             cardId,
@@ -605,7 +606,7 @@ function ProvidersPanel({ messages }: { messages: Messages }): JSX.Element {
                           void run(async () => {
                             const result = await window.executionBackend.activateProvider(provider.provider_index);
                             if (!result.ok) {
-                              reportCardResult({ failed: true, message: '激活失败' });
+                              reportError(messages.providerActivateFailed);
                               return;
                             }
                             setActiveIndex(result.activeIndex ?? provider.provider_index);
@@ -622,14 +623,14 @@ function ProvidersPanel({ messages }: { messages: Messages }): JSX.Element {
                           void run(async () => {
                             await window.executionBackend.deleteProvider(provider.provider_index);
                             setExpandedCard(null);
-                            setListResult({ failed: false, message: messages.providerDeleted });
+                            setListResult(messages.providerDeleted);
                             await refresh();
                           }, setListResult)
                         }
                       >
                         {messages.deleteProvider}
                       </button>
-                      <ProviderFeedback result={cardResult?.cardId === cardId ? cardResult : undefined} />
+                      <ProviderFeedback result={cardResult?.cardId === cardId ? cardResult.message : undefined} />
                     </div>
                   </div>
                 )}
@@ -734,6 +735,8 @@ export function SettingsModal({
                   hasImage={backgroundImage !== ''}
                   chooseLabel={messages.chooseImage}
                   removeLabel={messages.removeImage}
+                  tooLargeError={messages.backgroundImageTooLarge}
+                  readError={messages.backgroundImageReadFailed}
                   onChange={onBackgroundImageChange}
                 />
                 <SelectField

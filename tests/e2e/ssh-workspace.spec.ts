@@ -572,18 +572,25 @@ net.createServer(socket => {
     await writeFile(file, 'name: external edit');
     await notifyFileChange(['workflow.yaml'], false);
     await page.getByRole('button', { name: '运行工作流' }).click();
-    await expect(page.locator('.run-list-error')).toContainText('File changed on the server');
+    const startError = page.getByRole('dialog', { name: '无法启动运行' });
+    await expect(startError).toHaveAccessibleDescription(/File changed on the server/);
+    await startError.getByRole('button', { name: '关闭', exact: true }).click();
     expect(posts).toHaveLength(1);
     expect(await readFile(file, 'utf8')).toBe('name: external edit');
     process.kill(Number(await readFile(pidFile, 'utf8')));
     await expect(page.locator('.status-bar')).toContainText('SSH 已断开');
+    const disconnected = page.getByRole('dialog', { name: 'SSH 已断开', exact: true });
+    await expect(disconnected).toHaveAccessibleDescription(/重新连接/);
+    await disconnected.getByRole('button', { name: '关闭', exact: true }).click();
     await expect(page.getByRole('button', { name: '运行工作流' })).toBeDisabled();
     const previousPolls = cursors.length;
     const reconnect = page.getByRole('button', { name: '重新连接' });
     if (docker) {
       await writeFile(dockerState, 'replaced');
       await reconnect.click();
-      await expect(page.locator('.workspace-error')).toContainText('Docker container is unavailable');
+      const error = page.getByRole('dialog', { name: '操作失败', exact: true });
+      await expect(error).toHaveAccessibleDescription(/Docker container is unavailable/);
+      await error.getByRole('button', { name: '关闭', exact: true }).click();
       await writeFile(dockerState, 'running');
     }
     await reconnect.click();

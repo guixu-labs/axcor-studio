@@ -50,6 +50,10 @@ export interface Messages {
   workspace: string;
   save: string;
   runWorkflow: string;
+  runStartFailed: string;
+  errorDialogTitle: string;
+  errorDialogClose: string;
+  sshDisconnectedMessage: string;
   markdown: string;
   splitVertical: string;
   splitHorizontal: string;
@@ -90,6 +94,8 @@ export interface Messages {
   noObservableSessions: string;
   backgroundImage: string;
   backgroundImageDescription: string;
+  backgroundImageTooLarge: string;
+  backgroundImageReadFailed: string;
   backgroundFit: string;
   backgroundFitDescription: string;
   fitCover: string;
@@ -115,6 +121,7 @@ export interface Messages {
   reviewerThinkingBudget: string;
   modelPinned: string;
   runProgramPath: string;
+  workflowFileRequired: string;
   graphDefault: string;
   graphReviewer: string;
   enabled: string;
@@ -259,6 +266,9 @@ export interface Messages {
   providers: string;
   providersDescription: string;
   providerKey: string;
+  providerKeyRequired: string;
+  providerSaveFailed: string;
+  providerActivateFailed: string;
   providerModel: string;
   providerBaseUrl: string;
   providerRuntime: string;
@@ -490,6 +500,10 @@ export const messages: Record<LocaleId, Messages> = {
     workspace: '工作区',
     save: '保存',
     runWorkflow: '运行工作流',
+    runStartFailed: '无法启动运行',
+    errorDialogTitle: '操作失败',
+    errorDialogClose: '关闭',
+    sshDisconnectedMessage: '请关闭此提示，再点击「重新连接」恢复工作区连接。',
     markdown: 'Markdown',
     splitVertical: '左右拆分编辑器',
     splitHorizontal: '上下拆分编辑器',
@@ -530,6 +544,8 @@ export const messages: Record<LocaleId, Messages> = {
     noObservableSessions: '该运行没有可观测的会话',
     backgroundImage: '背景图',
     backgroundImageDescription: '文件区和运行区空态共用的背景图，支持常见图片格式（不超过 3MB）。',
+    backgroundImageTooLarge: '请选择不超过 3 MB 的背景图。',
+    backgroundImageReadFailed: '无法读取背景图。',
     backgroundFit: '背景图显示方式',
     backgroundFitDescription: '选择背景图在文件区和运行区空态的显示方式。',
     fitCover: '铺满',
@@ -538,6 +554,7 @@ export const messages: Record<LocaleId, Messages> = {
     removeImage: '移除',
     emptyWorkspace: '工作区为空',
     runProgramPath: '运行文件',
+    workflowFileRequired: '请打开一个工作流文件，或在「运行文件」中填写路径。',
     graphDefault: '使用 Graph 配置',
     graphReviewer: 'Reviewer',
     enabled: '启用',
@@ -567,6 +584,9 @@ export const messages: Record<LocaleId, Messages> = {
     providers: '模型供应商',
     providersDescription: `配置 ${EXECUTION_BACKEND_NAME} 的模型供应商密钥与端点，供会话运行使用。`,
     providerKey: 'API 密钥',
+    providerKeyRequired: '请填写 API 密钥。',
+    providerSaveFailed: '无法保存模型供应商。',
+    providerActivateFailed: '无法启用模型供应商。',
     providerModel: '模型',
     providerBaseUrl: '地址',
     providerRuntime: '运行时',
@@ -802,6 +822,10 @@ export const messages: Record<LocaleId, Messages> = {
     workspace: 'Workspace',
     save: 'Save',
     runWorkflow: 'Run workflow',
+    runStartFailed: 'Could not start run',
+    errorDialogTitle: 'Operation failed',
+    errorDialogClose: 'Close',
+    sshDisconnectedMessage: 'Close this dialog and select Reconnect to restore the workspace connection.',
     markdown: 'Markdown',
     splitVertical: 'Split editor left or right',
     splitHorizontal: 'Split editor up or down',
@@ -842,6 +866,8 @@ export const messages: Record<LocaleId, Messages> = {
     noObservableSessions: 'This run has no observable sessions',
     backgroundImage: 'Background image',
     backgroundImageDescription: 'Background image for empty file and run views. Common image formats, up to 3MB.',
+    backgroundImageTooLarge: 'Choose a background image no larger than 3 MB.',
+    backgroundImageReadFailed: 'Could not read the background image.',
     backgroundFit: 'Background fit',
     backgroundFitDescription: 'How the background image fits the empty file and run views.',
     fitCover: 'Cover',
@@ -850,6 +876,7 @@ export const messages: Record<LocaleId, Messages> = {
     removeImage: 'Remove',
     emptyWorkspace: 'Workspace is empty',
     runProgramPath: 'Program file',
+    workflowFileRequired: 'Open a workflow file or enter its path in Program file.',
     graphDefault: 'Use Graph configuration',
     graphReviewer: 'Reviewer',
     enabled: 'Enabled',
@@ -880,6 +907,9 @@ export const messages: Record<LocaleId, Messages> = {
     providersDescription:
       `Configure the ${EXECUTION_BACKEND_NAME} model provider keys and endpoints ` + 'used by session runs.',
     providerKey: 'API key',
+    providerKeyRequired: 'Enter an API key.',
+    providerSaveFailed: 'Could not save the model provider.',
+    providerActivateFailed: 'Could not activate the model provider.',
     providerModel: 'Model',
     providerBaseUrl: 'Base URL',
     providerRuntime: 'Runtime',

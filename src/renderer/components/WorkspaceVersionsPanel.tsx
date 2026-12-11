@@ -1,6 +1,7 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Workspace, WorkspaceCommitResult, WorkspaceVersions } from '../../shared/workspace';
 import type { Messages } from '../i18n';
+import { useReportError } from './WorkbenchErrorDialog';
 import { SidebarSection } from './SidebarFrame';
 
 const SHORT_COMMIT_LENGTH = 12;
@@ -24,7 +25,7 @@ export function WorkspaceVersionsPanel({
 }: Props): JSX.Element {
   const [versions, setVersions] = useState<WorkspaceVersions | null>();
   const [refresh, setRefresh] = useState(0);
-  const [error, setError] = useState('');
+  const reportError = useReportError();
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState('');
   const [pending, setPending] = useState(false);
@@ -32,13 +33,10 @@ export function WorkspaceVersionsPanel({
   const [commitBranch, setCommitBranch] = useState('');
   const [createTag, setCreateTag] = useState(false);
   const [tagName, setTagName] = useState('');
-  const [commitError, setCommitError] = useState('');
   const [requiredField, setRequiredField] = useState<'message' | 'branch' | 'tag'>();
-  const requiredErrorId = useId();
   useEffect(() => {
     if (!workspace || (workspace.kind === 'ssh' && !workspace.connected)) return;
     let current = true;
-    setError('');
     setLoading(true);
     void window.workbench
       .listVersions(workspace.id)
@@ -48,7 +46,7 @@ export function WorkspaceVersionsPanel({
       .catch(error => {
         if (current) {
           setVersions(undefined);
-          setError(error instanceof Error ? error.message : String(error));
+          reportError(error);
         }
       })
       .finally(() => {
@@ -57,7 +55,7 @@ export function WorkspaceVersionsPanel({
     return () => {
       current = false;
     };
-  }, [workspace, refresh, refreshRequest]);
+  }, [workspace, refresh, refreshRequest, reportError]);
 
   const tagsByCommit = new Map<string, string[]>();
   for (const ref of versions?.refs ?? []) {
@@ -97,7 +95,6 @@ export function WorkspaceVersionsPanel({
     operation: () => Promise<void | WorkspaceCommitResult>,
     committing = false,
   ): Promise<void> => {
-    setCommitError('');
     setPending(true);
     try {
       const result = await operation();
@@ -106,10 +103,10 @@ export function WorkspaceVersionsPanel({
         setCommitBranch('');
         setCreateTag(false);
         setTagName('');
-        if (result?.tagError) setCommitError(messages.tagFailed + '\n' + result.tagError);
+        if (result?.tagError) reportError(messages.tagFailed + '\n' + result.tagError);
       }
     } catch (error) {
-      setCommitError(error instanceof Error ? error.message : String(error));
+      reportError(error);
     } finally {
       setRefresh(value => value + 1);
       setPending(false);
@@ -117,11 +114,6 @@ export function WorkspaceVersionsPanel({
   };
   return (
     <div className="versions-content" aria-busy={loading || pending}>
-      {error && (
-        <p className="sidebar-notice sidebar-error" role="alert">
-          {error}
-        </p>
-      )}
       {loading && (
         <p className="sidebar-notice" role="status">
           {messages.refreshing}
@@ -139,11 +131,6 @@ export function WorkspaceVersionsPanel({
           >
             {messages.initGit}
           </button>
-          {commitError && (
-            <p className="sidebar-notice sidebar-error" role="alert">
-              {commitError}
-            </p>
-          )}
         </>
       )}
       {versions && (
@@ -181,9 +168,14 @@ export function WorkspaceVersionsPanel({
               const field = (['message', 'branch', 'tag'] as const).find(key => missingFields[key]);
               setRequiredField(field);
               if (field) {
-                setCommitError('');
                 const input = event.currentTarget.elements.namedItem(field);
                 if (input instanceof HTMLElement) input.focus();
+                const requiredMessage = {
+                  message: messages.commitMessageRequired,
+                  branch: messages.commitBranchRequired,
+                  tag: messages.tagNameRequired,
+                };
+                reportError(requiredMessage[field]);
                 return;
               }
               void writeGit(
@@ -236,17 +228,11 @@ export function WorkspaceVersionsPanel({
                     name="branch"
                     required
                     aria-invalid={showRequiredError('branch') || undefined}
-                    aria-describedby={showRequiredError('branch') ? requiredErrorId : undefined}
                     value={commitBranch}
                     disabled={disabled}
                     onChange={event => setCommitBranch(event.target.value)}
                   />
                 </label>
-              )}
-              {showRequiredError('branch') && (
-                <p id={requiredErrorId} className="sidebar-notice sidebar-error" role="alert">
-                  {messages.commitBranchRequired}
-                </p>
               )}
               <label className="sidebar-field">
                 <span className="sidebar-field-title">{messages.commitMessage}</span>
@@ -255,7 +241,6 @@ export function WorkspaceVersionsPanel({
                   name="message"
                   required
                   aria-invalid={showRequiredError('message') || undefined}
-                  aria-describedby={showRequiredError('message') ? requiredErrorId : undefined}
                   rows={2}
                   maxLength={4096}
                   value={commitMessage}
@@ -263,11 +248,6 @@ export function WorkspaceVersionsPanel({
                   onChange={event => setCommitMessage(event.target.value)}
                 />
               </label>
-              {showRequiredError('message') && (
-                <p id={requiredErrorId} className="sidebar-notice sidebar-error" role="alert">
-                  {messages.commitMessageRequired}
-                </p>
-              )}
               <label className="sidebar-field run-config-check">
                 <input
                   type="checkbox"
@@ -285,7 +265,6 @@ export function WorkspaceVersionsPanel({
                     name="tag"
                     required
                     aria-invalid={showRequiredError('tag') || undefined}
-                    aria-describedby={showRequiredError('tag') ? requiredErrorId : undefined}
                     placeholder="v1.0.0"
                     value={tagName}
                     disabled={disabled}
@@ -293,19 +272,9 @@ export function WorkspaceVersionsPanel({
                   />
                 </label>
               )}
-              {showRequiredError('tag') && (
-                <p id={requiredErrorId} className="sidebar-notice sidebar-error" role="alert">
-                  {messages.tagNameRequired}
-                </p>
-              )}
               <button className="primary-button sidebar-button" type="submit" disabled={!canSubmit}>
                 {messages.commitVersion}
               </button>
-              {commitError && (
-                <p className="sidebar-notice sidebar-error" role="alert">
-                  {commitError}
-                </p>
-              )}
             </SidebarSection>
           </form>
           {rows.some(row => row.items.length) && (
@@ -353,10 +322,9 @@ export function WorkspaceVersionsPanel({
                 disabled={disabled || !checkoutTarget}
                 onClick={() => {
                   if (!checkoutTarget) return;
-                  setError('');
                   setPending(true);
                   void checkout(checkoutTarget.kind, checkoutTarget.name)
-                    .catch(error => setError(error instanceof Error ? error.message : String(error)))
+                    .catch(reportError)
                     .finally(() => setPending(false));
                 }}
               >

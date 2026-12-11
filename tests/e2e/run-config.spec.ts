@@ -8,6 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 
+const invalidWorkflowError = `工作流文件缺少节点定义：packages/${'generated-workflow-definitions-'.repeat(6)}.yaml`;
+
 test.describe('run configuration', () => {
   let app: ElectronApplication;
   let window: Page;
@@ -77,7 +79,7 @@ test.describe('run configuration', () => {
           capturedBodies.push(body);
           if (body['program_path'] === path.join(workspaceDir, 'notes.md')) {
             res.statusCode = 422;
-            res.end(JSON.stringify({ detail: '工作流文件缺少节点定义' }));
+            res.end(JSON.stringify({ detail: invalidWorkflowError }));
             return;
           }
           if (typeof body['label'] === 'string') postedLabel = body['label'];
@@ -396,8 +398,17 @@ test.describe('run configuration', () => {
     await saveExperiment.click();
     const experiment = window.getByRole('dialog', { name: '提交实验记录' });
     await expect(experiment).toBeInViewport();
-    await experiment.getByRole('textbox', { name: '提交说明' }).fill('记录端到端实验');
-    await experiment.getByRole('button', { name: '提交实验记录', exact: true }).click();
+    const experimentMessage = experiment.getByRole('textbox', { name: '提交说明' });
+    const commitExperiment = experiment.getByRole('button', { name: '提交实验记录', exact: true });
+    const invalidMessage = 'x'.repeat(16_385);
+    await experimentMessage.fill(invalidMessage);
+    await commitExperiment.click();
+    const error = window.getByRole('dialog', { name: '操作失败', exact: true });
+    await expect(error).toHaveAccessibleDescription(/Enter a commit message up to 16 KiB/);
+    await error.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(experimentMessage).toHaveValue(invalidMessage);
+    await experimentMessage.fill('记录端到端实验');
+    await commitExperiment.click();
     await expect(experiment).toBeHidden();
     await expect(panel.getByText('实验记录已提交', { exact: true })).toBeVisible();
     const branch = await panel.getByText(/^experiments\/run-params-1-/).innerText();
@@ -537,14 +548,46 @@ test.describe('run configuration', () => {
     expect(await fs.readFile(path.join(workspaceDir, 'notes.md'), 'utf8')).toBe('# Not a workflow\n');
   });
 
+  test('shows how to choose a workflow file when no file is open', async () => {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 640));
+    await window.getByRole('button', { name: '运行', exact: true }).click();
+    const programPath = window.getByLabel('运行文件', { exact: true });
+    await expect(programPath).toHaveAttribute('placeholder', '');
+    await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
+    const run = window.getByRole('button', { name: '运行工作流' });
+    await run.click();
+    const error = window.getByRole('dialog', { name: '无法启动运行' });
+    await expect(error).toHaveAccessibleDescription('请打开一个工作流文件，或在「运行文件」中填写路径。');
+    const close = error.getByRole('button', { name: '关闭', exact: true });
+    await expect(close).toBeFocused();
+    expect(capturedBodies).toHaveLength(0);
+    await window.keyboard.press('Escape');
+    await expect(error).toBeHidden();
+    await expect(run).toBeFocused();
+    await run.click();
+    await expect(error).toBeVisible();
+    await close.click();
+
+    await programPath.fill('workflow.yaml');
+    await run.click();
+    await expect.poll(() => capturedBodies.length).toBe(1);
+    await expect(error).toBeHidden();
+  });
+
   test('displays the backend error for a file that is not a workflow', async () => {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 640));
     await window
       .locator('.file-list')
       .getByRole('button', { name: /notes\.md/ })
       .click();
     await window.getByRole('button', { name: '运行', exact: true }).click();
-    await window.getByRole('button', { name: '运行工作流' }).click();
-    await expect(window.locator('.run-list-error')).toContainText('工作流文件缺少节点定义');
+    const run = window.getByRole('button', { name: '运行工作流' });
+    await run.click();
+    const error = window.getByRole('dialog', { name: '无法启动运行' });
+    await expect(error).toHaveAccessibleDescription(new RegExp(invalidWorkflowError));
+    const message = error.locator('p');
+    expect(await message.evaluate(element => element.scrollWidth)).toBe(await message.evaluate(el => el.clientWidth));
+    await expect(error.getByRole('button', { name: '关闭', exact: true })).toBeInViewport({ ratio: 1 });
     expect(capturedBodies[0]['program_path']).toBe(path.join(workspaceDir, 'notes.md'));
   });
 
