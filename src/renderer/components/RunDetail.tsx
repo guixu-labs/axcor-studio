@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { RUNTIMES, type Run, type RunEvent, type WorkflowVersion } from '../../shared/protocol';
 import { eventPayloadRecord as asRecord, isTerminalRun } from '../../shared/run';
+import { useReportError } from './WorkbenchErrorDialog';
 import type { Messages } from '../i18n';
 import { EvidencePanel, useRunEvidence } from './EvidencePanel';
 import { RunLog } from './RunLog';
@@ -215,13 +216,13 @@ export function RunDetail({
   messages,
 }: RunDetailProps): JSX.Element {
   const labels = messages.runDetail;
+  const reportError = useReportError();
   const stopDialog = useRef<HTMLDialogElement>(null);
   const [reply, setReply] = useState('');
   const [sessionActionPending, setSessionActionPending] = useState(false);
-  const [sessionActionError, setSessionActionError] = useState<string>();
   const isSession = run.runtimeId === 'session';
   const isPaused = run.status === 'paused';
-  const { report, error: evidenceError, commitExperiment } = useRunEvidence(run, evidenceActive);
+  const { report, commitExperiment } = useRunEvidence(run, evidenceActive);
   const awaitingEnd = isSession && report?.state === 'awaiting-end';
   const stopLabel = awaitingEnd ? messages.evidence.endSession : labels.stop;
   const stopDisabled = (isTerminalRun(run) && !awaitingEnd) || report?.sessionEnded;
@@ -240,11 +241,10 @@ export function RunDetail({
   const performSessionAction = async (action: () => Promise<void>): Promise<void> => {
     if (sessionActionPending) return;
     setSessionActionPending(true);
-    setSessionActionError(undefined);
     try {
       await action();
     } catch (error) {
-      setSessionActionError(error instanceof Error ? error.message : String(error));
+      reportError(error);
     } finally {
       setSessionActionPending(false);
     }
@@ -323,11 +323,6 @@ export function RunDetail({
                 {!awaitingEnd && stopButton}
               </div>
             </div>
-          )}
-          {sessionActionError && (
-            <p className="session-action-error" role="alert">
-              {sessionActionError}
-            </p>
           )}
         </RunLog>
         <section className="run-overview">
@@ -453,13 +448,7 @@ export function RunDetail({
           </div>
         </section>
       </div>
-      <EvidencePanel
-        key={run.createdAt}
-        report={report}
-        error={evidenceError}
-        messages={messages}
-        onCommit={commitExperiment}
-      />
+      <EvidencePanel key={run.createdAt} report={report} messages={messages} onCommit={commitExperiment} />
       <dialog
         className="workbench-dialog"
         ref={stopDialog}

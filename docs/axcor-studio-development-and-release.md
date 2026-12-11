@@ -66,7 +66,11 @@ HTTP 和 Electron E2E 测试使用本地 fixture，`MockExecutionClient` 用于�
 | [Tag Release](../.github/workflows/tag-release.yml) | 更新 `main` 且改动 `package.json` 时，对比本次推送前后的版本。版本变化时在推送后的提交创建 `vX.Y.Z` 标签，并显式在该标签上触发 CD。 |
 | [CD](../.github/workflows/cd.yml)                   | 由 Tag Release 调用或手动运行。先复用 CI，再在 macOS 26 上构建 arm64 ZIP，检查 ASAR 内容，并解压 ZIP 验证签名和启动。               |
 
-发布时运行 `npm version <版本> --no-git-tag-version`，将 `package.json` 和 `package-lock.json` 一起提交并合入 `main`。CI、打包、签名和启动检查通过后，CD 自动发布 GitHub Release，附上 macOS arm64 ZIP、`SHA256SUMS.txt` 和自动生成的发布说明。
+发布时运行 `npm version <版本> --no-git-tag-version`，将 `package.json` 和 `package-lock.json` 一起提交并合入 `main`。CD 在打包前运行 `bash scripts/prepare-runtime.sh`，实际安装 Context Insight、Workflow Controller Kernel 和 Graph 插件并核对版本。脚本失败或版本不符会阻止打包和发布。
+
+运行环境依赖统一声明在 `package.json` 的 `runtimeDependencies`。升级 Axcor 时，在这里更新发布标签和组件版本。准备脚本根据这份声明从 GitHub Release 下载 wheel，发布时复用同一脚本校验版本。
+
+CI、运行环境校验、打包、签名和启动检查通过后，CD 自动发布 GitHub Release，附上 macOS arm64 ZIP、`SHA256SUMS.txt` 和自动生成的发布说明。
 
 CD 通过 `workflow_dispatch` 触发。在 **Actions → CD → Run workflow** 可选择分支试打包，产物保存在该次运行的 Artifacts 中。如果需要在已有版本标签上重跑发布，执行 `gh workflow run cd.yml --ref v0.1.0 -f create_release=true`，将示例标签换成目标版本。
 

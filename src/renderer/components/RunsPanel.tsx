@@ -76,7 +76,6 @@ export function supportsCpx(runtime: string): boolean {
 interface RunsListProps {
   runs: Run[];
   selectedRunId?: string;
-  error?: string;
   onSelectRun: (runId: string) => void;
   onRun: () => void;
   runDisabled?: boolean;
@@ -128,7 +127,6 @@ interface RunsListProps {
 export function RunsList({
   runs,
   selectedRunId,
-  error,
   onSelectRun,
   onRun,
   runDisabled,
@@ -202,11 +200,6 @@ export function RunsList({
             <strong>{messages.noRuns}</strong>
             <p>{messages.runToSeeEvents}</p>
           </div>
-        )}
-        {error && (
-          <p className="run-list-error" role="alert">
-            {error}
-          </p>
         )}
       </div>
       <div className="run-config">

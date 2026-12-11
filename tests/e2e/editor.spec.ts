@@ -120,7 +120,20 @@ test.describe('monaco editor', () => {
 
     await edit('# Save this draft');
     await close.click();
-    await dialog.getByRole('button', { name: '保存', exact: true }).click();
+    const save = dialog.getByRole('button', { name: '保存', exact: true });
+    await fs.unlink(filePath);
+    await fs.mkdir(filePath);
+    try {
+      await save.click();
+      const error = window.getByRole('dialog', { name: /保存失败/ });
+      await expect(error).toBeVisible();
+      await error.getByRole('button', { name: '关闭', exact: true }).click();
+      await expect(dialog).toBeVisible();
+    } finally {
+      await fs.rmdir(filePath);
+      await fs.writeFile(filePath, original);
+    }
+    await save.click();
     await expect(tab).toHaveCount(0);
     await expect.poll(() => fs.readFile(filePath, 'utf8')).toBe('# Save this draft');
     await fs.writeFile(filePath, original);

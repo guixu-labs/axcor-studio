@@ -182,16 +182,17 @@ test.describe('provider settings', () => {
     await expect.poll(() => Boolean(finishCandidateTest)).toBe(true);
     const longError = 'Controller connection timed out. ' + 'diagnostic'.repeat(200);
     respondToCandidateTest({ success: false, error: longError });
-    const alert = form.getByRole('alert');
-    await expect(alert).toHaveText('测试失败：' + longError);
-    await expect(alert.locator('..')).toHaveAttribute('title', '测试失败：' + longError);
+    const error = window.getByRole('dialog', { name: '操作失败', exact: true });
+    await expect(error).toHaveAccessibleDescription('测试失败：' + longError);
+    const message = error.locator('p');
+    expect(await message.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+    expect(await message.evaluate(element => element.scrollWidth === element.clientWidth)).toBe(true);
+    const close = error.getByRole('button', { name: '关闭', exact: true });
+    await expect(close).toBeFocused();
+    await close.click();
     expect(await form.evaluate(element => element.scrollWidth)).toBe(
       await form.evaluate(element => element.clientWidth),
     );
-    expect(await alert.evaluate(element => element.scrollWidth)).toBe(
-      await alert.evaluate(element => element.clientWidth),
-    );
-    await expect(alert).toHaveCSS('text-align', 'start');
     expect(await buttonRow()).toEqual(originalButtonRow);
     await form.getByRole('button', { name: '测试', exact: true }).click();
     await expect.poll(() => Boolean(finishCandidateTest)).toBe(true);
@@ -242,7 +243,7 @@ test.describe('provider settings', () => {
     await expect.poll(() => captured.some(request => request.method === 'DELETE')).toBe(true);
   });
 
-  test('shows the full saved provider test error below the buttons', async () => {
+  test('shows the full saved provider test error in a modal', async () => {
     savedProviderError =
       "Error invoking remote method 'execution:test-provider': ExecutionBackendApiError: " +
       '等待 Workflow Controller 响应超时（30 秒）。';
@@ -251,30 +252,18 @@ test.describe('provider settings', () => {
     const card = window.locator('.provider-card');
     await card.locator('.provider-card-head').click();
     await card.getByRole('button', { name: '测试', exact: true }).click();
-    const alert = card.getByRole('alert');
-    await expect(alert).toHaveText('测试失败：' + savedProviderError);
-
+    const error = window.getByRole('dialog', { name: '操作失败', exact: true });
+    await expect(error).toHaveAccessibleDescription('测试失败：' + savedProviderError);
+    const close = error.getByRole('button', { name: '关闭', exact: true });
     const nativeWindow = await app.browserWindow(window);
     for (const width of [1024, 1440]) {
       await nativeWindow.evaluate((current, width) => current.setSize(width, 760), width);
       await expect.poll(() => window.evaluate(() => globalThis.innerWidth)).toBe(width);
-      await expect
-        .poll(() =>
-          alert.evaluate(element => {
-            const card = element.closest('.provider-card')!;
-            const buttons = Array.from(card.querySelectorAll('.provider-actions button'), button =>
-              button.getBoundingClientRect(),
-            );
-            const bounds = element.getBoundingClientRect();
-            return (
-              element.scrollWidth === element.clientWidth &&
-              bounds.right <= card.getBoundingClientRect().right &&
-              buttons.length === 3 &&
-              buttons.every(button => button.top === buttons[0].top && button.bottom <= bounds.top)
-            );
-          }),
-        )
-        .toBe(true);
+      await expect(error).toBeInViewport({ ratio: 1 });
+      await expect(close).toBeInViewport({ ratio: 1 });
     }
+    await window.keyboard.press('Escape');
+    await expect(error).toBeHidden();
+    await expect(card.getByRole('button', { name: '测试', exact: true })).toBeEnabled();
   });
 });

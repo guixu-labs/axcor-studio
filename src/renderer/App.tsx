@@ -34,6 +34,12 @@ import { WorkspaceExplorer } from './components/WorkspaceExplorer';
 import { MonacoEditor } from './components/MonacoEditor';
 import { RunDetail } from './components/RunDetail';
 import { RunsList, supportsCpx, type GraphVariableRow } from './components/RunsPanel';
+import {
+  errorMessage,
+  useWorkbenchErrors,
+  WorkbenchErrorContext,
+  WorkbenchErrorDialog,
+} from './components/WorkbenchErrorDialog';
 import { ResizeHandle } from './components/ResizeHandle';
 import { createEditorGroupLayout, splitEditorGroup } from './workbench/layout';
 import type { EditorGroupOrientation } from './workbench/layout';
@@ -51,7 +57,6 @@ type ContentTab = { kind: 'file' | 'run' | 'insight'; resource: string };
 
 const insightTab: ContentTab = { kind: 'insight', resource: '' };
 const tabKey = ({ kind, resource }: ContentTab): string => kind + ':' + resource;
-const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 const fileName = (path: string): string => path.split('/').at(-1) ?? path;
 
 export default function App(): JSX.Element {
@@ -66,15 +71,10 @@ export default function App(): JSX.Element {
   const queueFileSync = useRef<(id: string, change: WorkspaceFileChange) => void>();
   const syncRemoteFiles = useRef<(id: string, change: WorkspaceFileChange) => Promise<void>>();
   const selection = useRef<symbol>();
-  const [workspaceError, setWorkspaceError] = useState<string>();
+  const { error: workbenchError, reportError, dismissError } = useWorkbenchErrors();
+  const errorDialogOpen = Boolean(workbenchError);
   const [startingRun, setStartingRun] = useState(false);
   const [exclusiveRun, setExclusiveRun] = useState(false);
-  const [isolationWarning, setIsolationWarning] = useState<'unsaved' | 'uncommitted'>();
-  const isolationWarningDialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = isolationWarningDialog.current;
-    if (isolationWarning && dialog && !dialog.open) dialog.showModal();
-  }, [isolationWarning]);
   const [testCommand, setTestCommand] = useState('');
   const runInFlight = useRef(false);
   const [reviewRuns, setReviewRuns] = useState(false);
@@ -87,7 +87,6 @@ export default function App(): JSX.Element {
   const changedFiles = useRef(new Map<string, symbol>());
   const [pendingClosePath, setPendingClosePath] = useState<string>();
   const [savingBeforeClose, setSavingBeforeClose] = useState(false);
-  const [closeSaveError, setCloseSaveError] = useState(false);
   const isFileDirty = (path: string): boolean =>
     savedContents[path] !== undefined && contents[path] !== savedContents[path];
   const [runs, setRuns] = useState<Run[]>([]);
@@ -107,6 +106,7 @@ export default function App(): JSX.Element {
       lastRegularTabKey.current = key;
       setInsightFromRail(false);
     }
+    if (tab.kind === 'insight') setInsightFailed(false);
     if (tab.kind === 'file') setFile(tab.resource);
     if (tab.kind === 'run') setSelectedRunId(tab.resource);
   };
@@ -134,7 +134,6 @@ export default function App(): JSX.Element {
   const requestCloseTab = (tab: ContentTab): void => {
     if (tab.kind === 'file' && isFileDirty(tab.resource)) {
       setPendingClosePath(tab.resource);
-      setCloseSaveError(false);
       saveChangesDialog.current?.showModal();
       return;
     }
@@ -152,7 +151,6 @@ export default function App(): JSX.Element {
   const [backgroundFit, setBackgroundFit] = useState<'cover' | 'contain'>(() =>
     loadWorkbenchState<'cover' | 'contain'>('workbench.backgroundFit', 'cover'),
   );
-  const [executionError, setExecutionError] = useState<string>();
   const [runtime, setRuntime] = useState<RuntimeId>(() => {
     const stored = loadWorkbenchState<string>('workbench.runtime', 'workflow');
     return stored === 'session' || stored === 'opsbot-session' ? 'session' : 'workflow';
@@ -175,9 +173,8 @@ export default function App(): JSX.Element {
   const [sessionOptions, setSessionOptions] = useState<SessionStartOptions>({});
   const [reviewerModels, setReviewerModels] = useState<SessionModelOption[] | 'loading' | 'unavailable'>('loading');
   const [insightPath, setInsightPath] = useState('/');
-  const [insightFailed, setInsightFailed] = useState<string>();
+  const [insightFailed, setInsightFailed] = useState(false);
   const [openingInsight, setOpeningInsight] = useState(false);
-  const [insightRetry, setInsightRetry] = useState(0);
   const appContent = useRef<HTMLDivElement>(null);
   const importedToInsight = useRef(new Set<string>());
   const t = messages[locale];
@@ -257,13 +254,16 @@ export default function App(): JSX.Element {
     }
   };
   useEffect(() => {
-    const unsubscribe = window.workbench.onDisconnected(id => {
+    return window.workbench.onDisconnected(id => {
       const current = currentWorkspace.current;
-      if (current?.kind !== 'ssh' || current.id !== id) return;
+      if (current?.kind !== 'ssh' || current.id !== id || !current.connected) return;
       const next = { ...current, connected: false };
       currentWorkspace.current = next;
       setWorkspace(next);
+      reportError(t.sshDisconnectedMessage, remoteCopy.disconnected);
     });
+  }, [remoteCopy.disconnected, reportError, t.sshDisconnectedMessage]);
+  useEffect(() => {
     const scope = generation.current;
     void window.workbench
       .getWorkspace()
@@ -273,13 +273,16 @@ export default function App(): JSX.Element {
         setWorkspace(current);
         if (current) await loadWorkspaceTree(current, scope);
       })
-      .catch(error => setWorkspaceError(errorMessage(error)));
-    void refreshRuns(6).catch(error => setExecutionError(errorMessage(error)));
+      .catch(error => {
+        if (scope === generation.current) reportError(error);
+      });
+    void refreshRuns(6).catch(error => {
+      if (scope === generation.current) reportError(error);
+    });
     return () => {
       generation.current += 1;
-      unsubscribe();
     };
-  }, [loadWorkspaceTree]);
+  }, [loadWorkspaceTree, reportError]);
   useEffect(() => {
     if (!modelRuntime || activeNavigation !== 'runs' || settingsOpen || disconnected) return;
     const setModel = runtime === 'workflow' ? setGraphModel : setSessionModel;
@@ -292,8 +295,9 @@ export default function App(): JSX.Element {
         setLoadedModelRuntime(modelRuntime);
         setSessionModels(options);
         setModel(current => (options.some(option => option.model === current) ? current : ''));
-      } catch {
+      } catch (error) {
         if (cancelled) return;
+        reportError(error, t.sessionModelsUnavailable);
         setSessionModels('unavailable');
         setModel('');
       }
@@ -301,7 +305,16 @@ export default function App(): JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, [runtime, modelRuntime, activeNavigation, settingsOpen, workspace?.id, disconnected]);
+  }, [
+    runtime,
+    modelRuntime,
+    activeNavigation,
+    settingsOpen,
+    workspace?.id,
+    disconnected,
+    reportError,
+    t.sessionModelsUnavailable,
+  ]);
   useEffect(() => {
     if (runtime !== 'session' || activeNavigation !== 'runs' || settingsOpen || disconnected) return;
     let cancelled = false;
@@ -310,14 +323,16 @@ export default function App(): JSX.Element {
       options => {
         if (!cancelled) setReviewerModels(options);
       },
-      () => {
-        if (!cancelled) setReviewerModels('unavailable');
+      error => {
+        if (cancelled) return;
+        reportError(error, t.sessionModelsUnavailable);
+        setReviewerModels('unavailable');
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [runtime, activeNavigation, settingsOpen, workspace?.id, disconnected]);
+  }, [runtime, activeNavigation, settingsOpen, workspace?.id, disconnected, reportError, t.sessionModelsUnavailable]);
   useEffect(() => {
     if (!selectedRunId) return;
     const scope = generation.current;
@@ -389,11 +404,17 @@ export default function App(): JSX.Element {
     };
   }, [selectedRunId]);
   useEffect(() => {
-    if (disconnected || activeTab?.kind !== 'insight' || settingsOpen || pendingClosePath) {
+    if (
+      disconnected ||
+      activeTab?.kind !== 'insight' ||
+      settingsOpen ||
+      pendingClosePath ||
+      errorDialogOpen ||
+      insightFailed
+    ) {
       void window.insight.hide();
       return;
     }
-    setInsightFailed(undefined);
     const node = appContent.current;
     if (!node) return;
     const bounds = () => {
@@ -401,9 +422,14 @@ export default function App(): JSX.Element {
       return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
     };
     let active = true;
-    void window.insight.show(insightPath, bounds(), selectedTheme.colorScheme === 'dark').catch(error => {
-      if (active) setInsightFailed(errorMessage(error));
-    });
+    const handleLoadFailure = (error: unknown): void => {
+      if (!active) return;
+      active = false;
+      setInsightFailed(true);
+      reportError(error, t.insightLoadFailed);
+    };
+    const unsubscribe = window.insight.onLoadFailed(handleLoadFailure);
+    void window.insight.show(insightPath, bounds(), selectedTheme.colorScheme === 'dark').catch(handleLoadFailure);
     const observer = new ResizeObserver(() => {
       void window.insight.updateBounds(bounds());
     });
@@ -411,6 +437,7 @@ export default function App(): JSX.Element {
     return () => {
       active = false;
       observer.disconnect();
+      unsubscribe();
     };
   }, [
     activeTab?.kind,
@@ -420,9 +447,11 @@ export default function App(): JSX.Element {
     pendingClosePath,
     disconnected,
     workspace,
-    insightRetry,
+    errorDialogOpen,
+    insightFailed,
+    reportError,
+    t.insightLoadFailed,
   ]);
-  useEffect(() => window.insight.onLoadFailed(setInsightFailed), []);
   useEffect(() => {
     Object.entries(selectedTheme.tokens).forEach(([name, value]) =>
       document.documentElement.style.setProperty('--theme-' + name, value),
@@ -545,18 +574,15 @@ export default function App(): JSX.Element {
     }
   };
   const save = async (): Promise<void> => {
-    setWorkspaceError(undefined);
     try {
       await saveFile(file);
     } catch (error) {
-      setWorkspaceError(errorMessage(error));
+      reportError(error);
     }
   };
-  const reportWorkspaceError = (error: unknown): void => setWorkspaceError(errorMessage(error));
   const reconnectWorkspace = async (): Promise<void> => {
     if (changingWorkspace.current || savingFiles.current.size || runInFlight.current) return;
     changingWorkspace.current = true;
-    setWorkspaceError(undefined);
     const scope = generation.current;
     try {
       const next = await window.workbench.reconnect();
@@ -564,7 +590,7 @@ export default function App(): JSX.Element {
       currentWorkspace.current = next;
       const [, files] = await Promise.allSettled([
         refreshRuns().catch(error => {
-          if (scope === generation.current) setExecutionError(errorMessage(error));
+          if (scope === generation.current) reportError(error);
         }),
         (async () => {
           await loadWorkspaceTree(next, scope);
@@ -586,7 +612,6 @@ export default function App(): JSX.Element {
     const scope = generation.current;
     const selected = Symbol();
     selection.current = selected;
-    setWorkspaceError(undefined);
     try {
       if (
         !Object.prototype.hasOwnProperty.call(contents, nextFile) ||
@@ -597,7 +622,7 @@ export default function App(): JSX.Element {
       if (scope === generation.current && selection.current === selected)
         openContentTab({ kind: 'file', resource: nextFile });
     } catch (error) {
-      if (scope === generation.current) reportWorkspaceError(error);
+      if (scope === generation.current && selection.current === selected) reportError(error);
     }
   };
   const withSavedWorkspace = async <T,>(operation: (target: Workspace) => Promise<T>): Promise<T> => {
@@ -641,10 +666,9 @@ export default function App(): JSX.Element {
       setActiveTabKey(undefined);
       setFile('');
       setRunProgramPath('');
-      setWorkspaceError(undefined);
       setActiveNavigation('workbench');
       setLayout(previous => ({ ...previous, sidebarVisible: true }));
-      await loadWorkspaceTree(next, scope).catch(reportWorkspaceError);
+      await loadWorkspaceTree(next, scope).catch(reportError);
       if (file) {
         const exists = await readFile(next, file, scope).then(
           () => true,
@@ -658,7 +682,7 @@ export default function App(): JSX.Element {
     if (!target || (target.kind === 'ssh' && !target.connected) || workspaceDirectories.current.has(path)) return;
     const scope = generation.current;
     void loadWorkspaceDirectory(target, scope, path).catch(error => {
-      if (scope === generation.current) reportWorkspaceError(error);
+      if (scope === generation.current) reportError(error);
     });
   };
   syncRemoteFiles.current = async (id, change) => {
@@ -712,7 +736,7 @@ export default function App(): JSX.Element {
         void syncRemoteFiles
           .current?.(batch.id, { tree: batch.tree, paths: batch.paths && [...batch.paths] })
           .catch(error => {
-            if (scope === generation.current) reportWorkspaceError(error);
+            if (scope === generation.current) reportError(error);
           })
           .finally(() => {
             running = false;
@@ -736,17 +760,16 @@ export default function App(): JSX.Element {
       queueFileSync.current = undefined;
       unsubscribe();
     };
-  }, []);
+  }, [reportError]);
   const finishFileClose = async (saveChanges: boolean): Promise<void> => {
     const path = pendingClosePath;
     if (!path || savingBeforeClose) return;
     if (saveChanges) {
       setSavingBeforeClose(true);
-      setCloseSaveError(false);
       try {
         await saveFile(path);
-      } catch {
-        setCloseSaveError(true);
+      } catch (error) {
+        reportError(error, t.saveFileFailed);
         return;
       } finally {
         setSavingBeforeClose(false);
@@ -773,10 +796,13 @@ export default function App(): JSX.Element {
     if (!workspace) return;
     if (changingWorkspace.current || runInFlight.current || disconnected || reviewRuns) return;
     const isolated = exclusiveRun && workspace.kind === 'local';
-    setExecutionError(undefined);
-    setIsolationWarning(undefined);
+    const programPath = runProgramPath.trim() || defaultProgramPath;
+    if (runtime === 'workflow' && !programPath) {
+      reportError(t.workflowFileRequired, t.runStartFailed);
+      return;
+    }
     if (isolated && Object.keys(contents).some(isFileDirty)) {
-      setIsolationWarning('unsaved');
+      reportError(t.evidence.unsaved, t.evidence.isolationBlocked);
       return;
     }
     const scope = generation.current;
@@ -787,11 +813,11 @@ export default function App(): JSX.Element {
     try {
       if (runtime === 'session') {
         if (!sessionPrompt.trim()) {
-          setExecutionError('会话模式需要填写提示词');
+          reportError(english ? 'Enter a prompt to start the session.' : '会话模式需要填写提示词', t.runStartFailed);
           return;
         }
         if (!selectedModel) {
-          setExecutionError(sessionModelPlaceholder);
+          reportError(sessionModelPlaceholder, t.runStartFailed);
           return;
         }
         const parsedMaxIterations = Number.parseInt(sessionMaxIterations, 10);
@@ -802,7 +828,7 @@ export default function App(): JSX.Element {
           budget !== undefined &&
           (!Number.isInteger(budget) || budget < 1024)
         ) {
-          setExecutionError(t.reviewerThinkingBudgetInvalid);
+          reportError(t.reviewerThinkingBudgetInvalid, t.runStartFailed);
           return;
         }
         submitted = true;
@@ -834,7 +860,6 @@ export default function App(): JSX.Element {
           },
         });
       } else {
-        const programPath = runProgramPath.trim() || defaultProgramPath;
         const relativeProgram = programPath.startsWith(workspace.root + '/')
           ? programPath.slice(workspace.root.length + 1)
           : programPath;
@@ -870,13 +895,13 @@ export default function App(): JSX.Element {
     } catch (error) {
       if (scope === generation.current) {
         const message = errorMessage(error);
-        if (isolated && message.includes(EVIDENCE_DIRTY_WORKSPACE)) setIsolationWarning('uncommitted');
-        else setExecutionError(message);
-        if (remote && submitted && message.includes('AXCOR_RUN_UNCERTAIN')) {
+        if (isolated && message.includes(EVIDENCE_DIRTY_WORKSPACE))
+          reportError(t.evidence.uncommitted, t.evidence.isolationBlocked);
+        else if (remote && submitted && message.includes('AXCOR_RUN_UNCERTAIN')) {
           setReviewRuns(true);
-          setExecutionError(remoteCopy.checkRuns);
+          reportError(remoteCopy.checkRuns, t.runStartFailed);
           await refreshRuns().catch(() => {});
-        }
+        } else reportError(message, t.runStartFailed);
       }
       return;
     } finally {
@@ -900,7 +925,6 @@ export default function App(): JSX.Element {
   const openInsightForRun = async (run: Run): Promise<void> => {
     if (disconnected || openingInsight || changingWorkspace.current) return;
     const scope = generation.current;
-    setExecutionError(undefined);
     setOpeningInsight(true);
     try {
       let sessionId = run.id;
@@ -909,7 +933,7 @@ export default function App(): JSX.Element {
         if (scope !== generation.current) return;
         const target = sessions.find(session => session.role === 'executor') ?? sessions[0];
         if (!target) {
-          setExecutionError(t.noObservableSessions);
+          reportError(t.noObservableSessions);
           return;
         }
         sessionId = target.session_id;
@@ -917,7 +941,7 @@ export default function App(): JSX.Element {
       const result = await window.executionBackend.importToInsight(sessionId);
       if (scope !== generation.current) return;
       if (!result.ok) {
-        setExecutionError(result.error ?? t.insightLoadFailed);
+        reportError(result.error ?? t.insightLoadFailed);
         return;
       }
       const directPath = result.insightUrl?.replace(/^\/insight(?=\/)/, '');
@@ -928,16 +952,15 @@ export default function App(): JSX.Element {
       );
       openContentTab(insightTab);
     } catch (error) {
-      if (scope === generation.current) setExecutionError(errorMessage(error));
+      if (scope === generation.current) reportError(error);
     } finally {
-      if (scope === generation.current) setOpeningInsight(false);
+      setOpeningInsight(false);
     }
   };
 
   const reviewRunList = async (): Promise<void> => {
     await refreshRuns();
     setReviewRuns(false);
-    setExecutionError(undefined);
   };
   const showSidebar = layout.sidebarVisible && !insightFromRail;
   const activeRail = settingsOpen
@@ -955,7 +978,6 @@ export default function App(): JSX.Element {
           label={remoteCopy.sync}
           icon={'\ueb37'}
           onClick={() => {
-            setWorkspaceError(undefined);
             queueFileSync.current?.(workspace.id, { tree: true, paths: null });
           }}
         />
@@ -1006,7 +1028,6 @@ export default function App(): JSX.Element {
         <RunsList
           runs={runs}
           selectedRunId={selectedRunId}
-          error={executionError}
           onSelectRun={id => openContentTab({ kind: 'run', resource: id })}
           onRun={startRun}
           runDisabled={!workspace || disconnected || startingRun || reviewRuns || checkingOut}
@@ -1015,10 +1036,7 @@ export default function App(): JSX.Element {
               ? {
                   enabled: exclusiveRun,
                   testCommand,
-                  setEnabled: enabled => {
-                    setExclusiveRun(enabled);
-                    setIsolationWarning(undefined);
-                  },
+                  setEnabled: setExclusiveRun,
                   setTestCommand,
                   pending: startingRun,
                   labels: t.evidence,
@@ -1064,7 +1082,7 @@ export default function App(): JSX.Element {
       ),
     },
   };
-  return (
+  const workbench = (
     <main
       className="app-shell"
       onKeyDownCapture={event => {
@@ -1100,7 +1118,7 @@ export default function App(): JSX.Element {
               <button
                 type="button"
                 onClick={() => {
-                  void reconnectWorkspace().catch(reportWorkspaceError);
+                  void reconnectWorkspace().catch(reportError);
                 }}
               >
                 {remoteCopy.reconnect}
@@ -1141,16 +1159,8 @@ export default function App(): JSX.Element {
         )}
       </div>
       <section className="app-content" aria-label={t.workbench}>
-        {workspaceError && (
-          <p className="workspace-error" role="alert">
-            {workspaceError}
-          </p>
-        )}
         {reviewRuns && (
-          <button
-            type="button"
-            onClick={() => void reviewRunList().catch(error => setExecutionError(errorMessage(error)))}
-          >
+          <button type="button" onClick={() => void reviewRunList().catch(reportError)}>
             {remoteCopy.reviewRuns}
           </button>
         )}
@@ -1284,17 +1294,9 @@ export default function App(): JSX.Element {
             <section ref={appContent} role="tabpanel" aria-label={t.insight} className="insight-pane">
               <span className="empty-icon">◉</span>
               <strong>{t.insight}</strong>
-              <p>
-                {disconnected
-                  ? remoteCopy.disconnected
-                  : insightFailed
-                    ? remote
-                      ? insightFailed
-                      : t.insightLoadFailed
-                    : t.insightHint}
-              </p>
+              <p>{disconnected ? remoteCopy.disconnected : t.insightHint}</p>
               {insightFailed && !disconnected && (
-                <button type="button" onClick={() => setInsightRetry(value => value + 1)}>
+                <button type="button" onClick={() => setInsightFailed(false)}>
                   {remoteCopy.retryInsight}
                 </button>
               )}
@@ -1355,7 +1357,6 @@ export default function App(): JSX.Element {
       >
         <h2 id="save-changes-title">{t.saveChangesTitle(fileName(pendingClosePath ?? ''))}</h2>
         <p id="save-changes-message">{t.saveChangesMessage}</p>
-        {closeSaveError && <p role="alert">{t.saveFileFailed}</p>}
         <div className="workbench-dialog-actions">
           <button
             className="secondary-button"
@@ -1383,21 +1384,12 @@ export default function App(): JSX.Element {
           </button>
         </div>
       </dialog>
-      <dialog
-        className="workbench-dialog"
-        ref={isolationWarningDialog}
-        aria-labelledby="isolation-warning-title"
-        aria-describedby="isolation-warning-message"
-        onClose={() => setIsolationWarning(undefined)}
-      >
-        <h2 id="isolation-warning-title">{t.evidence.isolationBlocked}</h2>
-        <p id="isolation-warning-message">{isolationWarning && t.evidence[isolationWarning]}</p>
-        <form className="workbench-dialog-actions" method="dialog">
-          <button className="primary-button" type="submit">
-            {t.evidence.isolationHelpClose}
-          </button>
-        </form>
-      </dialog>
+      <WorkbenchErrorDialog
+        error={workbenchError}
+        defaultTitle={t.errorDialogTitle}
+        closeLabel={t.errorDialogClose}
+        onClose={dismissError}
+      />
       {settingsOpen && (
         <SettingsModal
           theme={theme}
@@ -1416,4 +1408,5 @@ export default function App(): JSX.Element {
       )}
     </main>
   );
+  return <WorkbenchErrorContext.Provider value={reportError}>{workbench}</WorkbenchErrorContext.Provider>;
 }

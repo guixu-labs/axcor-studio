@@ -7,8 +7,8 @@ import { ServiceStartupError, serviceExitError, serviceSpawnError } from '../ser
 import { setTimeout as delay } from 'node:timers/promises';
 import type { InsightImportResult } from '../shared/executionBackendIpc';
 
-import { DEFAULT_INSIGHT_PORT } from '../shared/localServicePorts';
-export const insightBaseUrl = `http://127.0.0.1:${DEFAULT_INSIGHT_PORT}`;
+import { localInsightPort } from '../localRuntime';
+export const insightBaseUrl = `http://127.0.0.1:${localInsightPort}`;
 
 let child: ChildProcess | undefined;
 let starting: Promise<void> | undefined;
@@ -87,7 +87,7 @@ export async function probeInsight(url: string, timeout = 1500): Promise<boolean
 }
 
 export async function getInsightStatus(): Promise<{ running: boolean; port: number }> {
-  return { running: await probeInsight(insightBaseUrl), port: DEFAULT_INSIGHT_PORT };
+  return { running: await probeInsight(insightBaseUrl), port: localInsightPort };
 }
 
 export async function findInsightSession(
@@ -187,7 +187,7 @@ async function startInsight(onStarting?: () => void): Promise<void> {
       env: {
         ...process.env,
         PATH: path,
-        CONTEXT_INSIGHT_PORT: String(DEFAULT_INSIGHT_PORT),
+        CONTEXT_INSIGHT_PORT: String(localInsightPort),
         CONTEXT_NO_BROWSER: '1',
       },
       stdio: ['ignore', 'inherit', 'pipe'],

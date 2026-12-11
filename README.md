@@ -12,24 +12,15 @@ Axcor Studio 是用于编写、运行和观察工作流的桌面工作台。你�
 
 ### 准备环境
 
-在本地运行时，需要在桌面应用所在的机器上安装以下服务。使用远程工作区时，在服务器上准备运行环境，详见[远程工作区](#远程工作区)。
-
-- **Workflow Controller** 用于执行 Graph 和 Agent 会话。Studio 通过 `workflow-controller serve` 启动 Axcor 内核的 HTTP API。
-- **Context Insight** 用于查看会话轨迹。运行 `npm install -g context-insight` 安装。详见 [Context Insight npm 包](https://www.npmjs.com/package/context-insight)。
-
-自动启动 Context Insight 时，应用会检查当前 PATH、可用 npm 的全局安装目录以及 NVM 的 Node.js 安装目录。本地、SSH 主机和远程 Docker 容器都按服务实际运行的环境查找。
-
-使用 uv 从 [Axcor v0.4.0 发布页](https://github.com/guixu-labs/axcor/releases/tag/v0.4.0) 安装 Workflow Controller 内核和 Graph 插件。此命令使用 Python 3.12。
+从源码启动时，在仓库根目录运行以下命令。需要 Node.js 22.14+、npm、uv 和 curl，uv 会准备 Python 3.12。
 
 ```bash
-axcor_release_url=https://github.com/guixu-labs/axcor/releases/download/v0.4.0
-uv tool install --python 3.12 "$axcor_release_url/workflow_controller_kernel-1.0.0-py3-none-any.whl" \
-  --with "$axcor_release_url/workflow_controller_plugin_graph-0.1.0-py3-none-any.whl"
+bash scripts/prepare-runtime.sh
+npm start
 ```
 
-升级由 uv 管理的旧工具时，可在安装命令中加 `--force` 替换旧的命令入口。确认运行服务的用户能在 `PATH` 找到新命令，并能执行 `workflow-controller serve --help`。如果旧 Controller 仍在运行，先停止它，再连接 Studio。
-
-Studio 自动启动本地 Workflow Controller 时，首次会创建并使用 `~/Axcor Studio` 作为服务工作目录。Controller 从该目录读取可选的 `workflow-controller-config.yaml`，并将日志和运行记录写入该目录下的 `.workflow-controller/`。用户主目录里的旧配置和运行记录保留在原处，需要继续使用时可按当前 Controller 版本单独迁移。
+脚本会检查 Electron，将 Context Insight、Workflow Controller 和 Graph 插件安装到当前工作树的
+`.runtime/`，并首次构建观测页面。`npm start` 使用独立的服务端口和用户数据目录。在启动页选择「打开本地工作区」。
 
 ### 运行第一个 Agent 会话
 
@@ -37,13 +28,13 @@ Studio 自动启动本地 Workflow Controller 时，首次会创建并使用 `~/
 2. 打开「运行 → 运行配置」，选择「Workflow Controller Session」，选定 Agent 运行时和模型。
 3. 输入提示词「只回复 OK」，点击「运行工作流」。在运行列表中打开刚创建的记录，查看状态和事件日志。会话已被 Context Insight 采集或导入后，可以在运行详情点击「在 Insight 中查看」。
 
-Axcor v0.4.0 的 HTTP API 未提供会话转录路径。如果点击后提示 Context Insight 还没有该会话，请先在 Insight 中导入对应工作区的转录文件，再回到 Studio 打开。
+如果旧版 Controller 无法提供会话转录路径，且 Context Insight 还没有该会话，请先在 Insight 中导入对应工作区的转录文件，再回到 Studio 打开。
 
 会话的「高级设置」可以配置系统提示词、评估器、最大迭代，以及 Reviewer 的启用状态、模型、目标、思考模式和 token 预算。Reviewer 模型和思考模式来自当前服务端的供应商验证结果。选择「启用」思考模式后可设置 token 预算。留空的参数由服务端按项目配置解析。
 
 使用 Claude CLI、OpenCode 或 Codex CLI 时，可以在「通过 cpx 捕获」中选择启用、关闭或沿用项目配置。启用前需在运行 Workflow Controller 的环境（本机、远端主机或容器）中安装 `cpx`，并确保服务进程能从 `PATH` 找到它。
 
-模型供应商测试最多等待 30 秒。测试通过时，结果显示在操作按钮旁。测试失败时，完整报错在按钮下方自动换行。
+模型供应商测试最多等待 30 秒。测试通过时，结果显示在操作按钮旁。测试失败时，弹窗显示完整报错。
 
 保存供应商时，Controller 会先校验需要重新检测的条目。校验可能需要几分钟，请等待保存结果。
 
@@ -63,7 +54,7 @@ Axcor v0.4.0 的 HTTP API 未提供会话转录路径。如果点击后提示 Co
 
 提交时可勾选「创建版本」并填写版本名称，例如 `v1.0.0`。Studio 会用指向本次提交的 Git 标签保存该版本。版本页优先显示版本名称，同时可查看完整 SHA。版本名称已存在时，提交表单会提示更换名称。
 
-暂存文件后，点击「提交版本」会检查提交说明、新分支名称和版本名称等当前表单的必填项。缺少信息时，页面会提示并聚焦对应的输入框。
+暂存文件后，点击「提交版本」会检查提交说明、新分支名称和版本名称等当前表单的必填项。缺少信息时会弹窗提示，关闭后焦点回到对应的输入框。
 
 在「运行 → 运行配置」选择工作文件即可启动 Graph。Graph 和 Session 始终以当前工作区为起点，由当前文件和改动决定实际输入。Controller 接口无需升级。版本列表使用本地仓库已有的 Git 引用，适用于本地、SSH 和 Docker 工作区。
 
@@ -73,7 +64,7 @@ Axcor v0.4.0 的 HTTP API 未提供会话转录路径。如果点击后提示 Co
 
 ### 连接服务器
 
-1. 运行环境：在服务器上使用对应用户按[准备环境](#准备环境)安装 Python 3.12+、Workflow Controller、Context Insight 和所需的 Agent 框架。为 Controller 和 Insight 分别选定端口，共享服务器上应为每位用户分配独立端口。目前只支持从服务器的 `127.0.0.1` 访问。
+1. 运行环境：在服务器上安装 Python 3.12+、Workflow Controller、Context Insight 和所需的 Agent 框架。确认 SSH 用户能通过 `PATH` 找到 `workflow-controller` 和 `context-insight`。为两个服务分别选定端口，共享服务器上应为每位用户分配独立端口。目前只支持从服务器的 `127.0.0.1` 访问。
 2. 首次连接前，在终端核验服务器主机密钥，确认可用密钥或密码登录，并确认 SSH 服务端允许本地端口转发。桌面应用使用本机的 `known_hosts` 和 SSH 配置，包括跳板机设置，并默认使用 SSH 配置或密钥认证。
 3. 在启动页选择「打开远程工作区」，从本机 `~/.ssh/config` 选择主机，或手动输入 `user@hostname` 和可选的 SSH 端口。手动添加的主机可通过「保存到 SSH 配置」并设置别名。填写服务器上的工作区绝对路径，以及 Controller 和 Insight 的远端端口，然后连接。
 4. 连接后，在「设置 → 模型供应商」为远端 Workflow Controller 配置所需的模型、API 密钥和端点。
@@ -97,11 +88,11 @@ SSH 用户需要能在宿主机上执行 Docker 命令。容器内需要 Python 
 ### 编辑和运行
 
 - 文件树支持打开和保存 UTF-8 文本文件，每个文件最多 2 MiB。展开文件夹时会加载其直接子项。文件树和没有未保存改动的文件会随服务器上的变更自动更新，也可点击「同步」手动检查。
-- Graph 的「运行文件」填写工作区内的相对路径，留空时运行当前文件。Agent 会话使用远端工作区作为项目目录。
+- Graph 的「运行文件」填写工作区内的相对路径，留空时运行当前文件。没有当前文件时，「运行工作流」会弹窗提示打开工作流文件或填写路径。其他启动失败也会在弹窗中显示原因。Agent 会话使用远端工作区作为项目目录。
 
 ### 处理连接和保存问题
 
-- **SSH 断线**。点击「重新连接」。运行列表和文件刷新结束后，状态栏会显示已连接。未保存的草稿保留在当前窗口。如果断线时无法确定运行是否已提交，先查看刷新后的运行列表，再决定是否重试。
+- **SSH 断线**。关闭断线提示后，点击「重新连接」。运行列表和文件刷新结束后，状态栏会显示已连接。未保存的草稿保留在当前窗口。如果断线时无法确定运行是否已提交，先查看刷新后的运行列表，再决定是否重试。
 - **保存冲突**。应用会保留草稿。先复制草稿，再关闭文件并选择放弃修改，重新打开文件即可查看服务器版本。
 - **服务启动失败**。先看启动页的服务名称和错误详情，再按[日志排查指南](docs/axcor-studio-log-troubleshooting.md)定位日志。可在启动页重试失败的服务，或点击右上角「×」退出应用。
 

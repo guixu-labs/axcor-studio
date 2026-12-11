@@ -1409,6 +1409,12 @@ footer {
   color: var(--muted);
   font-size: 13px;
 }
+.workbench-dialog .workbench-error-message {
+  max-height: min(16rem, 50vh);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .workbench-dialog-actions {
   display: flex;
   justify-content: flex-end;
@@ -1677,15 +1683,6 @@ footer {
     padding: 20px 22px 36px;
   }
 }
-.run-list-error {
-  margin: 10px 0 0;
-  padding: 8px 10px;
-  border: 1px solid color-mix(in srgb, #ef8c9d 45%, var(--border));
-  border-radius: 7px;
-  background: color-mix(in srgb, #ef8c9d 12%, transparent);
-  color: var(--text);
-  font-size: 11px;
-}
 .monaco-host {
   flex: 1;
   min-height: 0;
@@ -1921,14 +1918,6 @@ footer {
   opacity: 0.5;
   cursor: default;
 }
-.session-action-error {
-  margin: 0;
-  padding: 6px 10px;
-  color: var(--text);
-  font-size: 12px;
-  background: color-mix(in srgb, #ef8c9d 15%, var(--surface-2));
-  overflow-wrap: anywhere;
-}
 .run-param-row {
   display: flex;
   gap: 4px;
@@ -1992,19 +1981,11 @@ footer {
 .provider-feedback > span {
   display: block;
 }
-.provider-feedback-error {
-  flex-basis: 100%;
-}
 .provider-feedback [role='status'] {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: color-mix(in srgb, var(--text) 65%, #39ad73);
-}
-.provider-feedback [role='alert'] {
-  color: color-mix(in srgb, var(--text) 65%, #e45e76);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 .provider-test-button {
   min-inline-size: 76px;
@@ -2286,13 +2267,6 @@ h3.settings-field-title {
   font-size: 11px;
   line-height: 1.45;
   overflow-wrap: anywhere;
-}
-.sidebar-error {
-  padding: 8px;
-  border: 1px solid color-mix(in srgb, #ef8c9d 45%, var(--border));
-  border-radius: 5px;
-  color: var(--text);
-  white-space: pre-wrap;
 }
 .sidebar-list {
   margin: 0;
