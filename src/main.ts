@@ -22,6 +22,12 @@ import type { RemoteWorkspaceConfig } from './shared/workspace';
 
 if (started) app.quit();
 
+const userData = process.env.AXCOR_STUDIO_USER_DATA;
+if (userData) {
+  app.setPath('userData', userData);
+  app.setPath('sessionData', userData);
+}
+
 let splashWindow: BrowserWindow | undefined;
 let remoteWorkspaceWindow: BrowserWindow | undefined;
 let selectedRemoteWorkspace: RemoteWorkspaceConfig | undefined;

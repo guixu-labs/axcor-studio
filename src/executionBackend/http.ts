@@ -1,4 +1,5 @@
-import { DEFAULT_EXECUTION_BACKEND_URL, EXECUTION_BACKEND_NAME } from '../shared/executionBackendConfig';
+import { localControllerUrl } from '../localRuntime';
+import { EXECUTION_BACKEND_NAME } from '../shared/executionBackendConfig';
 import { findInsightSession, importInsightTranscript } from '../observability/insightService';
 import { REVIEWER_THINKING_MODES, type CreateRunInput, type Run, type WorkflowVersion } from '../shared/protocol';
 import {
@@ -64,7 +65,7 @@ export async function backendRequest<T>(
   body?: Record<string, unknown>,
   timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<T> {
-  const requestBaseUrl = remote ? remote.url : DEFAULT_EXECUTION_BACKEND_URL;
+  const requestBaseUrl = remote ? remote.url : localControllerUrl;
   if (!requestBaseUrl) throw new ExecutionBackendApiError(0, 'SSH workspace is disconnected. Reconnect and retry.');
   const context = requests.signal;
   const deadline = AbortSignal.timeout(timeoutMs);

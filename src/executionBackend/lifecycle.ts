@@ -3,8 +3,8 @@ import { mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ServiceStartupError, serviceExitError, serviceSpawnError } from '../serviceStartupError';
-import { DEFAULT_EXECUTION_BACKEND_PORT } from '../shared/localServicePorts';
-import { DEFAULT_EXECUTION_BACKEND_URL, EXECUTION_BACKEND_COMMAND } from '../shared/executionBackendConfig';
+import { localControllerPort, localControllerUrl } from '../localRuntime';
+import { EXECUTION_BACKEND_COMMAND } from '../shared/executionBackendConfig';
 
 const PROBE_TIMEOUT_MS = 1_500;
 const STARTUP_WAIT_MS = 20_000;
@@ -27,7 +27,7 @@ export function stopExecutionBackendIfStarted(): void {
   }
 }
 
-export async function isExecutionBackendReachable(baseUrl = DEFAULT_EXECUTION_BACKEND_URL): Promise<boolean> {
+export async function isExecutionBackendReachable(baseUrl = localControllerUrl): Promise<boolean> {
   try {
     const response = await fetch(baseUrl + '/api/v1/runs', { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
     if (!response.ok) return false;
@@ -64,8 +64,11 @@ function spawnExecutionBackend(port: string): Promise<BackendProcess> {
       .filter(Boolean)
       .join(path.delimiter),
   };
+  const args = ['serve', '--host', '127.0.0.1', '--port', port];
+  const hookPort = process.env.AXCOR_STUDIO_CONTROLLER_HOOK_PORT;
+  if (hookPort) args.push('--hook-port', hookPort);
   return new Promise((resolve, reject) => {
-    const child = spawn(EXECUTION_BACKEND_COMMAND, ['serve', '--host', '127.0.0.1', '--port', port], {
+    const child = spawn(EXECUTION_BACKEND_COMMAND, args, {
       env,
       cwd,
       detached: true,
@@ -97,7 +100,7 @@ function spawnExecutionBackend(port: string): Promise<BackendProcess> {
 /** Reuse the local execution backend if its API is ready, or start an instance. */
 export async function ensureExecutionBackendRunning(
   onStarting?: () => void,
-  port = DEFAULT_EXECUTION_BACKEND_PORT,
+  port = localControllerPort,
 ): Promise<boolean> {
   const baseUrl = `http://127.0.0.1:${port}`;
   if (await isExecutionBackendReachable(baseUrl)) return true;
