@@ -3,6 +3,7 @@ import console from 'node:console';
 import { constants, existsSync } from 'node:fs';
 import { access, mkdir } from 'node:fs/promises';
 import { createServer } from 'node:net';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
@@ -43,6 +44,8 @@ if (existsSync(path.join(runtime, 'ready'))) {
       CONTEXT_INSIGHT_HOME: path.join(home, '.context-insight'),
       CONTEXT_PROXY_DIR: path.join(home, '.context-insight', 'proxy'),
       AXCOR_STUDIO_USER_DATA: userData,
+      AXCOR_STUDIO_GIT_HOME: homedir(),
+      AXCOR_STUDIO_GIT_XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
       AXCOR_STUDIO_CONTROLLER_PORT: controller,
       AXCOR_STUDIO_CONTROLLER_HOOK_PORT: hook,
       AXCOR_STUDIO_INSIGHT_PORT: insight,

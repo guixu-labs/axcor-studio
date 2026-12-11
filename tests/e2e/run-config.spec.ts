@@ -625,7 +625,18 @@ test.describe('run configuration', () => {
         });
         const page = await workbenchPage(reviewer);
         await page.getByRole('button', { name: '版本', exact: true }).click();
-        await page.getByRole('button', { name: '获取远端更新' }).click();
+        await expect(page.getByText('此远端没有已获取的团队实验。')).toBeVisible();
+        if (acceptance === 'passed') {
+          const missingRemote = path.join(fixture, 'missing-project.git');
+          git(clone, 'remote', 'set-url', 'origin', missingRemote);
+          await page.getByRole('button', { name: '刷新版本' }).click();
+          const error = page.getByRole('dialog', { name: '获取失败。' });
+          await expect(error).toContainText(missingRemote);
+          await error.getByRole('button', { name: '关闭' }).click();
+          await expect(error).toBeHidden();
+          git(clone, 'remote', 'set-url', 'origin', bare);
+        }
+        await page.getByRole('button', { name: '刷新版本' }).click();
         await page.getByRole('button', { name: 'run-params-1', exact: true }).click();
         const report = page.getByRole('dialog', { name: '共享实验' });
         await expect(report).toContainText(acceptance === 'passed' ? '成功' : '失败');
@@ -713,7 +724,7 @@ test.describe('run configuration', () => {
           await page.getByRole('button', { name: '版本', exact: true }).click();
           const experiment = page.getByRole('button', { name: 'run-params-1', exact: true });
           await expect(experiment).toBeVisible();
-          await page.getByRole('button', { name: '获取远端更新' }).click();
+          await page.getByRole('button', { name: '刷新版本' }).click();
           await expect(experiment).toHaveCount(0);
           await expect(page.getByText('此远端没有已获取的团队实验。')).toBeVisible();
           expect(git(root!, 'rev-parse', 'HEAD')).toBe(snapshot);

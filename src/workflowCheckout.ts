@@ -11,7 +11,17 @@ const execFileAsync = promisify(execFile);
 export const RUN_EVIDENCE_WORKTREES = path.join(os.tmpdir(), 'axcor-run-evidence');
 
 export async function git(cwd: string, args: string[], env = process.env, input?: string): Promise<string> {
-  const command = execFileAsync('git', args, { cwd, env, windowsHide: true, timeout: 60_000 });
+  const gitEnv = { ...env };
+  if (env.AXCOR_STUDIO_GIT_HOME) {
+    // The development runtime isolates service data. Project Git uses the user's credential configuration.
+    gitEnv.HOME = env.AXCOR_STUDIO_GIT_HOME;
+    if (env.AXCOR_STUDIO_GIT_XDG_CONFIG_HOME) {
+      gitEnv.XDG_CONFIG_HOME = env.AXCOR_STUDIO_GIT_XDG_CONFIG_HOME;
+    } else {
+      delete gitEnv.XDG_CONFIG_HOME;
+    }
+  }
+  const command = execFileAsync('git', args, { cwd, env: gitEnv, windowsHide: true, timeout: 60_000 });
   if (input !== undefined) {
     command.child.stdin?.on('error', () => {});
     command.child.stdin?.end(input);
