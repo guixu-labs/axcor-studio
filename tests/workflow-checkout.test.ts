@@ -8,6 +8,7 @@ import {
   checkoutWorkspaceVersion,
   commitWorkspaceVersion,
   fetchProjectGitRemote,
+  git as workspaceGit,
   initWorkspaceGit,
   listWorkspaceVersions,
   prepareGitCheckout,
@@ -19,6 +20,43 @@ import {
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
+
+test('loads Git credential helpers from the launch environment in isolated development mode', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'axcor-git-config-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const home = path.join(root, 'home');
+  const config = path.join(home, '.config');
+  const customConfig = path.join(root, 'config');
+  const isolated = path.join(root, 'isolated');
+  await Promise.all([
+    mkdir(path.join(config, 'git'), { recursive: true }),
+    mkdir(path.join(customConfig, 'git'), {
+      recursive: true,
+    }),
+    mkdir(isolated),
+  ]);
+  await writeFile(
+    path.join(config, 'git', 'config'),
+    '[credential "https://fixture.invalid"]\n\thelper = default-home\n',
+  );
+  await writeFile(
+    path.join(customConfig, 'git', 'config'),
+    '[credential "https://fixture.invalid"]\n\thelper = custom-xdg\n',
+  );
+
+  const env: NodeJS.ProcessEnv = {
+    PATH: process.env.PATH,
+    HOME: isolated,
+    XDG_CONFIG_HOME: isolated,
+    AXCOR_STUDIO_GIT_HOME: home,
+  };
+  const args = ['config', '--get-urlmatch', 'credential.helper', 'https://fixture.invalid'];
+  assert.equal(await workspaceGit(root, args, env), 'default-home');
+  assert.equal(
+    await workspaceGit(root, args, { ...env, AXCOR_STUDIO_GIT_XDG_CONFIG_HOME: customConfig }),
+    'custom-xdg',
+  );
+});
 
 test('opens and reuses version worktrees without switching or cleaning the source workspace', async t => {
   const scratch = await mkdtemp(path.join(await realpath(tmpdir()), 'axcor-version-worktrees-'));

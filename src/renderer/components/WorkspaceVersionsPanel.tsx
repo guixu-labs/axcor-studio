@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   Workspace,
   WorkspaceCommitResult,
@@ -35,6 +35,7 @@ export function WorkspaceVersionsPanel({
 }: Props): JSX.Element {
   const [versions, setVersions] = useState<WorkspaceVersions | null>();
   const [refresh, setRefresh] = useState(0);
+  const handledRefreshRequest = useRef(refreshRequest);
   const reportError = useReportError();
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState('');
@@ -70,7 +71,7 @@ export function WorkspaceVersionsPanel({
     return () => {
       current = false;
     };
-  }, [workspace, refresh, refreshRequest, reportError]);
+  }, [workspace, refresh, reportError]);
 
   const tagsByCommit = new Map<string, string[]>();
   for (const ref of versions?.refs ?? []) {
@@ -159,19 +160,33 @@ export function WorkspaceVersionsPanel({
       setPending(false);
     }
   };
-  const sync = async (operation: 'fetch' | 'push', run: () => Promise<void>): Promise<void> => {
-    setSyncOperation(operation);
-    setSyncResult(undefined);
-    try {
-      await run();
-      setSyncResult({ operation });
+  const sync = useCallback(
+    async (operation: 'fetch' | 'push', run: () => Promise<void>): Promise<void> => {
+      setSyncOperation(operation);
+      setSyncResult(undefined);
+      try {
+        await run();
+        setSyncResult({ operation });
+        if (operation === 'push') setRefresh(value => value + 1);
+      } catch (error) {
+        if (operation === 'fetch') reportError(error, messages.fetchRemoteFailed);
+        else setSyncResult({ operation, error: error instanceof Error ? error.message : String(error) });
+      } finally {
+        if (operation === 'fetch') setRefresh(value => value + 1);
+        setSyncOperation(undefined);
+      }
+    },
+    [messages.fetchRemoteFailed, reportError],
+  );
+  useEffect(() => {
+    if (disabled || handledRefreshRequest.current === refreshRequest) return;
+    handledRefreshRequest.current = refreshRequest;
+    if (workspace?.kind === 'local' && remote) {
+      void sync('fetch', () => window.workbench.fetchWorkspaceVersions(workspace.id, remote.name));
+    } else {
       setRefresh(value => value + 1);
-    } catch (error) {
-      setSyncResult({ operation, error: error instanceof Error ? error.message : String(error) });
-    } finally {
-      setSyncOperation(undefined);
     }
-  };
+  }, [disabled, refreshRequest, remote, sync, workspace]);
   const syncStatus = (operation: 'fetch' | 'push'): JSX.Element | undefined => {
     const fetching = operation === 'fetch';
     if (syncOperation === operation) {
@@ -185,7 +200,7 @@ export function WorkspaceVersionsPanel({
     if (syncResult.error) {
       return (
         <p className="sidebar-notice sidebar-error" role="alert">
-          {fetching ? messages.fetchRemoteFailed : messages.pushVersionFailed}
+          {messages.pushVersionFailed}
           {'\n'}
           {syncResult.error}
         </p>
