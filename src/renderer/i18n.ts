@@ -15,6 +15,26 @@ export interface Messages {
   experiments: string;
   catalog: {
     local: string;
+    edit: string;
+    name: string;
+    notes: string;
+    tags: string;
+    required: string;
+    search: string;
+    filters: string;
+    tag: string;
+    workflow: string;
+    source: string;
+    acceptance: string;
+    evaluation: string;
+    unscored: string;
+    order: string;
+    newest: string;
+    oldest: string;
+    group: string;
+    all: string;
+    clear: string;
+    noMatch: string;
     privateSource: string;
     personal: string;
     empty: string;
@@ -662,6 +682,26 @@ export const messages: Record<LocaleId, Messages> = {
     workbench: '工作台',
     experiments: '实验',
     catalog: {
+      edit: '编辑实验',
+      name: '实验名称',
+      notes: '备注',
+      tags: '标签（逗号分隔）',
+      required: '请输入实验名称。',
+      search: '搜索实验名称',
+      filters: '筛选与排序',
+      tag: '实验标签',
+      workflow: '工作流',
+      source: '来源',
+      acceptance: '验收状态',
+      evaluation: '评测状态',
+      unscored: '未记录',
+      order: '排序',
+      newest: '最近运行优先',
+      oldest: '最早运行优先',
+      group: '按工作流分组',
+      all: '全部',
+      clear: '清空筛选',
+      noMatch: '没有符合条件的实验。',
       privateSource: '本地记录',
       local: '本地执行',
       personal: '本地实验',
@@ -1121,6 +1161,26 @@ export const messages: Record<LocaleId, Messages> = {
     workbench: 'Workbench',
     experiments: 'Experiments',
     catalog: {
+      edit: 'Edit experiment',
+      name: 'Experiment name',
+      notes: 'Notes',
+      tags: 'Tags (comma separated)',
+      required: 'Enter an experiment name.',
+      search: 'Search experiments by name',
+      filters: 'Filters and sorting',
+      tag: 'Experiment tag',
+      workflow: 'Workflow',
+      source: 'Source',
+      acceptance: 'Acceptance status',
+      evaluation: 'Evaluation status',
+      unscored: 'Not recorded',
+      order: 'Sort by',
+      newest: 'Newest first',
+      oldest: 'Oldest first',
+      group: 'Group by workflow',
+      all: 'All',
+      clear: 'Clear filters',
+      noMatch: 'No matching experiments.',
       privateSource: 'Local record',
       local: 'Local execution',
       personal: 'Local experiment',
