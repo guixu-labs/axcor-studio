@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { expect, test } from '@playwright/test';
 import { launchWorkbench, workbenchPage } from './launch';
 
-test('Studio pins the approved workflow and retains accepted, interrupted and late receipts', async () => {
+test('Studio starts a workflow, reopens it after cleanup and retains interrupted and late receipts', async () => {
   const folder = test.info().outputPath('project');
   await mkdir(folder, { recursive: true });
   const workspace = await realpath(folder);
@@ -59,9 +59,17 @@ test('Studio pins the approved workflow and retains accepted, interrupted and la
     if (input.tool_choice) {
       send({ tool_calls: [{ index: 0, id: 'abc', function: { name: 'ping', arguments: '{}' } }] }, 'tool_calls');
     } else {
-      if (input.messages.at(-1).role === 'user') {
+      const last = input.messages.at(-1);
+      if (last.role === 'user') {
+        const name =
+          last.content === '最近有哪些运行？'
+            ? 'list_workflow_runs'
+            : last.content === '第一条现在怎么样？'
+              ? 'get_workflow_run'
+              : 'start_current_workflow';
+        const args = name === 'get_workflow_run' ? { run_id: '#1' } : {};
         send(
-          { tool_calls: [{ index: 0, id: 'start', function: { name: 'start_current_workflow', arguments: '{}' } }] },
+          { tool_calls: [{ index: 0, id: name, function: { name, arguments: JSON.stringify(args) } }] },
           'tool_calls',
         );
       } else send({ content: 'finished' }, 'stop');
@@ -79,6 +87,7 @@ test('Studio pins the approved workflow and retains accepted, interrupted and la
   });
   try {
     const page = await workbenchPage(app);
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach(w => w.setSize(1280, 800)));
     const button = (name: string) => page.getByRole('button', { name, exact: true });
     const log = page.getByRole('log', { name: 'Agent' });
     async function ask(prompt: string) {
@@ -97,6 +106,20 @@ test('Studio pins the approved workflow and retains accepted, interrupted and la
     await button('工作台').click();
     await button('a.yaml').click();
     await button('Agent').click();
+    await page.locator('.monaco-editor').click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.insertText('work_dir: .');
+    await ask('run with unsaved changes');
+    await expect(page.getByRole('dialog')).toContainText('请先保存');
+    await page.getByRole('dialog').getByRole('button').click();
+    await page.locator('.monaco-editor').click();
+    await page.keyboard.press('ControlOrMeta+s');
+    await expect.poll(() => git('diff', '--name-only').toString().trim()).toBe('a.yaml');
+    await ask('run with uncommitted changes');
+    await expect(page.getByRole('dialog')).toContainText('Git stash');
+    await page.getByRole('dialog').getByRole('button').click();
+    expect(posts).toHaveLength(0);
+    git('-c', 'user.name=fixture', '-c', 'user.email=fixture@example.test', 'commit', '-am', 'Save workflow');
     await ask('run');
     await expect(log).toContainText(git('rev-parse', 'HEAD').toString().trim());
     await button('拒绝').click();
@@ -134,7 +157,14 @@ test('Studio pins the approved workflow and retains accepted, interrupted and la
     expect(posts).toHaveLength(0);
     expect(git('worktree', 'list').toString()).not.toContain('axcor-run-evidence');
     offline = false;
+    await button('运行').click();
+    await page.getByRole('checkbox', { name: '隔离工作区运行' }).check();
+    await page.getByRole('textbox', { name: /验收测试命令/ }).fill('git rev-parse HEAD');
+    await button('Agent').click();
     await ask('start now');
+    const approved = git('rev-parse', 'HEAD').toString().trim();
+    await expect(log).toContainText('git rev-parse HEAD');
+    await expect(log).toContainText(approved);
     await button('确认启动').dblclick();
     await expect(log.getByRole('button', { name: /accepted-44/ })).toBeVisible();
     expect(posts).toHaveLength(1);
@@ -143,6 +173,20 @@ test('Studio pins the approved workflow and retains accepted, interrupted and la
     expect(execFileSync('git', ['-C', posts[0].work_dir, 'rev-parse', 'HEAD'])).toEqual(git('rev-parse', 'HEAD'));
     details = true;
     await expect.poll(() => git('worktree', 'list').toString()).not.toContain('axcor-run-evidence');
+    await ask('最近有哪些运行？');
+    const completed = log.getByRole('button', { name: /accepted-44.*completed/ });
+    await expect(completed).toHaveCount(1);
+    await ask('第一条现在怎么样？');
+    await expect(completed).toHaveCount(2);
+    await completed.last().click();
+    await expect(page.locator('.run-detail')).toContainText('accepted-44');
+    const evidence = page.getByRole('region', { name: '运行产物详情' });
+    await expect(evidence.getByRole('heading', { name: '验收测试 · 成功' })).toBeVisible();
+    await expect(evidence).toContainText(approved);
+    expect(posts).toHaveLength(1);
+    await button('工作台').click();
+    await button('a.yaml').click();
+    await button('Agent').click();
     await ask('start with interrupted response');
     await button('确认启动').click();
     await expect(page.getByRole('dialog')).toContainText('启动结果不确定');
