@@ -43,6 +43,9 @@ export interface Messages {
     openRun: string;
     noRun: string;
     teamRun: string;
+    scoreModels: string;
+    inputHash: string;
+    scoreDiff: string;
     scoreMissing: string;
     refresh: string;
     tree: string;
@@ -65,6 +68,11 @@ export interface Messages {
     opening: string;
     open: string;
     retry: string;
+    openScore: string;
+    absentScore: string;
+    deniedScore: string;
+    unavailableScore: string;
+    traceHint: string;
     shareHint: string;
     linkFailed: string;
     conflict: string;
@@ -484,6 +492,11 @@ export const messages: Record<LocaleId, Messages> = {
       opening: '正在导入会话',
       open: '在 Insight 中打开',
       retry: '重新检查会话',
+      openScore: '查看整次运行评分卡',
+      absentScore: '当前 Insight 尚未导入整次运行。请先导入完整运行包。',
+      deniedScore: '当前账号无权访问 Insight 中的整次运行。',
+      unavailableScore: 'Insight 无法核实这次运行，请检查服务和运行信息后重试。',
+      traceHint: '单成员会话仅用于轨迹追踪。完整评分证据需在有权限的 Insight 中查看。',
       shareHint: '可在「版本 → 团队实验」中打开这条记录并补传 Insight 会话。',
       linkFailed: '会话已上传至 Insight，但项目引用未保存。请重试同一会话。',
       conflict: '远端实验的报告、快照或会话引用已变更。请获取远端更新后查看。',
@@ -744,6 +757,9 @@ export const messages: Record<LocaleId, Messages> = {
       openRun: '打开原运行',
       noRun: '当前工作区的运行历史中找不到原运行。',
       teamRun: '团队报告不含原运行，请通过 Insight 查看已上传的会话。',
+      scoreModels: '运行模型',
+      inputHash: '输入摘要',
+      scoreDiff: '各来源保存的评分快照不同，请核对分数、时间和配置。',
       scoreMissing: '评分 · 未记录',
       refresh: '刷新实验',
       tree: '文件树已保存，尚未创建快照提交',
@@ -982,6 +998,11 @@ export const messages: Record<LocaleId, Messages> = {
       opening: 'Importing session',
       open: 'Open in Insight',
       retry: 'Check session again',
+      openScore: 'Open workflow scorecard',
+      absentScore: 'Import the full run bundle into this Insight instance first.',
+      deniedScore: 'You do not have permission to view this run in Insight.',
+      unavailableScore: 'Insight could not verify this run. Check the service and run details, then retry.',
+      traceHint: 'Individual sessions show traces only. Full scoring evidence requires access in Insight.',
       shareHint: 'To upload its Insight session, open this record under Versions → Team experiments.',
       linkFailed:
         'The session reached Insight, but the project reference could not be saved. Retry the same session.',
@@ -1254,6 +1275,9 @@ export const messages: Record<LocaleId, Messages> = {
       openRun: 'Open original run',
       noRun: 'Original run not found in this workspace history.',
       teamRun: 'Team reports omit the original run. Open uploaded sessions in Insight.',
+      scoreModels: 'Run models',
+      inputHash: 'Input digest',
+      scoreDiff: 'Saved scores differ across sources. Check scores, dates and settings.',
       scoreMissing: 'Score · Not recorded',
       refresh: 'Refresh experiments',
       tree: 'File tree saved without a snapshot commit',

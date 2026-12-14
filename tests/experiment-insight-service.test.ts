@@ -121,3 +121,31 @@ test('selects an existing Insight session only when the exact native ID identifi
     server.close();
   }
 });
+
+test('checks access to the exact workflow in Insight independently of a single session', async () => {
+  const { openExperimentScore } = await import('../src/observability/experimentInsight');
+  let status = 403;
+  const run = { runId: 'run-a', kind: 'run', startedAt: '2026-12-09T01:00:00Z' };
+  const server = createServer((req, res) => {
+    assert.equal(req.url, '/api/observe/run/run-a');
+    res.writeHead(status).end(JSON.stringify({ run, viewModel: { runId: run.runId }, reason: 'run-not-found' }));
+  }).listen(0, '127.0.0.1');
+  try {
+    await new Promise<void>(resolve => server.once('listening', resolve));
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const report = { runId: run.runId, runCreatedAt: run.startedAt };
+    const open = () => openExperimentScore('http://127.0.0.1:' + address.port, report, new AbortController().signal);
+    assert.deepEqual(await open(), { status: 'unauthorized' });
+    status = 404;
+    assert.deepEqual(await open(), { status: 'not-uploaded' });
+    status = 503;
+    assert.deepEqual(await open(), { status: 'unavailable' });
+    status = 200;
+    assert.deepEqual(await open(), { status: 'available', path: '/run/run-a?tab=score' });
+    run.startedAt = '2025-12-09T01:00:00Z';
+    assert.deepEqual(await open(), { status: 'unavailable' });
+  } finally {
+    server.close();
+  }
+});

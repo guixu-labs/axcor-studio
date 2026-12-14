@@ -86,6 +86,11 @@ test.describe('run configuration', () => {
           fixtureReply({ items: [] });
           return;
         }
+        if (req.url === '/api/observe/run/old-b') {
+          res.statusCode = 403;
+          fixtureReply({});
+          return;
+        }
         if (req.url === '/api/settings/lake-config') {
           fixtureReply({ configured: true, address: 'https://lake.example.test/context', branch: 'main' });
           return;
@@ -1024,18 +1029,34 @@ test.describe('run configuration', () => {
       git('switch', '-q', '-c', 'experiments/' + report.id.slice(0, 12), sourceCommit);
       git('commit', '--allow-empty', '-qm', 'alternative snapshot');
       report.snapshotCommit = git('rev-parse', 'HEAD');
+      report.scoreSnapshot = {
+        runId: report.runId,
+        runCreatedAt: report.runCreatedAt,
+        total: 78,
+        scoredAt: '2021-01-02T00:00:00Z',
+        review: 'none',
+        dimensions: ['D1', 'D2', 'D3', 'D4', 'D5', 'D6'].map(id => ({ id, score: 78, status: 'scored' })),
+        config: { insightVersion: '1.0.10', scorerVersion: 'v3.0', weights: { D2: 1 } },
+      };
       git('rm', workflowPath);
       await fs.writeFile(path.join(project, 'report.json'), JSON.stringify(report));
       git('add', 'report.json');
       git('commit', '-qm', 'alternative report');
       await search.fill('');
       await window.getByRole('button', { name: '刷新实验' }).click();
-      await expect(rows).toHaveCount(3);
-      const alternative = rows.filter({ hasText: report.snapshotCommit.slice(0, 12) });
+      await expect(rows).toHaveCount(2);
+      const alternative = window
+        .getByRole('button', { name: /archive.*规则评分 78/ })
+        .filter({ hasText: report.snapshotCommit.slice(0, 12) });
       await expect(alternative).not.toContainText('Baseline');
       await alternative.click();
       await expect(details).toContainText(report.snapshotCommit.slice(0, 12));
       await expect(details).not.toContainText('Review baseline');
+      await expect(details).toContainText(report.scoreSnapshot.scoredAt);
+      await details.getByRole('button', { name: '查看整次运行评分卡' }).click();
+      await expect(error).toContainText('无权访问');
+      await error.getByRole('button').click();
+      await expect(details).toContainText('规则评分 78');
       await expect(window.getByText(/同一实验的版本或快照不一致/)).toHaveCount(2);
     } finally {
       remote('remove', 'archive');

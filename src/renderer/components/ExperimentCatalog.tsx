@@ -126,6 +126,11 @@ export function ExperimentCatalog({
               workflow: record.workflowPath || labels.missing,
               source: 'local' in entry ? source : entry.remote,
               acceptance: record.test ? acceptanceStatus(record.test, messages.evidence) : labels.missing,
+              score: JSON.stringify(record.scoreSnapshot, (_, value) =>
+                value && typeof value === 'object' && !Array.isArray(value)
+                  ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+                  : value,
+              ),
               evaluation: record.scoreSnapshot
                 ? record.scoreSnapshot.review === 'none'
                   ? messages.workflowScore.rule
