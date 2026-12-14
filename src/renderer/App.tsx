@@ -1363,7 +1363,7 @@ export default function App(): JSX.Element {
               if (!run) return null;
               return (
                 <section
-                  key={tab.resource}
+                  key={JSON.stringify([workspace?.id, tab.resource, run.createdAt, disconnected])}
                   hidden={activeTabKey !== tabKey(tab)}
                   className="single-panel"
                   role="tabpanel"
@@ -1387,36 +1387,36 @@ export default function App(): JSX.Element {
                       openContentTab(insightTab);
                     }}
                     onEvaluate={
-                      workspace?.kind === 'local'
+                      workspace && !disconnected
                         ? async (onProgress, refresh) => {
-                            const scope = generation.current;
-                            if (changingWorkspace.current) return;
+                            const isCurrent = () => currentWorkspace.current === workspace;
+                            if (!isCurrent() || changingWorkspace.current) return;
                             try {
                               const imported = refresh
                                 ? undefined
                                 : await window.executionBackend.importWorkflow(
-                                    workspace.root,
+                                    workspace.id,
                                     run.id,
                                     run.createdAt,
                                     onProgress,
                                   );
-                              if (scope !== generation.current || changingWorkspace.current) return;
+                              if (!isCurrent() || changingWorkspace.current) return;
                               if (imported && !imported.complete) {
                                 reportError(new Error(t.workflowScore.incompleteHelp));
                                 return { members: imported.members };
                               }
                               onProgress({ stage: 'score' });
                               const score = await window.executionBackend.readWorkflowScore(
-                                workspace.root,
+                                workspace.id,
                                 run.id,
                                 run.createdAt,
                               );
-                              if (scope !== generation.current || changingWorkspace.current) return;
+                              if (!isCurrent() || changingWorkspace.current) return;
                               await refreshSnapshots();
-                              if (scope === generation.current && !changingWorkspace.current)
+                              if (isCurrent() && !changingWorkspace.current)
                                 return { score, members: imported?.members };
                             } catch (error) {
-                              if (scope === generation.current) reportError(error);
+                              if (isCurrent()) reportError(error);
                             }
                           }
                         : undefined
@@ -1513,7 +1513,7 @@ export default function App(): JSX.Element {
                         ? async update => {
                             const scope = generation.current;
                             const imported = await window.executionBackend.importWorkflow(
-                              workspace.root,
+                              workspace.id,
                               runId,
                               runCreatedAt,
                               () => {},
@@ -1521,11 +1521,7 @@ export default function App(): JSX.Element {
                             if (scope !== generation.current || changingWorkspace.current) return;
                             if (!imported.complete) throw new Error(t.workflowScore.incompleteHelp);
                             if (update) {
-                              await window.executionBackend.updateExperimentScore(
-                                workspace.root,
-                                runId,
-                                runCreatedAt,
-                              );
+                              await window.executionBackend.updateExperimentScore(workspace.id, runId, runCreatedAt);
                               if (scope === generation.current && !changingWorkspace.current)
                                 await refreshSnapshots();
                             } else {

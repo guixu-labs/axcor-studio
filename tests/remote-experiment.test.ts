@@ -81,7 +81,9 @@ test(
       () => request('commit', { experimentId: manual.experimentId, message: 'wrong environment' }),
       /different experiment/,
     );
-    assert.deepEqual(request('list', { environment: 'docker' }), [manual]);
+    assert.deepEqual(request('list', { environment: 'docker' }), [
+      { ...manual, scoreSnapshot: { ...score, total: 84 } },
+    ]);
     assert.equal(git('worktree', 'list', '--porcelain').includes(started.directory), false);
     assert.equal(git('branch', '--list', 'experiments/*'), '');
     const session = { runId: 'session' };

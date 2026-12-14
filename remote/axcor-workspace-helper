@@ -500,8 +500,68 @@ def commit_workspace_version(root_path, message, branch, tag):
 # EXPERIMENTS
 
 
+# Keep capture contents in the same filesystem namespace as the two services.
+bundles = {}
+
+
+def prepare_bundle(port, download):
+    import http.client
+    import zipfile
+
+    if not re.fullmatch(r'/api/v1/runs/[^/?#]+/export/[^/?#]+/download', download):
+        raise ValueError('Invalid Controller export path.')
+    temporary = tempfile.TemporaryDirectory(prefix='axcor-workflow-')
+    directory_path = os.path.realpath(temporary.name)
+    connection = http.client.HTTPConnection('127.0.0.1', int(port), timeout=60)
+    transcripts = []
+
+    def member(item):
+        data = item.get('data') or {}
+        return {'id': item['id'], 'kind': item['kind'], 'sessionId': item.get('sessionId'),
+                'data': {'members': [member(child) for child in data.get('members') or []]}}
+
+    try:
+        connection.request('GET', download)
+        with connection.getresponse() as response, tempfile.TemporaryFile() as archive:
+            if response.status != 200:
+                raise ValueError('Controller download failed HTTP ' + str(response.status))
+            shutil.copyfileobj(response, archive)
+            with zipfile.ZipFile(archive) as bundle:
+                for entry in bundle.infolist():
+                    name = entry.filename
+                    if entry.is_dir() or (name not in ('workflow.json', 'workflow.schema.json')
+                                          and not name.startswith('sessions/')):
+                        continue
+                    if '\\' in name or any(part in ('', '.', '..') for part in name.split('/')):
+                        raise ValueError('Invalid workflow bundle path.')
+                    destination = os.path.join(directory_path, name)
+                    os.makedirs(os.path.dirname(destination), exist_ok=True)
+                    with bundle.open(entry) as source, open(destination, 'xb') as target:
+                        shutil.copyfileobj(source, target)
+                    match = re.fullmatch(r'sessions/([^/]+)/([^/]+)\.jsonl(?:\.gz|\.7z)?', name)
+                    if match and entry.file_size and match[1] in (match[2], match[2] + '.native'):
+                        transcripts.append(match[2])
+        with open(os.path.join(directory_path, 'workflow.json'), encoding='utf-8') as source:
+            workflow = json.load(source)
+        manifest = member(workflow)
+        manifest['startedAt'] = workflow.get('startedAt')
+        manifest['data']['exportDataComplete'] = workflow['data'].get('exportDataComplete')
+        bundles[directory_path] = temporary
+        return {'dir': directory_path, 'manifest': manifest, 'transcripts': transcripts}
+    except Exception as error:
+        temporary.cleanup()
+        raise ValueError('Remote workflow export failed: ' + str(error)) from error
+    finally:
+        connection.close()
+
+
 def dispatch(root, root_path, request):
     action = request['action']
+    if action == 'prepare-bundle':
+        return prepare_bundle(request['port'], request['download'])
+    if action == 'release-bundle':
+        bundles.pop(request['dir']).cleanup()
+        return None
     if action == 'experiment':
         try:
             return experiment(root_path, request)
@@ -614,6 +674,8 @@ def serve():
         if root is not None:
             os.close(root)
         os.close(slash)
+        for temporary in bundles.values():
+            temporary.cleanup()
 
 
 if __name__ == '__main__':

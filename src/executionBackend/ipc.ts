@@ -19,7 +19,7 @@ import {
 import type { ProviderKeyInput } from '../shared/executionBackendIpc';
 import { ExecutionBackendApiError } from './api';
 import type { CreateRunInput, Run, WorkflowVersion } from '../shared/protocol';
-import { importWorkflow, stillImported } from '../observability/workflowImport';
+import { type RemoteWorkflowTransfer, importWorkflow, stillImported } from '../observability/workflowImport';
 import { probeInsight } from '../observability/insightService';
 import type { InsightTarget } from '../observability/insightView';
 import { subscribeExecutionEvents, unsubscribeExecutionEvents } from './events';
@@ -69,6 +69,7 @@ export function registerExecutionBackendIpc(
   workflowVersionLookup: () => NonNullable<Parameters<typeof getRun>[1]>,
   rememberWorkflowVersion: (workDir: string, programRef: string, version: WorkflowVersion) => Promise<void>,
   remoteEvidence: () => RemoteEvidence,
+  workflowTransfer: (workspaceId: string) => RemoteWorkflowTransfer | undefined,
 ): void {
   const evidence = new RunEvidenceCollector(path.join(app.getPath('userData'), 'run-evidence'), async id =>
     isRemoteBackend() ? undefined : getWorkflowRunDetails(id),
@@ -330,12 +331,19 @@ export function registerExecutionBackendIpc(
   );
   type ImportTask = ReturnType<typeof importWorkflow>;
   const imports = new WeakMap<AbortSignal, Map<string, ImportTask>>();
-  async function scoreRun(event: IpcMainInvokeEvent, root: string, id: string, createdAt: string, replace: boolean) {
+  async function scoreRun(
+    event: IpcMainInvokeEvent,
+    workspaceId: string,
+    id: string,
+    createdAt: string,
+    replace: boolean,
+  ) {
     guard(event);
     const signal = executionWorkspaceSignal();
     const target = insightTarget();
-    const task = imports.get(signal)?.get(JSON.stringify([root, target.url, id, createdAt]));
-    if (!task || root !== localWorkspaceRoot() || isRemoteBackend()) throw new Error('请先导入当前工作区的完整运行');
+    const task = imports.get(signal)?.get(JSON.stringify([workspaceId, target.url, id, createdAt]));
+    if (!task) throw new Error('请先导入当前工作区的完整运行');
+    workflowTransfer(workspaceId);
     const binding = await task;
     if (!binding.complete || !(await stillImported(binding, target.url, signal)))
       throw new Error('评测证据不完整，请重新导入。');
@@ -366,26 +374,33 @@ export function registerExecutionBackendIpc(
       return snapshot;
     },
   );
-  ipcMain.handle('execution:import-workflow', async (event, root: string, id: string, createdAt: string) => {
+  ipcMain.handle('execution:import-workflow', async (event, workspaceId: string, id: string, createdAt: string) => {
     guard(event);
-    if (!root || root !== localWorkspaceRoot() || isRemoteBackend()) throw new Error('The active workspace changed.');
+    const remote = workflowTransfer(workspaceId);
     const signal = executionWorkspaceSignal();
     const target = insightTarget();
     await target.ensureReady();
     signal.throwIfAborted();
     const bindings = imports.get(signal) ?? new Map<string, ImportTask>();
     imports.set(signal, bindings);
-    const key = JSON.stringify([root, target.url, id, createdAt]);
+    const key = JSON.stringify([workspaceId, target.url, id, createdAt]);
     const existing = bindings.get(key);
     const task = (async () => {
       if (existing) {
         const cached = await existing;
         if (cached.complete && (await stillImported(cached, target.url, signal))) return cached;
       }
-      return importWorkflow(id, createdAt, target.url, signal, progress => {
-        if (!signal.aborted && !event.sender.isDestroyed())
-          event.sender.send('execution:workflow-progress', id, progress);
-      });
+      return importWorkflow(
+        id,
+        createdAt,
+        target.url,
+        signal,
+        progress => {
+          if (!signal.aborted && !event.sender.isDestroyed())
+            event.sender.send('execution:workflow-progress', id, progress);
+        },
+        remote,
+      );
     })();
     bindings.set(key, task);
     try {

@@ -134,12 +134,35 @@ export async function stillImported(value: Imported, url: string, workspace: Abo
   );
 }
 
+interface Bundle {
+  dir: string;
+  manifest: Member;
+  transcripts: string[];
+}
+export interface RemoteWorkflowTransfer {
+  prepare(download: string): Promise<Bundle>;
+  release(dir: string): Promise<void>;
+}
+
+async function prepareLocal(download: string, signal: AbortSignal): Promise<Bundle> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'axcor-workflow-'));
+  try {
+    const transcripts = new Set<string>();
+    const manifest = await unpack(localControllerUrl + download, dir, signal, transcripts);
+    return { dir, manifest, transcripts: [...transcripts] };
+  } catch (error) {
+    await rm(dir, { recursive: true, force: true });
+    throw error;
+  }
+}
+
 export async function importWorkflow(
   runId: string,
   createdAt: string,
   insightUrl: string,
   workspace: AbortSignal,
   progress: (value: WorkflowProgress) => void,
+  remote?: RemoteWorkflowTransfer,
 ) {
   const signal = AbortSignal.any([workspace, AbortSignal.timeout(300000)]);
   const { run, sessions: roster } = await getWorkflowRunDetails(runId);
@@ -169,10 +192,16 @@ export async function importWorkflow(
     await delay(400, undefined, { signal });
   }
   progress({ stage: 'transfer' });
-  const dir = await mkdtemp(path.join(tmpdir(), 'axcor-workflow-'));
+  signal.throwIfAborted();
+  const download = taskPath + '/download';
+  const {
+    dir,
+    manifest,
+    transcripts: ids,
+  } = await (remote ? remote.prepare(download) : prepareLocal(download, signal));
   try {
-    const transcripts = new Set<string>();
-    const manifest = await unpack(localControllerUrl + taskPath + '/download', dir, signal, transcripts);
+    signal.throwIfAborted();
+    const transcripts = new Set(ids);
     const members = sessions(manifest);
     // Controller 1.1.0 can return member_count=0 on detail despite a populated sessions list.
     const expected = new Set(roster.map(s => 's_' + s.session_id));
@@ -234,6 +263,7 @@ export async function importWorkflow(
       members: available.map(({ memberId, sessionId }) => ({ memberId, sessionId })),
     };
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    if (remote) await remote.release(dir);
+    else await rm(dir, { recursive: true, force: true });
   }
 }

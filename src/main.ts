@@ -237,6 +237,7 @@ app.whenReady().then(() => {
     () => workspaces.workflowVersionLookup(),
     (workDir, programRef, version) => workspaces.rememberWorkflowVersion(workDir, programRef, version),
     () => workspaces.remoteEvidence(),
+    id => workspaces.workflowTransfer(id),
   );
   ipcMain.handle('insight:show', (_event, path: string, bounds: InsightBounds, isDark: boolean) => {
     return showInsight(path, bounds, isDark, workspaces.insightTarget());

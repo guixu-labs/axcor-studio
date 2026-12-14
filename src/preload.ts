@@ -111,14 +111,15 @@ const executionBackend: ExecutionBackendBridge = {
   sendSessionReply: (sessionId, text) => ipcRenderer.invoke('execution:send-session-reply', sessionId, text),
   updateExperimentScore: (workspaceId, id, createdAt) =>
     ipcRenderer.invoke('execution:update-experiment-score', workspaceId, id, createdAt),
-  readWorkflowScore: (root, id, createdAt) => ipcRenderer.invoke('execution:workflow-score', root, id, createdAt),
-  importWorkflow: async (root, runId, createdAt, onProgress) => {
+  readWorkflowScore: (workspaceId, id, createdAt) =>
+    ipcRenderer.invoke('execution:workflow-score', workspaceId, id, createdAt),
+  importWorkflow: async (workspaceId, runId, createdAt, onProgress) => {
     const receive = (_event: Electron.IpcRendererEvent, id: string, progress: Parameters<typeof onProgress>[0]) => {
       if (id === runId) onProgress(progress);
     };
     ipcRenderer.on('execution:workflow-progress', receive);
     try {
-      return await ipcRenderer.invoke('execution:import-workflow', root, runId, createdAt);
+      return await ipcRenderer.invoke('execution:import-workflow', workspaceId, runId, createdAt);
     } finally {
       ipcRenderer.removeListener('execution:workflow-progress', receive);
     }
