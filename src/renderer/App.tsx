@@ -117,6 +117,10 @@ export default function App(): JSX.Element {
   const [activeTabKey, setActiveTabKey] = useState<string>();
   const lastRegularTabKey = useRef<string>();
   const activeTab = contentTabs.find(tab => tabKey(tab) === activeTabKey);
+  const monitoredRun =
+    activeTab?.kind === 'run'
+      ? runs.find(item => item.id === activeTab.resource && item.runtimeId === 'workflow')
+      : undefined;
   const activateTab = (tab: ContentTab): void => {
     const key = tabKey(tab);
     setActiveTabKey(key);
@@ -1066,6 +1070,8 @@ export default function App(): JSX.Element {
     runs: {
       body: (
         <RunsList
+          key={monitoredRun?.id}
+          monitoring={!!monitoredRun}
           runs={runs}
           selectedRunId={selectedRunId}
           onSelectRun={id => openContentTab({ kind: 'run', resource: id })}
@@ -1307,6 +1313,7 @@ export default function App(): JSX.Element {
                   aria-label={run.workflowId}
                 >
                   <RunDetail
+                    active={activeTabKey === tabKey(tab)}
                     offline={disconnected}
                     openingInsight={openingInsight}
                     run={run}

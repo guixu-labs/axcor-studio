@@ -284,7 +284,25 @@ export interface Messages {
     };
   };
   runDetail: {
+    hideOverview: string;
+    fit: string;
+    zoomIn: string;
+    zoomOut: string;
+    maximize: string;
+    restore: string;
+    resizeLog: string;
+    locate: string;
+    pending: string;
+    retrying: string;
+    graphHelp: string;
+    lastSnapshot: string;
+    otherLogs: string;
+    graph: string;
+    attempts: string;
+    skipped: string;
     log: string;
+    hideLog: string;
+    noNodeLogs: string;
     waiting: string;
     overview: string;
     sourceWorkspace: string;
@@ -507,7 +525,25 @@ export const messages: Record<LocaleId, Messages> = {
       },
     },
     runDetail: {
+      hideOverview: '收起概览',
+      fit: '适应画布',
+      zoomIn: '放大',
+      zoomOut: '缩小',
+      maximize: '最大化',
+      restore: '还原',
+      resizeLog: '调整日志高度',
+      locate: '定位节点',
+      pending: '等待',
+      retrying: '重试中',
+      graphHelp: '拖动平移 · 滚轮缩放 · 点击节点查看日志',
+      lastSnapshot: '上次快照',
+      otherLogs: '其他日志',
+      graph: '运行图',
+      attempts: '尝试次数',
+      skipped: '已跳过',
       log: '运行日志',
+      hideLog: '收起日志',
+      noNodeLogs: '该节点暂无日志',
       waiting: '等待运行事件…',
       overview: '概览',
       sourceWorkspace: '源工作区',
@@ -922,7 +958,25 @@ export const messages: Record<LocaleId, Messages> = {
       },
     },
     runDetail: {
+      hideOverview: 'Hide overview',
+      fit: 'Fit graph',
+      zoomIn: 'Zoom in',
+      zoomOut: 'Zoom out',
+      maximize: 'Maximize',
+      restore: 'Restore',
+      resizeLog: 'Resize log',
+      locate: 'Locate node',
+      pending: 'Waiting',
+      retrying: 'Retrying',
+      graphHelp: 'Drag to pan · Scroll to zoom · Select a node for logs',
+      lastSnapshot: 'Last snapshot',
+      otherLogs: 'Other logs',
+      graph: 'Run graph',
+      attempts: 'Attempts',
+      skipped: 'Skipped',
       log: 'Run log',
+      hideLog: 'Hide log',
+      noNodeLogs: 'No logs for this node yet',
       waiting: 'Waiting for run events…',
       overview: 'Overview',
       sourceWorkspace: 'Source workspace',

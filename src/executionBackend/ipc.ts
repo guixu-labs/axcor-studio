@@ -28,6 +28,7 @@ import {
   isSessionRun,
   stopStandaloneSession,
   isRemoteBackend,
+  getRunGraph,
   getRunSessions,
   importSessionToInsight,
   injectSessionPrompt,
@@ -267,6 +268,7 @@ export function registerExecutionBackendIpc(
     }
     return stopRun(runId);
   });
+  ipcMain.handle('execution:get-run-graph', (_event, runId: string) => getRunGraph(runId));
   ipcMain.handle('execution:get-run-sessions', (_event, runId: string) => getRunSessions(runId));
   ipcMain.handle('execution:inject-prompt', (_event, runId: string, sessionId: string, prompt: string) =>
     injectSessionPrompt(runId, sessionId, prompt),

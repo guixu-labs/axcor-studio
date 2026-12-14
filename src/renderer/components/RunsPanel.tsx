@@ -75,6 +75,7 @@ export function supportsCpx(runtime: string): boolean {
 
 interface RunsListProps {
   runs: Run[];
+  monitoring: boolean;
   selectedRunId?: string;
   onSelectRun: (runId: string) => void;
   onRun: () => void;
@@ -125,6 +126,7 @@ interface RunsListProps {
 }
 
 export function RunsList({
+  monitoring,
   runs,
   selectedRunId,
   onSelectRun,
@@ -167,7 +169,7 @@ export function RunsList({
   reviewerThinkingMode,
   messages,
 }: RunsListProps): JSX.Element {
-  const [configOpen, setConfigOpen] = useState(true);
+  const [configOpen, setConfigOpen] = useState(!monitoring);
   const isolationHelpDialog = useRef<HTMLDialogElement>(null);
   const isolationHelpId = useId();
   const thinkingModes = reviewerModel?.thinkingModes ?? [];
@@ -700,7 +702,7 @@ export function RunsList({
           </>
         )}
       </div>
-      {evidenceConfig && (
+      {evidenceConfig && configOpen && (
         <div className="run-config run-evidence-config">
           <div className="run-evidence-option">
             <label className="run-config-field run-config-check">

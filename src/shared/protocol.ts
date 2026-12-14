@@ -110,6 +110,7 @@ export interface CreateRunInput {
 }
 
 export interface RunEvent {
+  context?: string;
   id: string;
   runId: string;
   type: string;

@@ -4,10 +4,12 @@ import { eventPayloadRecord as asRecord, isTerminalRun } from '../../shared/run'
 import { useReportError } from './WorkbenchErrorDialog';
 import type { Messages } from '../i18n';
 import { EvidencePanel, useRunEvidence } from './EvidencePanel';
+import { RunGraph } from './RunGraph';
 import { RunLog } from './RunLog';
 import { RunSubagentTopology } from './RunSubagentTopology';
 
 interface RunDetailProps {
+  active: boolean;
   run: Run;
   events: RunEvent[];
   evidenceActive?: boolean;
@@ -204,6 +206,7 @@ function RunVersion({ version, labels }: { version?: WorkflowVersion; labels: Me
 }
 
 export function RunDetail({
+  active,
   run,
   events,
   evidenceActive,
@@ -218,6 +221,8 @@ export function RunDetail({
   const labels = messages.runDetail;
   const reportError = useReportError();
   const stopDialog = useRef<HTMLDialogElement>(null);
+  const [hasGraph, setHasGraph] = useState(false);
+  const [overview, setOverview] = useState(false);
   const [reply, setReply] = useState('');
   const [sessionActionPending, setSessionActionPending] = useState(false);
   const isSession = run.runtimeId === 'session';
@@ -273,6 +278,16 @@ export function RunDetail({
           <RunElapsed run={run} label={labels.elapsed} />
         </div>
         <div className="run-actions">
+          {hasGraph && (
+            <button
+              type="button"
+              className="secondary-button"
+              aria-expanded={overview}
+              onClick={() => setOverview(value => !value)}
+            >
+              {labels.overview}
+            </button>
+          )}
           {onOpenInsight && (
             <button className="secondary-button" type="button" disabled={openingInsight} onClick={onOpenInsight}>
               {openingInsight ? messages.insightHint : messages.openInInsight}
@@ -281,53 +296,73 @@ export function RunDetail({
           {(!isSession || awaitingEnd) && stopButton}
         </div>
       </header>
-      <div className="run-detail-body">
-        <RunLog events={events} messages={messages}>
-          {canReply && (
-            <div className="session-reply" aria-busy={sessionActionPending}>
-              <textarea
-                className="run-config-input session-reply-input"
-                rows={1}
-                aria-label={labels.sessionReply}
-                placeholder={labels.sessionReply}
-                value={reply}
-                disabled={sessionActionPending}
-                onChange={event => setReply(event.target.value)}
-              />
-              <div className="session-reply-actions">
-                <button
-                  className="primary-button"
-                  type="button"
-                  disabled={offline || sessionActionPending || !reply.trim()}
-                  onClick={() => {
-                    void performSessionAction(async () => {
-                      await onSendReply(reply.trim());
-                      setReply('');
-                    });
-                  }}
-                >
-                  {labels.sendReply}
-                </button>
-                {canSetPaused && (
+      <div
+        className="run-detail-body"
+        data-monitor={hasGraph}
+        onKeyDown={event => {
+          if (event.key === 'Escape') setOverview(false);
+        }}
+      >
+        {!isSession ? (
+          <RunGraph onReady={setHasGraph} run={run} active={active && !offline} messages={messages} events={events} />
+        ) : (
+          <RunLog events={events} messages={messages}>
+            {canReply && (
+              <div className="session-reply" aria-busy={sessionActionPending}>
+                <textarea
+                  className="run-config-input session-reply-input"
+                  rows={1}
+                  aria-label={labels.sessionReply}
+                  placeholder={labels.sessionReply}
+                  value={reply}
+                  disabled={sessionActionPending}
+                  onChange={event => setReply(event.target.value)}
+                />
+                <div className="session-reply-actions">
                   <button
-                    className="secondary-button"
+                    className="primary-button"
                     type="button"
-                    disabled={offline || sessionActionPending}
+                    disabled={offline || sessionActionPending || !reply.trim()}
                     onClick={() => {
-                      void performSessionAction(() => onSetPaused(!isPaused));
+                      void performSessionAction(async () => {
+                        await onSendReply(reply.trim());
+                        setReply('');
+                      });
                     }}
                   >
-                    {isPaused ? labels.resumeSession : labels.pauseSession}
+                    {labels.sendReply}
                   </button>
-                )}
-                {!awaitingEnd && stopButton}
+                  {canSetPaused && (
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      disabled={offline || sessionActionPending}
+                      onClick={() => {
+                        void performSessionAction(() => onSetPaused(!isPaused));
+                      }}
+                    >
+                      {isPaused ? labels.resumeSession : labels.pauseSession}
+                    </button>
+                  )}
+                  {!awaitingEnd && stopButton}
+                </div>
               </div>
-            </div>
-          )}
-        </RunLog>
-        <section className="run-overview">
+            )}
+          </RunLog>
+        )}
+        <section className="run-overview" hidden={hasGraph && !overview}>
           <header className="run-pane-heading">
             <h2>{labels.overview}</h2>
+            {hasGraph && (
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => setOverview(false)}
+                aria-label={labels.hideOverview}
+              >
+                ×
+              </button>
+            )}
           </header>
           <div className="run-overview-content">
             <dl className="run-overview-stats">

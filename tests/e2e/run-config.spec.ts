@@ -17,6 +17,8 @@ test.describe('run configuration', () => {
   let executionBackendUrl: string;
   let backendServer: http.Server;
   let capturedBodies: Record<string, unknown>[] = [];
+  let graphPassed = false;
+  let checkUpdated = false;
   let postedLabel = 'workflow.yaml';
   let postedSessionPrompt = 'session-prompt';
   let sessionState: 'running' | 'idle' | 'stopped';
@@ -257,8 +259,84 @@ test.describe('run configuration', () => {
             member_count: 0,
             running_count: 0,
           };
-          if (req.url.includes('/events')) {
-            res.end(JSON.stringify({ events: [], next_cursor: 'c', limit: 200 }));
+          if (req.url.endsWith('/state') && postedLabel === 'release-check') {
+            res.end(
+              JSON.stringify({
+                sessions: [{ session_id: 'exec', context: 'node=check' }],
+                driver: {
+                  nodes: [
+                    {
+                      id: 'prepare',
+                      status: graphPassed ? 'passed' : 'running',
+                      attempts: 1,
+                      output: 'prepare output',
+                    },
+                    { id: 'build', status: 'passed', depends_on: ['prepare'], task_type: 'bash' },
+                    { id: 'unit-test', status: 'failed', depends_on: ['prepare'], task_type: 'bash' },
+                    { id: 'integration-test', status: 'running', depends_on: ['prepare'], task_type: 'agent' },
+                    {
+                      id: 'deploy',
+                      status: 'pending',
+                      depends_on: ['build', 'unit-test', 'integration-test', 'check'],
+                    },
+                    {
+                      id: 'check',
+                      task_type: 'agent',
+                      status: graphPassed ? 'running' : 'pending',
+                      depends_on: ['prepare'],
+                    },
+                  ],
+                },
+              }),
+            );
+          } else if (req.url.includes('/events')) {
+            const events =
+              postedLabel === 'release-check' && !req.url.includes('cursor=')
+                ? [
+                    { event_type: 'process_output', context: 'node=prepare', data: { line: 'prepare line' } },
+                    { event_type: 'assistant_message', session_id: 'exec', data: { content: 'check progress' } },
+                    { event_type: 'process_output', context: 'node=prepare/verify', data: { line: 'verify line' } },
+                    { event_type: 'assistant_message', session_id: 'old', data: { content: 'previous attempt' } },
+                    {
+                      event_type: 'node_history',
+                      data: {
+                        node_id: 'check',
+                        workflow_controller_session_id: 'old',
+                        attempt: 1,
+                        status: 'failed',
+                        failure_reason: 'reviewer unavailable',
+                      },
+                    },
+                    { event_type: 'process_output', context: 'prep:agents', data: { line: 'setup line' } },
+                  ].map((event, index) => ({
+                    ...event,
+                    id: index + 1,
+                    run_id: 'run-params-1',
+                    source: event.session_id ? 'events' : 'run_events',
+                    timestamp: new Date(1000 * index).toISOString(),
+                  }))
+                : [];
+            if (postedLabel === 'release-check' && checkUpdated && req.url.includes('cursor=c')) {
+              res.end(
+                JSON.stringify({
+                  events: [
+                    {
+                      id: 7,
+                      run_id: 'run-params-1',
+                      source: 'events',
+                      session_id: 'exec',
+                      event_type: 'assistant_message',
+                      timestamp: new Date(7000).toISOString(),
+                      data: { content: 'live check update' },
+                    },
+                  ],
+                  next_cursor: 'done',
+                  limit: 200,
+                }),
+              );
+              return;
+            }
+            res.end(JSON.stringify({ events, next_cursor: checkUpdated ? 'done' : 'c', limit: 200 }));
           } else {
             res.end(
               JSON.stringify({
@@ -869,6 +947,96 @@ test.describe('run configuration', () => {
       evaluator: 'max_iteration',
     });
     expect(capturedBodies[0]['max_parallel']).toBe(4);
+    const prepare = window.locator('.graph-node').filter({ hasText: 'prepare' });
+    await expect(prepare).toContainText('运行中');
+    await expect(window.locator('.graph-canvas svg g')).toHaveCount(8);
+    await expect(window.getByRole('button', { name: '运行配置' })).toHaveAttribute('aria-expanded', 'false');
+    await expect(window.locator('.run-overview')).toBeHidden();
+    await window.getByRole('button', { name: '概览', exact: true }).click();
+    await expect(window.locator('.run-overview')).toBeVisible();
+    await window.getByRole('button', { name: '收起概览' }).click();
+    const canvas = window.locator('.graph-scroll');
+    const fitted = () =>
+      canvas.evaluate(
+        element => element.scrollWidth <= element.clientWidth + 1 && element.scrollHeight <= element.clientHeight + 1,
+      );
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 640));
+    await expect.poll(fitted).toBe(true);
+    await window.getByRole('button', { name: '放大', exact: true }).click();
+    await expect.poll(fitted).toBe(false);
+    const bounds = await canvas.boundingBox();
+    if (!bounds) throw new Error('Graph is hidden');
+    const x = bounds.x + bounds.width / 2;
+    const y = bounds.y + 6;
+    await window.mouse.move(x, y);
+    const previousWidth = await canvas.evaluate(el => el.scrollWidth);
+    await window.mouse.wheel(0, -160);
+    await expect.poll(() => canvas.evaluate(el => el.scrollWidth)).toBeGreaterThan(previousWidth);
+    const offset = await canvas.evaluate(el => el.scrollLeft);
+    await window.mouse.down();
+    await window.mouse.move(x - 50, y, { steps: 5 });
+    await window.mouse.up();
+    await expect.poll(() => canvas.evaluate(el => el.scrollLeft)).toBeGreaterThan(offset);
+    await window.getByRole('button', { name: '适应画布' }).click();
+    await expect.poll(fitted).toBe(true);
+    await window.locator('.graph-toolbar').getByRole('button', { name: '最大化' }).click();
+    await expect(window.locator('.graph-monitor')).toHaveAttribute('data-maximized', 'true');
+    await window.keyboard.press('Escape');
+    await window.locator('.graph-counts button[data-status=failed]').click();
+    await expect(window.getByRole('log')).toHaveAccessibleName('运行日志 · unit-test');
+    const splitter = window.locator('.graph-split');
+    await splitter.press('ArrowUp');
+    await expect(splitter).toHaveAttribute('aria-valuenow', '43');
+    await splitter.dblclick();
+    await expect(splitter).toHaveAttribute('aria-valuenow', '38');
+    await window.locator('.graph-log-slot').getByRole('button', { name: '最大化' }).click();
+    await expect(canvas).toBeHidden();
+    await window.keyboard.press('Escape');
+    await expect(canvas).toBeVisible();
+    await prepare.click();
+    const nodeLog = window.getByRole('log');
+    await expect(nodeLog).toHaveAccessibleName('运行日志 · prepare');
+    await expect(nodeLog.locator('.event-preview')).toHaveText(['prepare line', 'verify line']);
+    await window.locator('.graph-detail summary').click();
+    await expect(window.locator('.graph-detail div')).toHaveText('prepare output');
+    graphPassed = true;
+    await expect(prepare).toContainText('已完成');
+    await expect(window.locator('.graph-node').filter({ hasText: 'check' })).toContainText('运行中');
+    const check = window.locator('.graph-node').filter({ hasText: 'check' });
+    await check.click();
+    await expect(nodeLog).toHaveAccessibleName('运行日志 · check');
+    await expect(nodeLog).toContainText('reviewer unavailable');
+    checkUpdated = true;
+    await expect(nodeLog).toContainText('live check update');
+    for (const size of [1024, 1280]) {
+      await app.evaluate(
+        ({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, w === 1024 ? 640 : 800),
+        size,
+      );
+      await expect.poll(fitted).toBe(true);
+      await window.screenshot({ path: test.info().outputPath('graph-' + size + '.png'), scale: 'css' });
+    }
+    await expect(nodeLog).not.toContainText('prepare line');
+    await expect(nodeLog).not.toContainText('setup line');
+    await check.click();
+    await expect(nodeLog).toHaveCount(0);
+    await prepare.click();
+    await window.getByRole('button', { name: '收起日志' }).click();
+    await expect(nodeLog).toHaveCount(0);
+    await window.getByRole('button', { name: '运行日志' }).click();
+    await expect(window.getByRole('log')).toBeVisible();
+    const groups = window.getByRole('log').locator('.node-log');
+    await expect(groups.locator(':scope > summary')).toHaveText(['prepare · 2', 'check · 4', '其他日志 · 1']);
+    await expect(groups.nth(0).locator('.event-preview')).toHaveText(['prepare line', 'verify line']);
+    await expect(groups.nth(1)).toContainText('check progress');
+    await expect(groups.nth(1)).toContainText('previous attempt');
+    await expect(groups.nth(1)).toContainText('reviewer unavailable');
+    await expect(groups.nth(2)).toContainText('setup line');
+    await groups.first().locator(':scope > summary').click();
+    await expect(groups.first().locator('.event').first()).toBeHidden();
+    await expect(groups.nth(1).locator('.event').first()).toBeVisible();
+    await window.getByRole('button', { name: '运行图' }).click();
+    await expect(prepare).toBeVisible();
   });
 
   test('completes the selected file with Tab and sends the edited path with the Graph format', async () => {
