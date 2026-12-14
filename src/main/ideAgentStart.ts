@@ -1,3 +1,5 @@
+import { InvalidWorkDirectory } from '../executionBackend/runEvidence';
+import { SubmissionUnknown } from '../executionBackend/http';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -7,7 +9,7 @@ import { GRAPH_WORKFLOW_FORMAT, type CreateRunInput } from '../shared/protocol';
 import type { Workspace } from '../shared/workspace';
 import type { AgentTool } from './ideAgentTurn';
 
-type Submit = (input: CreateRunInput, commit: string, signal: AbortSignal) => Promise<string>;
+type Submit = (input: CreateRunInput, commit: string, valid: () => Promise<boolean>) => Promise<string>;
 
 function display(value: string) {
   const sensitive = /secret|password|passwd|token|credential|authorization|bearer|api[-_ ]?key|sk-|private.key/i;
@@ -35,7 +37,7 @@ export function workflowStart(
   workspace: Workspace,
   request: AgentRequest,
   emit: (event: AgentEvent) => void,
-  submit?: Submit,
+  submit: Submit,
   current: () => boolean = () => true,
 ) {
   const { workflow, start, english } = request;
@@ -122,11 +124,25 @@ export function workflowStart(
       if (signal.aborted || !current()) return 'cancelled';
       if (stale) return expired();
       if (!approved) return 'declined';
-      const verified = await check();
-      if (signal.aborted || !current()) return 'cancelled';
-      if (stale || verified !== commit) return expired();
-      if (!submit) return block('当前版本仅支持启动预览，未提交运行。', 'Preview only. No run submitted.');
-      return submit(input, commit, signal);
+      const valid = async () => (await check()) === commit && !stale && !signal.aborted && current();
+      if (!(await valid())) return expired();
+      try {
+        const runId = await submit(input, commit, valid);
+        emit({ type: 'receipt', workspaceId: workspace.id, runId });
+        return JSON.stringify({ accepted: runId });
+      } catch (error) {
+        if (error instanceof InvalidWorkDirectory)
+          return block(
+            '未提交运行。请将工作流 work_dir 留空或设为「.」，提交修改并重新确认。',
+            'Set work_dir to "." or leave it empty. Commit the change and confirm again.',
+          );
+        if (error instanceof SubmissionUnknown)
+          return 'Submission uncertain. Check the run list before trying again.';
+        return block(
+          '未提交运行，请检查工作空间和 Axcor 连接并重新确认。',
+          'Check the workspace and Axcor connection and confirm again.',
+        );
+      }
     },
   };
   return {

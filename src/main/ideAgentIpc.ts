@@ -1,3 +1,6 @@
+import type { WorkspaceManager } from '../workspaceManager';
+import { ExecutionBackendApiError } from '../executionBackend/api';
+import { backendRequest, isRemoteBackend, submitLocalWorkflow } from '../executionBackend/http';
 import { workflowStart } from './ideAgentStart';
 import { listWorkflowRuns } from './ideAgentRuns';
 import type { RunEvidenceCollector } from '../executionBackend/runEvidence';
@@ -11,6 +14,7 @@ export function registerAgent(
   sender: () => WebContents | undefined,
   workspace: () => Workspace | undefined,
   evidence: RunEvidenceCollector,
+  manager: Pick<WorkspaceManager, 'prepareRun' | 'rememberWorkflowVersion'>,
 ) {
   let active: { id: string; controller: AbortController; start: ReturnType<typeof workflowStart> } | undefined;
   const histories = new Map<string, unknown[][]>();
@@ -65,9 +69,37 @@ export function registerAgent(
     const owner = event.sender;
     const current = () => owner === sender() && target === workspace() && !controller.signal.aborted;
     const emit = (chunk: AgentEvent) => {
-      if (current()) owner.send('ide-agent:event', id, chunk);
+      if (current() || (chunk.type === 'receipt' && owner === sender() && !owner.isDestroyed()))
+        owner.send('ide-agent:event', id, chunk);
     };
-    const start = workflowStart(target, request, emit, undefined, current);
+    const start = workflowStart(
+      target,
+      request,
+      emit,
+      async (input, commit, valid) => {
+        const prepared = await manager.prepareRun(input);
+        if (!current() || isRemoteBackend()) throw Error('Approval expired');
+        const list = await backendRequest<{ runs: unknown[] }>('GET', '/api/v1/runs');
+        if (!Array.isArray(list?.runs) || !current()) throw Error('Cannot verify the local controller');
+        return evidence.start(
+          prepared,
+          async (isolated, _, version) => {
+            try {
+              if (!current() || isRemoteBackend() || version.commit !== commit) throw Error();
+              await manager.rememberWorkflowVersion(isolated.workspacePath!, isolated.programPath!, version);
+              await manager.prepareRun(input);
+              if (!(await valid()) || isRemoteBackend()) throw Error();
+            } catch {
+              throw new ExecutionBackendApiError(409, 'Approval expired');
+            }
+            return submitLocalWorkflow(isolated, () => emit({ type: 'receipt', workspaceId: target.id }));
+          },
+          undefined,
+          commit,
+        );
+      },
+      current,
+    );
     active = { id, controller, start };
     owner.once('destroyed', cancel);
     owner.once('did-start-loading', cancel);

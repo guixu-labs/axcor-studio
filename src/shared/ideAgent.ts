@@ -39,6 +39,7 @@ export interface AgentSettingsBridge {
 }
 export type AgentEvent =
   | StartReview
+  | { type: 'receipt'; workspaceId: string; runId?: string }
   | { type: 'blocked'; message: string }
   | { type: 'text'; text: string }
   | { type: 'tool'; id: string; name: string; state: 'running' | 'failed' | 'done'; result?: string };

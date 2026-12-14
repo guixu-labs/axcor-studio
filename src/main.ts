@@ -241,6 +241,7 @@ app.whenReady().then(() => {
     () => workbenchWindow?.webContents,
     () => workspaces.workspace,
     evidence,
+    workspaces,
   );
   ipcMain.handle('insight:show', (_event, path: string, bounds: InsightBounds, isDark: boolean) => {
     return showInsight(path, bounds, isDark, workspaces.insightTarget());

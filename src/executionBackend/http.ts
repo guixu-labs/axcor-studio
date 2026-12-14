@@ -69,12 +69,13 @@ export async function backendRequest<T>(
   apiPath: string,
   body?: Record<string, unknown>,
   timeoutMs = REQUEST_TIMEOUT_MS,
+  scope: 'workspace' | 'localSubmission' = 'workspace',
 ): Promise<T> {
-  const requestBaseUrl = remote ? remote.url : localControllerUrl;
+  const requestBaseUrl = scope === 'localSubmission' ? localControllerUrl : remote ? remote.url : localControllerUrl;
   if (!requestBaseUrl) throw new ExecutionBackendApiError(0, 'SSH workspace is disconnected. Reconnect and retry.');
   const context = requests.signal;
   const deadline = AbortSignal.timeout(timeoutMs);
-  const signal = AbortSignal.any([context, deadline]);
+  const signal = scope === 'localSubmission' ? deadline : AbortSignal.any([context, deadline]);
   const timeoutMessage = (): string | undefined =>
     deadline.aborted && signal.reason === deadline.reason
       ? `等待 ${EXECUTION_BACKEND_NAME} 响应超时（${timeoutMs / 1000} 秒）。`
@@ -83,6 +84,7 @@ export async function backendRequest<T>(
   try {
     response = await fetch(requestBaseUrl + apiPath, {
       method,
+      ...(scope === 'localSubmission' ? { redirect: 'error' as const } : {}),
       headers: { 'Content-Type': 'application/json' },
       ...(body ? { body: JSON.stringify(body) } : {}),
       signal,
@@ -131,11 +133,7 @@ export function isSessionRun(runId: string): boolean {
   return sessionRunIds.has(runId);
 }
 
-export async function startWorkflowRun(
-  input: CreateRunInput,
-  onAccepted?: (runId: string) => void,
-  lookup?: WorkflowVersionLookup,
-): Promise<Run> {
+function workflowBody(input: CreateRunInput) {
   if (!input.workspacePath) {
     throw new ExecutionBackendApiError(422, '运行工作流需要先选择工作区');
   }
@@ -147,6 +145,51 @@ export async function startWorkflowRun(
   if (input.label) body.label = input.label;
   if (input.params && Object.keys(input.params).length > 0) body.params = input.params;
   if (input.maxParallel !== undefined) body.max_parallel = input.maxParallel;
+  return body;
+}
+
+export class SubmissionUnknown extends Error {}
+
+function validRunId(id: unknown): id is string {
+  return typeof id === 'string' && /^[\w-][\w.-]{0,255}$/.test(id);
+}
+
+export async function submitLocalWorkflow(input: CreateRunInput, uncertain: () => void) {
+  const body = workflowBody(input);
+  try {
+    const response = await backendRequest<BackendStartRunResponse>(
+      'POST',
+      '/api/v1/runs',
+      body,
+      undefined,
+      'localSubmission',
+    );
+    if (validRunId(response?.run_id)) return response.run_id;
+  } catch (error) {
+    if (error instanceof ExecutionBackendApiError && error.status >= 400 && error.status < 500) throw error;
+  }
+  uncertain();
+  // Recover only a unique match for this freshly allocated worktree. Never repeat the POST.
+  const list = await backendRequest<BackendRunListResponse>(
+    'GET',
+    '/api/v1/runs',
+    undefined,
+    undefined,
+    'localSubmission',
+  ).catch(() => undefined);
+  if (Array.isArray(list?.runs)) {
+    const matches = list.runs.filter(run => run?.kind === 'workflow' && run.work_dir === input.workspacePath);
+    if (matches.length === 1 && validRunId(matches[0].run_id)) return matches[0].run_id;
+  }
+  throw new SubmissionUnknown();
+}
+
+export async function startWorkflowRun(
+  input: CreateRunInput,
+  onAccepted?: (runId: string) => void,
+  lookup?: WorkflowVersionLookup,
+): Promise<Run> {
+  const body = workflowBody(input);
   const context = requests.signal;
   const started = await backendRequest<BackendStartRunResponse>('POST', '/api/v1/runs', body);
   onAccepted?.(started.run_id);

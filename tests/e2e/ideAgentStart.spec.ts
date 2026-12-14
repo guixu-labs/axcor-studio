@@ -5,19 +5,53 @@ import { createServer } from 'node:http';
 import { expect, test } from '@playwright/test';
 import { launchWorkbench, workbenchPage } from './launch';
 
-test('Studio reviews the active workflow and expires approval when HEAD changes', async () => {
+test('Studio pins the approved workflow and retains accepted, interrupted and late receipts', async () => {
   const folder = test.info().outputPath('project');
   await mkdir(folder, { recursive: true });
   const workspace = await realpath(folder);
   const git = (...args: string[]) => execFileSync('git', ['-C', workspace, ...args]);
   git('init', '-b', 'main');
   for (const name of ['a.yaml', 'b.yaml']) await writeFile(workspace + '/' + name, 'private-source');
+  await writeFile(workspace + '/b.yaml', 'work_dir: /other');
   git('add', '.');
   git('-c', 'user.name=fixture', '-c', 'user.email=fixture@example.test', 'commit', '-m', 'Initial');
   git('branch', 'other');
+  const posts: { work_dir: string; program_path: string }[] = [];
+  let details = false;
+  let offline = false;
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => {
+    release = resolve;
+  });
   const server = createServer(async (req, res) => {
     let body = '';
     for await (const part of req) body += part;
+    if (req.url?.startsWith('/api/')) {
+      res.setHeader('Content-Type', 'application/json');
+      if (req.url === '/api/v1/runs' && req.method === 'POST') {
+        posts.push(JSON.parse(body));
+        if (posts.length === 3) {
+          await hold;
+          return res.end(JSON.stringify({ run_id: 'late-44' }));
+        }
+        if (posts.length === 2) return res.destroy();
+        return res.end(JSON.stringify({ run_id: 'accepted-44' }));
+      }
+      const runs = posts.map((post, index) => ({
+        run_id: ['accepted-44', 'lost-44', 'late-44'][index],
+        status: 'completed',
+        kind: 'workflow',
+        created_at: '2026-01-01T00:00:00Z',
+        work_dir: post.work_dir,
+        program_ref: post.program_path,
+      }));
+      if (offline && req.url === '/api/v1/runs') return res.writeHead(503).end();
+      if (req.url === '/api/v1/runs') return res.end(JSON.stringify({ runs }));
+      if (req.url === '/api/v1/sessions') return res.end('[]');
+      const run = runs.find(item => req.url === '/api/v1/runs/' + item.run_id);
+      if (details && run) return res.end(JSON.stringify({ run, sessions: [] }));
+      return res.writeHead(503).end();
+    }
     const input = JSON.parse(body);
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     const send = (delta: unknown, finish_reason: string | null) =>
@@ -40,6 +74,7 @@ test('Studio reviews the active workflow and expires approval when HEAD changes'
   if (!address || typeof address === 'string') throw Error();
   const app = await launchWorkbench({
     workspace,
+    executionUrl: 'http://127.0.0.1:' + address.port,
     args: ['--no-sandbox', '--user-data-dir=' + test.info().outputPath('profile')],
   });
   try {
@@ -78,7 +113,62 @@ test('Studio reviews the active workflow and expires approval when HEAD changes'
     await button('停止').click();
     await expect(button('确认启动')).toHaveCount(0);
     await expect(button('发送')).toBeVisible();
+    expect(posts).toHaveLength(0);
+    await button('工作台').click();
+    await button('b.yaml').click();
+    await button('Agent').click();
+    await ask('start invalid work directory');
+    await button('确认启动').click();
+    await expect(page.getByRole('dialog')).toContainText('work_dir');
+    await page.getByRole('dialog').getByRole('button').click();
+    expect(posts).toHaveLength(0);
+    expect(git('worktree', 'list').toString()).not.toContain('axcor-run-evidence');
+    await button('工作台').click();
+    await button('a.yaml').click();
+    await button('Agent').click();
+    offline = true;
+    await ask('start while offline');
+    await button('确认启动').click();
+    await expect(page.getByRole('dialog')).toContainText('Axcor 连接');
+    await page.getByRole('dialog').getByRole('button').click();
+    expect(posts).toHaveLength(0);
+    expect(git('worktree', 'list').toString()).not.toContain('axcor-run-evidence');
+    offline = false;
+    await ask('start now');
+    await button('确认启动').dblclick();
+    await expect(log.getByRole('button', { name: /accepted-44/ })).toBeVisible();
+    expect(posts).toHaveLength(1);
+    expect(posts[0].work_dir).not.toBe(workspace);
+    expect(posts[0].program_path).toBe(posts[0].work_dir + '/a.yaml');
+    expect(execFileSync('git', ['-C', posts[0].work_dir, 'rev-parse', 'HEAD'])).toEqual(git('rev-parse', 'HEAD'));
+    details = true;
+    await expect.poll(() => git('worktree', 'list').toString()).not.toContain('axcor-run-evidence');
+    await ask('start with interrupted response');
+    await button('确认启动').click();
+    await expect(page.getByRole('dialog')).toContainText('启动结果不确定');
+    await page.getByRole('dialog').getByRole('button').click();
+    await expect(log.getByRole('button', { name: /核对运行列表/ })).toBeVisible();
+    await expect.poll(() => git('worktree', 'list').toString()).not.toContain('axcor-run-evidence');
+    expect(posts).toHaveLength(2);
+    async function checkout(name: string) {
+      await button('版本').click();
+      await page.getByRole('radio', { name, exact: true }).check();
+      await button('检出到编辑区').click();
+      await expect(button('工作台')).toHaveAttribute('aria-current', 'page');
+      await button('Agent').click();
+    }
+    await ask('late receipt');
+    await button('确认启动').click();
+    await expect.poll(() => posts.length).toBe(3);
+    await checkout('other');
+    release();
+    await expect.poll(() => git('worktree', 'list').toString()).not.toContain('axcor-run-evidence');
+    await expect(log).not.toContainText('late-44');
+    await checkout('main');
+    await expect(log.getByRole('button', { name: /late-44/ })).toBeVisible();
+    expect(posts).toHaveLength(3);
   } finally {
+    release();
     server.close();
     await app.close();
   }
