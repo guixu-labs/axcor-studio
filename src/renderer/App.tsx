@@ -1126,7 +1126,7 @@ export default function App(): JSX.Element {
             };
           }}
           scoreRevision={scoreRevision}
-          key={workspace?.id}
+          key={workspace?.kind === 'ssh' ? (workspace.projectIdentity ?? workspace.id) : workspace?.id}
           workspace={workspace}
           messages={t}
           open={entry => {
@@ -1149,6 +1149,13 @@ export default function App(): JSX.Element {
         <WorkspaceVersionsPanel
           key={workspace?.id}
           workspace={workspace}
+          initialized={async () => {
+            const next = await window.workbench.getWorkspace();
+            if (next && currentWorkspace.current === workspace) {
+              currentWorkspace.current = next;
+              setWorkspace(next);
+            }
+          }}
           checkingOut={checkingOut}
           messages={t.versionPage}
           experimentMessages={t}

@@ -21,7 +21,11 @@ export function useNotesRevision() {
 export function experimentNotes(workspaceId: string, record: RecordData, remote?: string) {
   const id = 'id' in record ? record.id : record.experimentId;
   const owner =
-    'workspaceRoot' in record && !record.executionEnvironment ? 'local:' + record.workspaceRoot : workspaceId;
+    'workspaceRoot' in record
+      ? record.executionEnvironment
+        ? (record.projectIdentity ?? workspaceId)
+        : 'local:' + record.workspaceRoot
+      : workspaceId;
   const base =
     'experiment-notes:' + JSON.stringify([owner, remote, id, record.sourceCommit, record.runId, record.runCreatedAt]);
   const key = 'snapshotCommit' in record ? base + ':' + record.snapshotCommit : base;

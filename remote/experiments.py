@@ -72,12 +72,12 @@ def snapshot(directory, source, before_tests):
         return changes
 
 
-def cleanup(data):
+def cleanup(root, data):
     if os.path.exists(data['tree']):
-        checkout_git(data['report']['workspaceRoot'], 'worktree', 'remove', '--force', data['tree'], timeout=45)
+        checkout_git(root, 'worktree', 'remove', '--force', data['tree'], timeout=45)
 
 
-def collect(file, lock, data):
+def collect(root, file, lock, data):
     report = data['report']
     directory = data['directory']
     source = report['sourceCommit']
@@ -90,14 +90,13 @@ def collect(file, lock, data):
             report['test'] = acceptance(directory, data['command'], report['outcome'])
             save_json(file, data)
         tree = report.get('snapshotTree') or snapshot(directory, source, False)
-        root = report['workspaceRoot']
         ref = 'refs/axcor/experiments/' + report['experimentId']
         checkout_git(root, 'update-ref', ref + '/source', source)
         checkout_git(root, 'update-ref', ref + '/tree', tree)
         report.update(state='ready', snapshotTree=tree,
                       experiment=dict(state='ready', repository=root, baseCommit=source))
         save_json(file, data)
-        cleanup(data)
+        cleanup(root, data)
     except Exception as error:
         message = os.fsdecode(error.stderr[-4096:]) if isinstance(error, subprocess.CalledProcessError) else str(error)
         report.update(state='incomplete', retryable=True, error=message.strip() or str(error))
@@ -107,7 +106,7 @@ def collect(file, lock, data):
 
 
 def experiment_summary(report):
-    fields = ('workspaceRoot', 'executionEnvironment', 'runId', 'runCreatedAt', 'experimentId',
+    fields = ('projectIdentity', 'workspaceRoot', 'executionEnvironment', 'runId', 'runCreatedAt', 'experimentId',
               'state', 'baselineAt', 'workflowPath', 'sourceCommit', 'snapshotTree', 'outcome', 'manual')
     result = {name: report[name] for name in fields if name in report}
     snapshot = report.get('experiment', {})
@@ -124,17 +123,87 @@ def experiment_summary(report):
     return result
 
 
+def experiment_hash(*values):
+    return hashlib.sha256(json.dumps(values).encode()).hexdigest()
+
+
+def experiment_scope(root, request):
+    source = (request['environment'], request['scope'])
+    if not has_git_worktree(root):
+        info = os.stat(root)
+        return experiment_hash(*source, 'directory', root, info.st_dev, info.st_ino)
+    common = Path(root, checkout_git(root, 'rev-parse', '--git-common-dir')).resolve()
+    marker = common / 'axcor-studio-project-id'
+    # Publish a complete nonce exactly once, including concurrent first connections.
+    if not marker.exists():
+        with tempfile.NamedTemporaryFile(dir=common) as staged:
+            staged.write(secrets.token_hex(32).encode())
+            staged.flush()
+            try:
+                os.link(staged.name, marker)
+            except FileExistsError:
+                pass
+    with os.fdopen(os.open(marker, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError('Invalid Axcor Studio project identity.')
+        identity = stream.read(65)
+    if not re.fullmatch(b'[0-9a-f]{64}', identity):
+        raise ValueError('Invalid Axcor Studio project identity.')
+    return experiment_hash(*source, 'git', identity.decode(), checkout_git(root, 'rev-parse', '--show-prefix'))
+
+
+def restore_path_records(root, request, store):
+    legacy = store.parent / experiment_hash(request['environment'], request['scope'], root)
+    done = store / ('restored-' + legacy.name)
+    if done.exists() or not legacy.is_dir() or not has_git_worktree(root):
+        return
+    with done.with_suffix('.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if done.exists():
+            return
+        for entry in legacy.glob('*.json'):
+            try:
+                data = json.loads(entry.read_text())
+                report = data['report']
+                run = report['runId'], report['runCreatedAt']
+                original = experiment_hash(legacy.name, *run)
+                target = store / (experiment_hash(store.name, *run) + '.json')
+                if (target.exists() or report['state'] != 'ready' or report['workspaceRoot'] != root
+                        or report['executionEnvironment'] != request['environment']
+                        or report['experimentId'] != original or entry.stem != original):
+                    continue
+                ref = 'refs/axcor/experiments/' + original
+                if (checkout_git(root, 'rev-parse', '--verify', ref + '/source^{commit}') != report['sourceCommit']
+                        or checkout_git(root, 'rev-parse', '--verify', ref + '/tree^{tree}') != report['snapshotTree']):
+                    continue
+            except (KeyError, ValueError, TypeError, subprocess.CalledProcessError):
+                continue
+            report['projectIdentity'] = store.name
+            score = entry.with_suffix('.score')
+            if score.exists() and not target.with_suffix('.score').exists():
+                save_json(target.with_suffix('.score'), json.loads(score.read_text()))
+            save_json(target, data)
+        done.touch()
+
+
 def experiment(root, request):
     operation = request['operation']
     environment = request['environment']
-    scope = hashlib.sha256(json.dumps([environment, request['scope'], root]).encode()).hexdigest()
+    scope = experiment_scope(root, request)
+    if operation == 'identity':
+        return scope
+    if request.get('projectIdentity', scope) != scope:
+        raise ValueError('The remote project changed. Reconnect and retry.')
     store = Path.home() / '.local/state/axcor-studio/experiments' / scope
     store.mkdir(parents=True, exist_ok=True, mode=0o700)
+    restore_path_records(root, request, store)
     run = request.get('runId'), request.get('runCreatedAt')
-    key = hashlib.sha256(json.dumps([scope, *run]).encode()).hexdigest()
+    key = experiment_hash(scope, *run)
+    file = store / (key + '.json')
+    if operation == 'commit' and file.exists():
+        key = json.loads(file.read_text())['report']['experimentId']
     if operation == 'commit' and request.get('experimentId', key) != key:
         raise ValueError('The selected workspace points to a different experiment.')
-    file = store / (key + '.json')
 
     def with_score(report, entry=file):
         saved = entry.with_suffix('.score')
@@ -202,7 +271,7 @@ def experiment(root, request):
         directory_path = os.path.join(tree, checkout_git(root, 'rev-parse', '--show-prefix')).rstrip('/')
         checkout_git(root, 'worktree', 'add', '--detach', tree, source, timeout=45)
         data = dict(tree=tree, directory=directory_path, command=request['command'],
-                    report=dict(workspaceRoot=root, executionEnvironment=environment,
+                    report=dict(workspaceRoot=root, projectIdentity=scope, executionEnvironment=environment,
                                 baselineAt=now_iso(), sourceCommit=source))
         try:
             result = dict(directory=directory_path, token=token, source=source)
@@ -218,7 +287,7 @@ def experiment(root, request):
             save_json(store / (token + '.pending'), data)
             return result
         except Exception:
-            cleanup(data)
+            cleanup(root, data)
             raise
 
     if operation in ('register', 'discard'):
@@ -234,7 +303,7 @@ def experiment(root, request):
         data = json.loads(pending.read_text())
         data['token'] = token
         if operation == 'discard':
-            cleanup(data)
+            cleanup(root, data)
         else:
             data['report'].update(runId=run[0], runCreatedAt=run[1], experimentId=key,
                                   state='collecting' if 'workflowPath' in data['report'] else 'awaiting-end')
@@ -243,7 +312,7 @@ def experiment(root, request):
         return
 
     if operation == 'save' and not file.exists():
-        report = dict(runId=run[0], runCreatedAt=run[1], experimentId=key, workspaceRoot=root,
+        report = dict(runId=run[0], runCreatedAt=run[1], experimentId=key, workspaceRoot=root, projectIdentity=scope,
                       executionEnvironment=environment, manual=True, baselineAt=run[1], capturedAt=now_iso(), state='ready',
                       experiment=dict(state='unavailable', error='Debug run has no isolated file snapshot.'))
         if request.get('status') in ('completed', 'failed', 'cancelled'):
@@ -275,7 +344,7 @@ def experiment(root, request):
         data = json.loads(file.read_text())
         report = data['report']
         if report['state'] == 'ready':
-            cleanup(data)
+            cleanup(root, data)
             lock.close()
             return report
         if operation == 'finish' and report['state'] == 'incomplete':
@@ -299,7 +368,7 @@ def experiment(root, request):
         report.update(state='collecting')
         save_json(file, data)
         collecting = report.copy()
-        threading.Thread(target=collect, args=(file, lock, data)).start()
+        threading.Thread(target=collect, args=(root, file, lock, data)).start()
         return collecting
     if operation == 'commit':
         if request.get('preview') and report.get('workflowPath'):

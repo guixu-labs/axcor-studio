@@ -2,8 +2,9 @@ import { RemoteEvidence } from '../src/executionBackend/remoteEvidence';
 import { fetchProjectGitRemote } from '../src/workflowCheckout';
 import { listSharedExperiments } from '../src/sharedExperiments';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -32,9 +33,9 @@ test(
       '# EXPERIMENTS',
       () => experiments,
     );
-    function request(action: string, fields = {}) {
+    function request(action: string, fields = {}, project = root) {
       const input = [
-        { action: 'open', root },
+        { action: 'open', root: project },
         { action: 'experiment', operation: action, environment: 'ssh', scope: 'fixture', ...run, ...fields },
       ];
       const reply = JSON.parse(
@@ -49,9 +50,15 @@ test(
       assert.ok(!reply.error, reply.error);
       return reply.value;
     }
+    const linked = path.join(home, 'linked');
+    git('worktree', 'add', '--detach', linked, 'HEAD');
     const score = { ...run, total: 78 };
     request('score', { environment: 'docker', score });
     const manual = request('save', { environment: 'docker', status: 'completed' });
+    assert.equal(request('read', { environment: 'docker' }, linked)?.experimentId, manual.experimentId);
+    const sub = path.join(linked, 'sub');
+    await mkdir(sub);
+    assert.equal(request('read', { environment: 'docker' }, sub), null);
     assert.equal(manual.executionEnvironment, 'docker');
     assert.equal(manual.scoreSnapshot.total, 78);
     request('score', { environment: 'docker', score: { ...score, total: 84 } });
@@ -152,5 +159,22 @@ test(
     const saved = request('commit', { message: 'restore' });
     assert.equal(git('show', saved.experiment.commit + ':accepted'), 'test');
     assert.equal(git('rev-parse', saved.experiment.commit + '^'), source);
+    // A path-only record can be restored only when this clone still retains its Git refs.
+    const oldHash = (...parts: string[]) =>
+      createHash('sha256').update(JSON.stringify(parts).replaceAll(',', ', ')).digest('hex');
+    const oldScope = oldHash('ssh', 'fixture', root);
+    const legacy = path.join(home, '.local/state/axcor-studio/experiments', oldScope);
+    await mkdir(legacy);
+    const oldId = oldHash(oldScope, 'legacy', run.runCreatedAt);
+    const old = { ...report, runId: 'legacy', experimentId: oldId, projectIdentity: undefined };
+    await writeFile(path.join(legacy, oldId + '.json'), JSON.stringify({ report: old }));
+    git('update-ref', 'refs/axcor/experiments/' + oldId + '/source', source);
+    git('update-ref', 'refs/axcor/experiments/' + oldId + '/tree', report.snapshotTree);
+    assert.equal(request('read', { runId: 'legacy' })?.experimentId, oldId);
+    assert.equal(request('read', { runId: 'legacy' }, linked)?.experimentId, oldId);
+    await rename(path.join(root, '.git'), path.join(home, 'old-git'));
+    git('init', '-q');
+    assert.deepEqual(request('list'), []);
+    assert.equal(request('read', { environment: 'docker' }), null);
   },
 );
