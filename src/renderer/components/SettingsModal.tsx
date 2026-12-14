@@ -5,7 +5,7 @@ import {
   fonts,
   themes,
   defaultTypography,
-  interfaceScales,
+  interfaceSizes,
   editorSizes,
   resolveFont,
   type Typography,
@@ -741,8 +741,8 @@ export function SettingsModal({
                     <p className="settings-field-description">{messages.fontDescription}</p>
                     {(['interfaceFont', 'editorFont'] as const).map(key => {
                       const editor = key === 'editorFont';
-                      const sizeKey = editor ? 'editorSize' : 'scale';
-                      const sizeLabel = editor ? messages.editorSize : messages.interfaceScale;
+                      const sizeKey = editor ? 'editorSize' : 'interfaceSize';
+                      const sizeLabel = messages[sizeKey];
                       return (
                         <div className="font-row" key={key}>
                           <div>
@@ -765,10 +765,9 @@ export function SettingsModal({
                                 onTypographyChange({ ...typography, [sizeKey]: Number(event.target.value) })
                               }
                             >
-                              {(editor ? editorSizes : interfaceScales).map(size => (
+                              {(editor ? editorSizes : interfaceSizes).map(size => (
                                 <option value={size} key={size}>
-                                  {size}
-                                  {editor ? ' px' : '%'}
+                                  {size} px
                                 </option>
                               ))}
                             </select>

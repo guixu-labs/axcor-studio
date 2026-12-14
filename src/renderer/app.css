@@ -2833,7 +2833,8 @@ h3.settings-field-title {
 }
 .font-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 110px;
+  grid-template-columns: minmax(0, 1fr) max(110px, 5.5rem);
+  align-items: end;
   gap: 8px 12px;
   margin-top: 14px;
   font-size: 0.75rem;
@@ -2845,7 +2846,7 @@ h3.settings-field-title {
 }
 .font-row select {
   width: 100%;
-  height: 32px;
+  height: max(32px, 1.625rem);
   padding: 0 8px;
   color: var(--text);
   background: var(--surface-3);
@@ -2854,7 +2855,7 @@ h3.settings-field-title {
   font: inherit;
 }
 .font-row .custom-select-trigger {
-  min-height: 32px;
+  min-height: max(32px, 1.625rem);
 }
 .font-sample {
   grid-column: 1 / -1;

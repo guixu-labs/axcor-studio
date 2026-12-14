@@ -487,7 +487,8 @@ export default function App(): JSX.Element {
     Object.entries(selectedTheme.tokens).forEach(([name, value]) =>
       document.documentElement.style.setProperty('--theme-' + name, value),
     );
-    document.documentElement.style.fontSize = typography.scale + '%';
+    // Workbench body text is 0.75rem. Keep headings and captions proportional.
+    document.documentElement.style.fontSize = typography.interfaceSize / 0.75 + 'px';
     document.documentElement.style.setProperty('--app-font', selectedFont.family);
     document.documentElement.style.setProperty('color-scheme', selectedTheme.colorScheme);
     document.documentElement.style.setProperty(
@@ -495,7 +496,7 @@ export default function App(): JSX.Element {
       backgroundImage ? `url("${backgroundImage}")` : 'none',
     );
     document.documentElement.style.setProperty('--empty-background-size', backgroundFit);
-  }, [backgroundFit, backgroundImage, selectedFont, selectedTheme, typography.scale]);
+  }, [backgroundFit, backgroundImage, selectedFont, selectedTheme, typography.interfaceSize]);
   useEffect(() => window.setNativeColorScheme(selectedTheme.colorScheme), [selectedTheme.colorScheme]);
   useEffect(() => saveWorkbenchState('workbench.backgroundImage', backgroundImage), [backgroundImage]);
   useEffect(() => saveWorkbenchState('workbench.backgroundFit', backgroundFit), [backgroundFit]);

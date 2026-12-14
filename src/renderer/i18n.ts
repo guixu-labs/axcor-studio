@@ -152,7 +152,7 @@ export interface Messages {
   resetFonts: string;
   fontDescription: string;
   interfaceFont: string;
-  interfaceScale: string;
+  interfaceSize: string;
   editorSize: string;
   interfaceSample: string;
   languageDescription: string;
@@ -689,7 +689,7 @@ export const messages: Record<LocaleId, Messages> = {
     resetFonts: '恢复默认字体',
     fontDescription: '更改即时生效。未安装的字体将使用系统替代字体。',
     interfaceFont: '界面字体',
-    interfaceScale: '界面文字大小',
+    interfaceSize: '界面字号',
     editorSize: '编辑器字号',
     interfaceSample: '工作台 · 版本历史 Aa 123',
     languageDescription: '设置工作台界面语言，更改后会立即生效。',
@@ -1102,7 +1102,7 @@ export const messages: Record<LocaleId, Messages> = {
     resetFonts: 'Reset fonts',
     fontDescription: 'Changes apply immediately. Missing fonts use a system fallback.',
     interfaceFont: 'Interface font',
-    interfaceScale: 'Text scale',
+    interfaceSize: 'Interface size',
     editorSize: 'Editor size',
     interfaceSample: 'Workbench · History Aa 123',
     languageDescription: 'Set the display language of the workbench. Changes apply immediately.',
