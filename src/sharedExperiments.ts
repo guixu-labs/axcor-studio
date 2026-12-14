@@ -9,6 +9,7 @@ import type {
   SharedExperimentInsight,
 } from './shared/sharedExperiment';
 import {
+  type GitRoot,
   assertProjectGitRemote,
   fetchProjectGitRemote,
   git,
@@ -37,7 +38,7 @@ function fetchedExperiment(refs: Awaited<ReturnType<typeof listFetchedProjectGit
   return undefined;
 }
 
-async function advertisedExperiment(root: string, remote: string, id: string) {
+async function advertisedExperiment(root: GitRoot, remote: string, id: string) {
   const names = experimentBranches(id);
   const refs = names.map(name => 'refs/heads/' + name);
   const raw = await gitNetwork(root, ['ls-remote', '--refs', '--', remote, ...refs]);
@@ -194,7 +195,7 @@ function readReport(raw: string, expectedId: string): SharedExperimentReport {
   };
 }
 
-async function parents(root: string, commit: string): Promise<string[]> {
+async function parents(root: GitRoot, commit: string): Promise<string[]> {
   // Read the object directly so shallow boundaries and grafts cannot alter the recorded parents.
   const object = await git(root, ['--no-replace-objects', 'cat-file', 'commit', commit]);
   return object
@@ -204,7 +205,7 @@ async function parents(root: string, commit: string): Promise<string[]> {
     .map(line => line.slice(7));
 }
 
-async function regularBlob(root: string, commit: string, file: string): Promise<string | undefined> {
+async function regularBlob(root: GitRoot, commit: string, file: string): Promise<string | undefined> {
   if (!validPath(file)) return;
   const entry = await git(root, [
     '--no-replace-objects',
@@ -221,7 +222,7 @@ async function regularBlob(root: string, commit: string, file: string): Promise<
   return match && entry.slice(match[0].length) === file + '\0' ? match[1] : undefined;
 }
 
-async function experimentContents(root: string, report: SharedExperimentReport) {
+async function experimentContents(root: GitRoot, report: SharedExperimentReport) {
   const { sourceCommit, snapshotCommit, workflowPath } = report;
   const sourceParent = await parents(root, snapshotCommit);
   requireReport(sourceParent.length === 1 && sourceParent[0] === sourceCommit);
@@ -254,7 +255,7 @@ async function experimentContents(root: string, report: SharedExperimentReport) 
   return { changes, snapshotLogs };
 }
 
-export async function readSharedExperiment(root: string, id: string, tip: string): Promise<SharedExperiment> {
+export async function readSharedExperiment(root: GitRoot, id: string, tip: string): Promise<SharedExperiment> {
   requireReport((experimentId.test(id) || shortExperimentId.test(id)) && sha.test(tip));
   const tree = await git(root, ['--no-replace-objects', 'ls-tree', '--full-tree', '-z', tip]);
   const entries = tree.split('\0').filter(Boolean);
@@ -310,7 +311,7 @@ const insightConflict =
   'AXCOR_EXPERIMENT_CONFLICT: The remote experiment has a different snapshot, report or Insight reference.';
 
 export async function assertLiveSharedExperiment(
-  root: string,
+  root: GitRoot,
   remote: string,
   expected: SharedExperiment,
   destination: string,
@@ -324,7 +325,7 @@ export async function assertLiveSharedExperiment(
   }
 }
 
-function pushExperimentTip(root: string, remote: string, ref: string, tip: string, expected = ''): Promise<string> {
+function pushExperimentTip(root: GitRoot, remote: string, ref: string, tip: string, expected = ''): Promise<string> {
   return gitNetwork(root, [
     '-c',
     'remote.' + remote + '.mirror=false',
@@ -342,7 +343,7 @@ function pushExperimentTip(root: string, remote: string, ref: string, tip: strin
 }
 
 export async function updateSharedExperimentInsight(
-  root: string,
+  root: GitRoot,
   remote: string,
   expected: SharedExperiment,
   reference: SharedExperimentInsight,
@@ -390,7 +391,7 @@ export async function updateSharedExperimentInsight(
   return (await latest()).record;
 }
 
-export async function listSharedExperiments(root: string, remote: string) {
+export async function listSharedExperiments(root: GitRoot, remote: string) {
   await assertProjectGitRemote(root, remote);
   const refs = await listFetchedProjectGitRefs(root, remote);
   const records: SharedExperiment[] = [];
@@ -411,7 +412,7 @@ export async function listSharedExperiments(root: string, remote: string) {
   return { records, unreadable };
 }
 
-export async function getFetchedSharedExperiment(root: string, remote: string, id: string, tip: string) {
+export async function getFetchedSharedExperiment(root: GitRoot, remote: string, id: string, tip: string) {
   await assertProjectGitRemote(root, remote);
   const refs = await listFetchedProjectGitRefs(root, remote);
   const names = experimentBranches(id);
@@ -422,7 +423,7 @@ export async function getFetchedSharedExperiment(root: string, remote: string, i
 }
 
 export async function readSharedExperimentFile(
-  root: string,
+  root: GitRoot,
   remote: string,
   id: string,
   tip: string,
@@ -442,7 +443,7 @@ export async function readSharedExperimentFile(
   return content.includes('\0') ? undefined : content;
 }
 
-export async function sharingDestination(root: string, remote: string): Promise<string> {
+export async function sharingDestination(root: GitRoot, remote: string): Promise<string> {
   await assertProjectGitRemote(root, remote);
   const fetchUrl = await git(root, ['remote', 'get-url', '--', remote]);
   const pushUrl = await git(root, ['remote', 'get-url', '--push', '--all', '--', remote]);
@@ -451,7 +452,7 @@ export async function sharingDestination(root: string, remote: string): Promise<
 }
 
 async function assertSourcePublished(
-  root: string,
+  root: GitRoot,
   refs: Awaited<ReturnType<typeof listFetchedProjectGitRefs>>,
   sourceCommit: string,
 ): Promise<void> {
@@ -470,7 +471,7 @@ async function assertSourcePublished(
 }
 
 export async function previewSharedExperiment(
-  root: string,
+  root: GitRoot,
   remote: string,
   evidence: RunEvidence,
   id: string,
@@ -517,7 +518,7 @@ export async function previewSharedExperiment(
   return { report, ...content, optionalLogs, fingerprint };
 }
 
-export async function writeSharedExperimentTip(root: string, report: SharedExperimentReport): Promise<string> {
+export async function writeSharedExperimentTip(root: GitRoot, report: SharedExperimentReport): Promise<string> {
   const raw = JSON.stringify(readReport(JSON.stringify(report), report.id));
   requireReport(Buffer.byteLength(raw) <= reportLimit);
   const blob = await git(root, ['hash-object', '-w', '--stdin'], process.env, raw);
@@ -526,7 +527,7 @@ export async function writeSharedExperimentTip(root: string, report: SharedExper
 }
 
 export async function publishSharedExperiment(
-  root: string,
+  root: GitRoot,
   remote: string,
   preview: ExperimentSharePreview,
   confirmation: ExperimentShareConfirmation,

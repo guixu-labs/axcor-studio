@@ -69,14 +69,12 @@ function ExperimentActions({
       >
         {messages.sharedExperiment.checkout}
       </button>
-      {!evidence.executionEnvironment && (
-        <ShareExperimentButton
-          experimentId={evidence.experimentId}
-          runId={evidence.runId}
-          createdAt={evidence.runCreatedAt}
-          messages={messages}
-        />
-      )}
+      <ShareExperimentButton
+        experimentId={evidence.experimentId}
+        runId={evidence.runId}
+        createdAt={evidence.runCreatedAt}
+        messages={messages}
+      />
     </div>
   );
 }

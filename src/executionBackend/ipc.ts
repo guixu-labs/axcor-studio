@@ -124,12 +124,14 @@ export function registerExecutionBackendIpc(
   }
   ipcMain.handle('execution:experiment-remotes', event => {
     guard(event);
+    if (isRemoteBackend()) return remoteEvidence().remotes();
     return listProjectGitRemotes(experimentWorkspace());
   });
   ipcMain.handle(
     'execution:preview-experiment',
     (event, runId: string, createdAt: string, remote: string, experimentId?: string) => {
       guard(event);
+      if (isRemoteBackend()) return remoteEvidence().share(runId, createdAt, remote, experimentId);
       const root = experimentWorkspace();
       return evidence.shareExperiment(
         root,
@@ -155,6 +157,7 @@ export function registerExecutionBackendIpc(
     ) => {
       guard(event);
       if (!confirmation) throw new Error('Review and confirm the sharing preview first.');
+      if (isRemoteBackend()) return remoteEvidence().share(runId, createdAt, remote, experimentId, confirmation);
       const root = experimentWorkspace();
       return evidence.shareExperiment(
         root,

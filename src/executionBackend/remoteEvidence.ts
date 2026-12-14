@@ -1,3 +1,6 @@
+import { listProjectGitRemotes } from '../workflowCheckout';
+import { previewSharedExperiment, publishSharedExperiment } from '../sharedExperiments';
+import type { ExperimentShareConfirmation } from '../shared/sharedExperiment';
 import type { ScoreSnapshot } from '../shared/workflowScore';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -37,6 +40,51 @@ export class RemoteEvidence {
     private readonly root: string,
     private readonly request: Request,
   ) {}
+
+  private readonly git = {
+    execute: async (args: string[], input?: string) => {
+      this.signal.throwIfAborted();
+      const { code, output } = await this.request<{ code: number; output: string }>('share-git', { args, input });
+      if (code) throw Object.assign(new Error('Remote project Git operation failed.'), { code });
+      return output;
+    },
+  };
+
+  remotes() {
+    return listProjectGitRemotes(this.git);
+  }
+
+  async share(
+    runId: string,
+    runCreatedAt: string,
+    remote: string,
+    experimentId?: string,
+    confirmation?: ExperimentShareConfirmation,
+  ) {
+    const message = 'Record experiment run ' + runId;
+    const evidence = await this.request<RunEvidence>('commit', {
+      runId,
+      runCreatedAt,
+      experimentId,
+      message,
+      preview: true,
+    });
+    if (!evidence.experimentId) throw new Error('Missing experiment identity.');
+    const preview = await previewSharedExperiment(
+      this.git,
+      remote,
+      evidence,
+      evidence.experimentId,
+      evidence.workflowPath,
+      confirmation,
+    );
+    if (!confirmation) return preview;
+    if (confirmation.fingerprint !== preview.fingerprint) throw new Error('Review the updated sharing preview.');
+    const saved = await this.commit(runId, runCreatedAt, message, evidence.experimentId);
+    if (saved.experiment?.state !== 'committed' || saved.experiment.commit !== preview.report.snapshotCommit)
+      throw new Error('The experiment changed during sharing.');
+    return publishSharedExperiment(this.git, remote, preview, confirmation);
+  }
 
   saveScore(score: ScoreSnapshot, replace: boolean) {
     return this.request('score', { runId: score.runId, runCreatedAt: score.runCreatedAt, score, replace });

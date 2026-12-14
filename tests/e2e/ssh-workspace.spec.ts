@@ -848,6 +848,23 @@ net.createServer(socket => {
     await expect(experiment).toContainText('实验已保存');
     await catalog.filter({ hasText: '产物 · 1' }).click();
     await expect(experiment).toContainText('generated.txt');
+    const team = path.join(scratch, 'team.git');
+    workspaceGit('init', '--bare', '-q', team);
+    workspaceGit('remote', 'add', 'team', team);
+    workspaceGit('push', '-q', 'team', 'HEAD:refs/heads/main');
+    await experiment.getByRole('button', { name: '共享实验', exact: true }).click();
+    const share = experiment.getByRole('dialog', { name: '共享实验' });
+    await share.getByRole('button', { name: '预览共享' }).click();
+    await expect(share).toContainText('result.txt');
+    await share.getByRole('button', { name: '确认共享' }).click();
+    await share.getByRole('button', { name: '完成' }).click();
+    const shared = workspaceGit(
+      '--git-dir',
+      team,
+      'show',
+      'experiments/' + record.experimentId!.slice(0, 12) + ':report.json',
+    );
+    expect(JSON.parse(shared)).toMatchObject({ id: record.experimentId, sourceCommit: head });
     await reopened.getByRole('button', { name: '打开实验快照', exact: true }).click();
     await expect(reopened.getByRole('button', { name: 'result.txt', exact: true })).toBeVisible();
     const restored = await reopened.evaluate(async () => (await window.workbench.getWorkspace())?.root);

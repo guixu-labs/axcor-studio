@@ -144,6 +144,18 @@ def experiment(root, request):
                 report['scoreSnapshot'] = score
         return report
 
+    if operation == 'share-git':
+        # Only the main process constructs Git arguments. Credentials, URLs and stderr stay here.
+        args = request['args']
+        result = subprocess.run(
+            ['git', '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-C', root, *args],
+            input=request.get('input', '').encode(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            env=dict(os.environ, GIT_TERMINAL_PROMPT='0', LC_ALL='C'), timeout=60)
+        output = result.stdout.rstrip(b'\n') if result.returncode == 0 else b''
+        if args[:2] == ['remote', 'get-url']:
+            output = hashlib.sha256(output).hexdigest().encode()
+        return dict(code=result.returncode, output=output.decode('utf8', 'replace'))
+
     if operation == 'score':
         score = request['score']
         saved = file.with_suffix('.score')
@@ -290,20 +302,25 @@ def experiment(root, request):
         threading.Thread(target=collect, args=(file, lock, data)).start()
         return collecting
     if operation == 'commit':
+        if request.get('preview') and report.get('workflowPath'):
+            report['workflowPath'] = checkout_git(root, 'rev-parse', '--show-prefix') + report['workflowPath']
         if report.get('experiment', {}).get('state') == 'committed':
-            return report
+            return with_score(report)
         message = request['message'].strip()
         if report['state'] != 'ready' or not report.get('snapshotTree') or not message or len(message.encode()) > 16384:
             raise ValueError('Check the saved snapshot and commit message.')
         branch = 'experiments/' + key[:12]
         ref = 'refs/heads/' + branch
+        preview = 'refs/axcor/previews/' + key
         marker = 'Axcor-Experiment: ' + key
-        try:
-            existing = checkout_git(root, 'rev-parse', '--verify', '--quiet', ref)
-        except subprocess.CalledProcessError as error:
-            if error.returncode != 1:
-                raise
-            existing = None
+        existing = None
+        for candidate in (ref, preview):
+            try:
+                existing = checkout_git(root, 'rev-parse', '--verify', '--quiet', candidate)
+                break
+            except subprocess.CalledProcessError as error:
+                if error.returncode != 1:
+                    raise
         if existing:
             details = checkout_git(root, 'show', '-s', '--format=%T%n%P%n%B', existing)
             if details.splitlines()[:2] != [report['snapshotTree'], report['sourceCommit']] or not details.endswith(marker):
@@ -313,8 +330,14 @@ def experiment(root, request):
             commit = checkout_git(root, 'commit-tree', report['snapshotTree'], '-p', report['sourceCommit'],
                                   '-m', message, '-m', 'Run: ' + json.dumps(run[0]) +
                                   '\nRun created: ' + json.dumps(run[1]) + '\n' + marker)
+        snapshot_commit = dict(state='committed', branch=branch, commit=commit)
+        if request.get('preview'):
+            if not existing:
+                checkout_git(root, 'update-ref', preview, commit, '')
+            return with_score(dict(report, experiment=snapshot_commit))
+        if not existing or candidate != ref:
             checkout_git(root, 'update-ref', ref, commit, '')
-        report.update(experiment=dict(state='committed', branch=branch, commit=commit))
+        report.update(experiment=snapshot_commit)
         save_json(file, data)
         return report
     raise ValueError('Unknown experiment operation')

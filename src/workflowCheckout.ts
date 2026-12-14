@@ -10,7 +10,11 @@ import type { WorkflowVersion } from './shared/protocol';
 const execFileAsync = promisify(execFile);
 export const RUN_EVIDENCE_WORKTREES = path.join(os.tmpdir(), 'axcor-run-evidence');
 
-export async function git(cwd: string, args: string[], env = process.env, input?: string): Promise<string> {
+// Sharing can run entirely in the execution workspace. Never forward desktop environment variables.
+export type GitRoot = string | { execute(args: string[], input?: string): Promise<string> };
+
+export async function git(cwd: GitRoot, args: string[], env = process.env, input?: string): Promise<string> {
+  if (typeof cwd !== 'string') return cwd.execute(args, input);
   const gitEnv = { ...env };
   if (env.AXCOR_STUDIO_GIT_HOME) {
     // The development runtime isolates service data. Project Git uses the user's credential configuration.
@@ -265,12 +269,12 @@ export async function prepareGitCheckout(
   }
 }
 
-export async function listProjectGitRemotes(root: string): Promise<string[]> {
+export async function listProjectGitRemotes(root: GitRoot): Promise<string[]> {
   const remotes = await git(root, ['remote']);
   return remotes ? remotes.split(/\r?\n/) : [];
 }
 
-export async function assertProjectGitRemote(root: string, remote: string): Promise<void> {
+export async function assertProjectGitRemote(root: GitRoot, remote: string): Promise<void> {
   if (typeof remote !== 'string' || !(await listProjectGitRemotes(root)).includes(remote)) {
     throw new Error('Choose a Git remote configured in this project.');
   }
@@ -280,7 +284,7 @@ function fetchedRefsRoot(remote: string): string {
   return 'refs/axcor/remotes/' + createHash('sha256').update(remote).digest('hex') + '/';
 }
 
-export async function gitNetwork(root: string, args: string[]): Promise<string> {
+export async function gitNetwork(root: GitRoot, args: string[]): Promise<string> {
   try {
     return await git(root, args, { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' });
   } catch (error) {
@@ -295,7 +299,7 @@ export async function gitNetwork(root: string, args: string[]): Promise<string> 
   }
 }
 
-export async function fetchProjectGitRemote(root: string, remote: string): Promise<void> {
+export async function fetchProjectGitRemote(root: GitRoot, remote: string): Promise<void> {
   await assertProjectGitRemote(root, remote);
   const refs = fetchedRefsRoot(remote);
   // Store fetched refs separately so tags from different remotes never overwrite local tags.
@@ -315,7 +319,7 @@ export async function fetchProjectGitRemote(root: string, remote: string): Promi
   ]);
 }
 
-export async function listFetchedProjectGitRefs(root: string, remote: string): Promise<FetchedProjectGitRef[]> {
+export async function listFetchedProjectGitRefs(root: GitRoot, remote: string): Promise<FetchedProjectGitRef[]> {
   const prefix = fetchedRefsRoot(remote);
   const refs = await git(root, [
     'for-each-ref',

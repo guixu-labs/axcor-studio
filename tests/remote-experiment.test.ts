@@ -1,3 +1,6 @@
+import { RemoteEvidence } from '../src/executionBackend/remoteEvidence';
+import { fetchProjectGitRemote } from '../src/workflowCheckout';
+import { listSharedExperiments } from '../src/sharedExperiments';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -110,6 +113,42 @@ test(
     assert.equal(git('show', retried.snapshotTree + ':counter'), 'once');
     assert.equal(git('worktree', 'list').includes(sandbox.directory), false);
     git('gc', '--prune=now');
+    const target = path.join(home, 'target.git');
+    const reader = path.join(home, 'reader');
+    git('init', '--bare', '-q', target);
+    git('remote', 'add', 'origin', target);
+    const author = new RemoteEvidence(root, async (action, fields) => request(action, fields));
+    assert.deepEqual(await author.remotes(), ['origin']);
+    const preview = () => author.share(run.runId, run.runCreatedAt, 'origin', report.experimentId);
+    await assert.rejects(preview, /SOURCE_UNPUBLISHED/);
+    git('push', '-q', 'origin', 'HEAD:refs/heads/main');
+    git('clone', '-q', '-b', 'main', target, reader);
+    request('score', {
+      score: {
+        ...score,
+        scoredAt: run.runCreatedAt,
+        review: 'none',
+        transcript: 'private-session',
+        dimensions: Array.from({ length: 6 }, (_, i) => ({ id: 'D' + (i + 1), score: 78, status: 'ok' })),
+        config: { weights: {}, insightVersion: '1', scorerVersion: '1' },
+      },
+    });
+    const draft = await preview();
+    assert.ok(typeof draft !== 'string');
+    assert.equal(draft.report.scoreSnapshot?.total, 78);
+    assert.equal(git('branch', '--list', 'experiments/*'), '');
+    assert.equal(git('ls-remote', 'origin', 'refs/heads/experiments/*'), '');
+    const publish = (fingerprint = draft.fingerprint) =>
+      author.share(run.runId, run.runCreatedAt, 'origin', report.experimentId, { fingerprint, logs: [] });
+    await assert.rejects(publish('invalid'), /preview/);
+    assert.equal(await publish(), 'published');
+    assert.equal(await publish(), 'already-shared');
+    await fetchProjectGitRemote(reader, 'origin');
+    const { records } = await listSharedExperiments(reader, 'origin');
+    assert.equal(records.length, 1);
+    assert.equal(records[0].report.id, report.experimentId);
+    assert.equal(records[0].report.scoreSnapshot?.total, 78);
+    assert.doesNotMatch(git('show', records[0].tip + ':report.json'), /private-session/);
     const saved = request('commit', { message: 'restore' });
     assert.equal(git('show', saved.experiment.commit + ':accepted'), 'test');
     assert.equal(git('rev-parse', saved.experiment.commit + '^'), source);
