@@ -1,6 +1,6 @@
 import { ipcMain, type WebContents, type IpcMainInvokeEvent } from 'electron';
 import type { Workspace } from '../shared/workspace';
-import type { AgentRequest, TurnStatus } from '../shared/ideAgent';
+import { isAgentWorkflow, type AgentRequest, type TurnStatus } from '../shared/ideAgent';
 import { agentModel } from './ideAgentModel';
 import { runAgentTurn, type AgentTool } from './ideAgentTurn';
 
@@ -19,8 +19,7 @@ function toolsFor(workspace: Workspace | undefined): AgentTool[] {
 }
 export function registerAgent(sender: () => WebContents | undefined, workspace: () => Workspace | undefined) {
   let active: { id: string; controller: AbortController } | undefined;
-  let history: unknown[][] = [];
-  let scope: Workspace | undefined;
+  const histories = new Map<string, unknown[][]>();
   function authorize(event: IpcMainInvokeEvent) {
     if (event.sender !== sender() || event.senderFrame !== event.sender.mainFrame) throw Error('Forbidden');
   }
@@ -33,7 +32,7 @@ export function registerAgent(sender: () => WebContents | undefined, workspace: 
     const saved = await agentModel.testAndSave(draft);
     if (typeof saved !== 'string') {
       active?.controller.abort();
-      history = [];
+      histories.clear();
     }
     return saved;
   });
@@ -45,7 +44,9 @@ export function registerAgent(sender: () => WebContents | undefined, workspace: 
     authorize(event);
     const target = workspace();
     if (
+      !target ||
       !request ||
+      (request.workflow !== undefined && !isAgentWorkflow(request.workflow)) ||
       typeof request.id !== 'string' ||
       request.id.length > 64 ||
       typeof request.prompt !== 'string' ||
@@ -55,10 +56,6 @@ export function registerAgent(sender: () => WebContents | undefined, workspace: 
     )
       return 'invalid';
     if (active) return 'busy';
-    if (scope !== target) {
-      history = [];
-      scope = target;
-    }
     const controller = new AbortController();
     const { id, prompt } = request;
     active = { id, controller };
@@ -69,7 +66,12 @@ export function registerAgent(sender: () => WebContents | undefined, workspace: 
     owner.once('did-start-loading', cancel);
     try {
       const next = await runAgentTurn(prompt, {
-        history,
+        history: histories.get(target.id),
+        context: {
+          workspace: target.root.split(/[\\/]/).filter(Boolean).at(-1) ?? '/',
+          environment: target.kind === 'ssh' && target.config.container ? 'docker' : target.kind,
+          workflow: request.workflow,
+        },
         signal: controller.signal,
         current,
         tools: toolsFor(target),
@@ -79,7 +81,7 @@ export function registerAgent(sender: () => WebContents | undefined, workspace: 
         },
       });
       if (!current()) return 'cancelled';
-      history = next;
+      histories.set(target.id, next);
       return 'done';
     } catch (error) {
       if (!current()) return 'cancelled';

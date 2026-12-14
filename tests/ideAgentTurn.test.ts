@@ -139,3 +139,22 @@ test('context keeps complete tool exchanges and drops earlier exchanges as a uni
     ['user', 'assistant', 'tool', 'assistant', 'user'],
   );
 });
+
+test('turn sends current references without source or connection data', async () => {
+  const answer = [{ type: 'text', text: 'ok' } as const, done];
+  const { requests, options } = fixture([answer, answer]);
+  const context = {
+    workspace: 'demo',
+    environment: 'docker',
+    workflow: 'one.yaml',
+    config: { password: 'secret' },
+    content: 'source',
+    logs: 'node output',
+  };
+  const history = await runAgentTurn('first', { ...options, context });
+  await runAgentTurn('next', { ...options, history, context: { ...context, workflow: 'two.yaml' } });
+  assert.match(JSON.stringify(requests[0]), /one.yaml/);
+  const current = JSON.stringify(requests[1]);
+  for (const value of ['demo', 'docker', 'two.yaml', 'first']) assert.ok(current.includes(value));
+  assert.doesNotMatch(current, /one.yaml|secret|source|node output/);
+});

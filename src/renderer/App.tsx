@@ -215,7 +215,9 @@ export default function App(): JSX.Element {
   const importedToInsight = useRef(new Set<string>());
   const t = messages[locale];
   const english = locale === 'en-US';
-  const chat = useAgentChat(workspace?.id, locale, reportError);
+  const editor =
+    activeTab?.kind === 'file' && Object.hasOwn(contents, activeTab.resource) ? activeTab.resource : undefined;
+  const chat = useAgentChat(workspace, editor, locale, reportError);
   const remoteCopy = remoteWorkspaceCopy(english);
   const remote = workspace?.kind === 'ssh';
   const disconnected = remote && !workspace.connected;

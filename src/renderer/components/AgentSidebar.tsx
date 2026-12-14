@@ -1,18 +1,38 @@
-import { useEffect, useRef, useState } from 'react';
-import type { AgentEvent, TurnStatus } from '../../shared/ideAgent';
-import type { Workspace } from '../../shared/workspace';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { isAgentWorkflow, type AgentEvent, type TurnStatus } from '../../shared/ideAgent';
+import { remoteWorkspaceLabel, type Workspace } from '../../shared/workspace';
 import { agentLabels } from './AgentSettingsPanel';
 import type { LocaleId } from '../i18n';
 
 type Line = AgentEvent | { type: 'user'; text: string } | { type: 'stopped'; name: string };
-export function useAgentChat(workspaceId: string | undefined, locale: LocaleId, report: (message: string) => void) {
+function finishTools(previous: Line[]): Line[] {
+  return previous.map(line =>
+    line.type === 'tool' && line.state === 'running' ? { type: 'stopped', name: line.name } : line,
+  );
+}
+export function useAgentChat(
+  workspace: Workspace | undefined,
+  editor: string | undefined,
+  locale: LocaleId,
+  report: (message: string) => void,
+) {
   const english = locale === 'en-US';
-  const [lines, setLines] = useState<Line[]>([]);
+  const workspaceId = workspace?.id;
+  const workflow = isAgentWorkflow(editor) ? editor : undefined;
+  const [sessions, setSessions] = useState(new Map<string, Line[]>());
+  const lines = workspaceId ? (sessions.get(workspaceId) ?? []) : [];
+  const setLines = useCallback(
+    (update: (previous: Line[]) => Line[]) => {
+      if (!workspaceId) return;
+      setSessions(previous => new Map(previous).set(workspaceId, update(previous.get(workspaceId) ?? [])));
+    },
+    [workspaceId],
+  );
+  const remoteConnected = workspace?.kind === 'ssh' && workspace.connected;
   const [draft, setDraft] = useState('');
   const [status, setStatus] = useState<TurnStatus | 'working' | 'idle'>('idle');
   const active = useRef('');
-  useEffect(() => {
-    setLines([]);
+  useLayoutEffect(() => {
     setStatus('idle');
     setDraft('');
     const unsubscribe = window.ideAgent.subscribe((id, event) => {
@@ -28,28 +48,27 @@ export function useAgentChat(workspaceId: string | undefined, locale: LocaleId, 
     });
     return () => {
       unsubscribe();
-      if (active.current) void window.ideAgent.stop(active.current);
+      if (active.current) {
+        setLines(finishTools);
+        void window.ideAgent.stop(active.current);
+      }
       active.current = '';
     };
-  }, [workspaceId]);
+  }, [setLines, remoteConnected]);
   async function send() {
-    if (active.current || !draft.trim()) return;
+    if (!workspaceId || active.current || !draft.trim()) return;
     const id = crypto.randomUUID();
     active.current = id;
     setLines(previous => [...previous.slice(-159), { type: 'user', text: draft.trim() }]);
     setStatus('working');
     setDraft('');
     const result = await window.ideAgent
-      .send({ id, prompt: draft.trim(), workspaceId })
+      .send({ id, prompt: draft.trim(), workspaceId, workflow })
       .catch(() => 'network' as const);
     if (active.current !== id) return;
     active.current = '';
     setStatus(result);
-    setLines(previous =>
-      previous.map(line =>
-        line.type === 'tool' && line.state === 'running' ? { type: 'stopped', name: line.name } : line,
-      ),
-    );
+    setLines(finishTools);
     const errors = {
       ...agentLabels[locale],
       protocol: english
@@ -64,6 +83,7 @@ export function useAgentChat(workspaceId: string | undefined, locale: LocaleId, 
   }
   return {
     lines,
+    workflow,
     draft,
     setDraft,
     send,
@@ -109,7 +129,20 @@ export function AgentSidebar({
   const label = english ? 'Ask Agent' : '询问 Agent';
   return (
     <div className="agent-sidebar">
-      <small>{workspace?.root ?? (english ? 'No workspace' : '未打开工作空间')}</small>
+      <small>
+        {workspace?.kind === 'ssh'
+          ? remoteWorkspaceLabel(workspace.config, workspace.root)
+          : (workspace?.root ?? (english ? 'Open a workspace from the startup page.' : '请从启动页打开工作空间。'))}
+      </small>
+      {workspace && (
+        <small>
+          {chat.workflow
+            ? (english ? 'Workflow · ' : '工作流 · ') + chat.workflow
+            : english
+              ? 'Open a workflow file in Workbench.'
+              : '请在工作台打开工作流文件。'}
+        </small>
+      )}
       <button className="text-button" onClick={configure}>
         {model || (english ? 'Configure model' : '配置模型')}
       </button>
@@ -158,7 +191,7 @@ export function AgentSidebar({
         aria-label={label}
         placeholder={label}
         maxLength={4000}
-        disabled={!model}
+        disabled={!workspace || !model}
         value={chat.draft}
         onChange={e => chat.setDraft(e.target.value)}
       />
@@ -174,7 +207,7 @@ export function AgentSidebar({
         {working ? (
           <button onClick={chat.stop}>{english ? 'Stop' : '停止'}</button>
         ) : (
-          <button disabled={!model || !chat.draft.trim()} onClick={chat.send}>
+          <button disabled={!workspace || !model || !chat.draft.trim()} onClick={chat.send}>
             {english ? 'Send' : '发送'}
           </button>
         )}
