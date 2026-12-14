@@ -148,7 +148,13 @@ export interface Messages {
   done: string;
   selected: string;
   themeDescription: string;
-  editorFontDescription: string;
+  fonts: string;
+  resetFonts: string;
+  fontDescription: string;
+  interfaceFont: string;
+  interfaceScale: string;
+  editorSize: string;
+  interfaceSample: string;
   languageDescription: string;
   defaultBadge: string;
   selectRun: string;
@@ -679,7 +685,13 @@ export const messages: Record<LocaleId, Messages> = {
     done: '完成',
     selected: '已选择',
     themeDescription: '选择工作台使用的颜色主题，界面、编辑器和面板会同步切换。',
-    editorFontDescription: '设置编辑器正文使用的字体，影响所有 Markdown 编辑区域。',
+    fonts: '字体',
+    resetFonts: '恢复默认字体',
+    fontDescription: '更改即时生效。未安装的字体将使用系统替代字体。',
+    interfaceFont: '界面字体',
+    interfaceScale: '界面文字大小',
+    editorSize: '编辑器字号',
+    interfaceSample: '工作台 · 版本历史 Aa 123',
     languageDescription: '设置工作台界面语言，更改后会立即生效。',
     defaultBadge: '默认',
     selectRun: '未选择运行',
@@ -1086,7 +1098,13 @@ export const messages: Record<LocaleId, Messages> = {
     done: 'Done',
     selected: 'Selected',
     themeDescription: 'Choose the color theme used by the workbench, editors and panels.',
-    editorFontDescription: 'Set the font family used for Markdown editor content.',
+    fonts: 'Fonts',
+    resetFonts: 'Reset fonts',
+    fontDescription: 'Changes apply immediately. Missing fonts use a system fallback.',
+    interfaceFont: 'Interface font',
+    interfaceScale: 'Text scale',
+    editorSize: 'Editor size',
+    interfaceSample: 'Workbench · History Aa 123',
     languageDescription: 'Set the display language of the workbench. Changes apply immediately.',
     defaultBadge: 'Default',
     selectRun: 'No run selected',

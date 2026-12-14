@@ -36,6 +36,10 @@ test.describe('settings', () => {
     await window.getByRole('button', { name: 'Appearance' }).click();
     await window.getByLabel('Theme').click();
     await window.getByRole('option', { name: /GitHub Light/ }).click();
+    await window.getByLabel('Interface font').click();
+    await window.getByRole('option', { name: 'Arial' }).click();
+    await window.getByLabel('Text scale').selectOption('120');
+    await window.getByLabel('Editor size').selectOption('18');
     await window.getByLabel('Editor font').click();
     await window.getByRole('option', { name: 'JetBrains Mono' }).click();
 
@@ -43,11 +47,24 @@ test.describe('settings', () => {
       .poll(() => window.evaluate(() => JSON.parse(localStorage.getItem('workbench.theme') ?? 'null')))
       .toBe('github-light');
     await expect
-      .poll(() => window.evaluate(() => JSON.parse(localStorage.getItem('workbench.font') ?? 'null')))
+      .poll(() => window.evaluate(() => JSON.parse(localStorage.getItem('workbench.typography') ?? '{}').editorFont))
       .toBe('jetbrains-mono');
     await expect
       .poll(() => window.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--app-font')))
-      .toContain('JetBrains Mono');
+      .toContain('Arial');
+    await expect(window.locator('.font-sample').first()).toHaveCSS('font-size', '14.4px');
+    await expect(window.locator('.font-sample').last()).toHaveCSS('font-size', '18px');
+    await window.reload();
+    await window.locator('.rail-settings').click();
+    await expect(window.getByLabel('Editor font')).toContainText('JetBrains Mono');
+    await expect(window.getByLabel('Interface font')).toContainText('Arial');
+    await expect(window.getByLabel('Text scale')).toHaveValue('120');
+    await expect(window.getByLabel('Editor size')).toHaveValue('18');
+    await window.getByRole('button', { name: 'Reset fonts' }).click();
+    await expect(window.getByLabel('Text scale')).toHaveValue('100');
+    await expect(window.getByLabel('Editor size')).toHaveValue('13');
+    await expect(window.getByLabel('Interface font')).toContainText('System');
+    await expect(window.getByLabel('Editor font')).toContainText('System');
     await expect
       .poll(() =>
         window.evaluate(() =>

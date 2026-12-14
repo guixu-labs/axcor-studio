@@ -49,8 +49,15 @@ import { createWorkbenchLayout, toggleWorkbenchPart } from './workbench/layoutSe
 import { loadWorkbenchState, saveWorkbenchState } from './workbench/storage';
 import { createWorkbenchServices, WorkbenchCommandService } from './workbench/services';
 import { SettingsModal } from './components/SettingsModal';
-import type { FontId, ThemeId } from './components/SettingsModal';
-import { defaultFont, defaultTheme, fonts, migrateLegacyThemeId, themes } from './settings';
+import type { ThemeId } from './components/SettingsModal';
+import {
+  defaultFont,
+  defaultTheme,
+  normalizeTypography,
+  resolveFont,
+  migrateLegacyThemeId,
+  themes,
+} from './settings';
 import { messages, type LocaleId } from './i18n';
 
 const client = new WorkbenchExecutionClient();
@@ -163,7 +170,12 @@ export default function App(): JSX.Element {
   const [theme, setTheme] = useState<ThemeId>(() =>
     migrateLegacyThemeId(loadWorkbenchState('workbench.theme', defaultTheme.id)),
   );
-  const [font, setFont] = useState<FontId>(() => loadWorkbenchState('workbench.font', defaultFont.id));
+  const [typography, setTypography] = useState(() =>
+    normalizeTypography(
+      loadWorkbenchState('workbench.typography', null),
+      loadWorkbenchState('workbench.font', defaultFont.id),
+    ),
+  );
   const [locale, setLocale] = useState<LocaleId>(() => loadWorkbenchState('workbench.locale', 'zh-CN'));
   const [backgroundImage, setBackgroundImage] = useState(() => loadWorkbenchState('workbench.backgroundImage', ''));
   const [backgroundFit, setBackgroundFit] = useState<'cover' | 'contain'>(() =>
@@ -221,14 +233,15 @@ export default function App(): JSX.Element {
           ? t.sessionSelectModel
           : t.sessionModelsEmpty;
   const selectedTheme = themes.find(item => item.id === theme) ?? defaultTheme;
-  const selectedFont = fonts.find(item => item.id === font) ?? defaultFont;
+  const selectedFont = resolveFont(typography.interfaceFont);
+  const editorFont = resolveFont(typography.editorFont);
   const services = useRef(createWorkbenchServices()).current;
   const commands = services.get(WorkbenchCommandService);
   const editorLayout = layout.editorLayout;
   const splitDirection = editorLayout.groups.length > 1 ? editorLayout.orientation : 'none';
   useEffect(() => saveWorkbenchState('workbench.layout', layout), [layout]);
   useEffect(() => saveWorkbenchState('workbench.theme', theme), [theme]);
-  useEffect(() => saveWorkbenchState('workbench.font', font), [font]);
+  useEffect(() => saveWorkbenchState('workbench.typography', typography), [typography]);
   useEffect(() => saveWorkbenchState('workbench.locale', locale), [locale]);
   const loadWorkspaceDirectory = useCallback(
     async (target: Workspace, scope: number, path: string): Promise<WorkspaceNode[] | undefined> => {
@@ -474,6 +487,7 @@ export default function App(): JSX.Element {
     Object.entries(selectedTheme.tokens).forEach(([name, value]) =>
       document.documentElement.style.setProperty('--theme-' + name, value),
     );
+    document.documentElement.style.fontSize = typography.scale + '%';
     document.documentElement.style.setProperty('--app-font', selectedFont.family);
     document.documentElement.style.setProperty('color-scheme', selectedTheme.colorScheme);
     document.documentElement.style.setProperty(
@@ -481,7 +495,7 @@ export default function App(): JSX.Element {
       backgroundImage ? `url("${backgroundImage}")` : 'none',
     );
     document.documentElement.style.setProperty('--empty-background-size', backgroundFit);
-  }, [backgroundFit, backgroundImage, selectedFont, selectedTheme]);
+  }, [backgroundFit, backgroundImage, selectedFont, selectedTheme, typography.scale]);
   useEffect(() => window.setNativeColorScheme(selectedTheme.colorScheme), [selectedTheme.colorScheme]);
   useEffect(() => saveWorkbenchState('workbench.backgroundImage', backgroundImage), [backgroundImage]);
   useEffect(() => saveWorkbenchState('workbench.backgroundFit', backgroundFit), [backgroundFit]);
@@ -1255,7 +1269,8 @@ export default function App(): JSX.Element {
                   onSplit={splitEditor}
                   colorScheme={selectedTheme.colorScheme}
                   tokens={selectedTheme.tokens}
-                  fontFamily={selectedFont.family}
+                  fontFamily={editorFont.family}
+                  fontSize={typography.editorSize}
                   messages={t}
                 />
                 {splitDirection !== 'none' && (
@@ -1269,7 +1284,8 @@ export default function App(): JSX.Element {
                     showSplitActions={false}
                     colorScheme={selectedTheme.colorScheme}
                     tokens={selectedTheme.tokens}
-                    fontFamily={selectedFont.family}
+                    fontFamily={editorFont.family}
+                    fontSize={typography.editorSize}
                     messages={t}
                   />
                 )}
@@ -1503,14 +1519,14 @@ export default function App(): JSX.Element {
       {settingsOpen && (
         <SettingsModal
           theme={theme}
-          font={font}
+          typography={typography}
           locale={locale}
           backgroundImage={backgroundImage}
           backgroundFit={backgroundFit}
           onBackgroundImageChange={setBackgroundImage}
           onBackgroundFitChange={setBackgroundFit}
           onThemeChange={setTheme}
-          onFontChange={setFont}
+          onTypographyChange={setTypography}
           onLocaleChange={setLocale}
           onClose={() => setSettingsOpen(false)}
           messages={t}

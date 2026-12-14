@@ -44,6 +44,31 @@ test.describe('workspace tree', () => {
     if (app) await app.close();
   });
 
+  test('applies font settings to both editor panes without replacing the open file', async () => {
+    await window.evaluate(() => {
+      localStorage.removeItem('workbench.typography');
+      localStorage.setItem('workbench.font', JSON.stringify('arial'));
+    });
+    await window.reload();
+    await window.locator('.file-entry', { hasText: 'workflow.md' }).click();
+    await window.getByRole('button', { name: '左右拆分编辑器' }).click();
+    const panes = window.locator('.monaco-editor .view-lines');
+    await expect(panes).toHaveCount(2);
+    await window.locator('.rail-settings').click();
+    await expect(window.getByLabel('界面字体')).toContainText('Arial');
+    await expect(window.getByLabel('编辑器字体')).toContainText('Arial');
+    await window.getByLabel('编辑器字体').click();
+    await window.getByRole('option', { name: 'JetBrains Mono' }).click();
+    await window.getByLabel('编辑器字号').selectOption('24');
+    await expect(panes).toHaveCount(2);
+    for (const pane of await panes.all()) {
+      await expect(pane).toHaveCSS('font-size', '24px');
+      await expect(pane).toHaveCSS('font-family', /JetBrains Mono/);
+      await expect(pane).toContainText('E2E workflow');
+    }
+    await expect(window.getByLabel('界面字体')).toContainText('Arial');
+  });
+
   test('shows the selected workspace tree and opens non-markdown files', async () => {
     await expect(window.getByRole('button', { name: '工作台', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(window.getByRole('heading', { name: '工作区', exact: true })).toBeVisible();
