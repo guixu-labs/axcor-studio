@@ -1,3 +1,4 @@
+import sample from '../fixtures/workflowScore.json';
 import { test, expect } from '@playwright/test';
 import type { BrowserWindow } from 'electron';
 import type { ElectronApplication, Page } from 'playwright';
@@ -9,6 +10,7 @@ import path from 'node:path';
 import { launchWorkbench, workbenchPage } from './launch';
 
 test('opens an SSH workspace, saves and runs remotely, then reconnects with its draft and log cursor', async () => {
+  test.setTimeout(90_000);
   await exerciseRemoteWorkspace(false);
 });
 
@@ -146,7 +148,8 @@ Promise.all(forwards.map(forward => new Promise(resolve => {
   const helper = spawn('/bin/sh', ['-c', args.at(-1)], {
     stdio: 'inherit',
     env: {
-      ...process.env, HOME: ${JSON.stringify(scratch)}, PATH: ${JSON.stringify(bin)},
+      ...process.env, HOME: ${JSON.stringify(scratch)},
+      TMPDIR: ${JSON.stringify(scratch)}, PATH: ${JSON.stringify(bin)},
       GIT_CEILING_DIRECTORIES: ${JSON.stringify(scratch)},
       XDG_DATA_HOME: ${JSON.stringify(path.join(scratch, '.local', 'share'))},
       FIXTURE_HOST: args.at(-2), FIXTURE_SSH_PID: String(process.pid),
@@ -162,14 +165,43 @@ Promise.all(forwards.map(forward => new Promise(resolve => {
   await mkdir(npmBin, { recursive: true });
   await symlink(process.execPath, path.join(bin, 'node'));
   await writeFile(path.join(bin, 'npm'), '#!/bin/sh\nprintf "%s\\n" "$HOME/npm-global"\n', { mode: 0o755 });
+  const receipt = path.join(scratch, 'bundle-path');
+  const members = ['executor', 'test'].map(id => ({ id: 's_' + id, kind: 'session', sessionId: 'native-' + id }));
   const insight = path.join(npmBin, 'context-insight');
   await writeFile(
     insight,
     `#!/usr/bin/env node
 const http = require('node:http');
 const { writeFileSync } = require('node:fs');
+const runId = 'graph-remote';
+const members = ${JSON.stringify(members)};
+let dirPath;
+let unavailable = true;
 if (process.env.CONTEXT_NO_BROWSER !== '1') process.exit(2);
 http.createServer((request, response) => {
+  const send = data => response.end(JSON.stringify(data));
+  if (request.url === '/api/ingest/import-bundle') {
+    let body = '';
+    request.on('data', chunk => body += chunk);
+    request.on('end', () => {
+      dirPath = JSON.parse(body).dirPath;
+      writeFileSync(${JSON.stringify(receipt)}, dirPath);
+      const data = require('node:fs').readFileSync(dirPath + '/sessions/native-test.native/native-test.jsonl','utf8');
+      send({ok:data==='tests passed', jobId:'job', runId});
+    });
+    return;
+  }
+  if (request.url === '/api/ingest/import-bundle/status?jobId=job')
+    return send({job:{dirPath,jobId:'job',runId,step:'done',total:2,imported:2,existing:0,failed:0,missingFile:0}});
+  if (request.url === '/api/observe/run/graph-remote') {
+    const pendingMembers = members.map(m => ({...m, memberId:m.id, session:{taskId:m.sessionId, turns:2}}));
+    return send({run:{runId,kind:'run',import:{sourceDir:dirPath}},
+      viewModel:{runId,nodes:[{pendingMembers,attempts:[]}]}});
+  }
+  if (request.url === '/api/observe/run/graph-remote/score-export') {
+    if (unavailable) { unavailable=false; return response.writeHead(503).end(); }
+    return send(${JSON.stringify(sample).replaceAll(sample.run.runId, 'graph-remote')});
+  }
   if (request.url === '/api/observe/data?pageSize=1') {
     response.setHeader('content-type', 'application/json');
     response.end(JSON.stringify({ items: [] }));
@@ -240,6 +272,30 @@ http.createServer((request, response) => {
     };
     const url = new URL(request.url ?? '/', 'http://fixture');
     const current = stopped ? { ...run, status: 'stopped' } : run;
+    if (url.pathname === '/api/v1/runs/graph-remote/export') return reply({ task_id: 'ticket' });
+    if (url.pathname === '/api/v1/runs/graph-remote/export/ticket') return reply({ status: 'done' });
+    if (url.pathname === '/api/v1/runs/graph-remote/export/ticket/download') {
+      const manifest = {
+        id: run.run_id,
+        kind: 'workflow',
+        startedAt: run.created_at,
+        data: { members, exportDataComplete: true },
+      };
+      response.end(
+        execFileSync('python3', [
+          '-c',
+          `
+import sys,zipfile
+with zipfile.ZipFile(sys.stdout.buffer,'w') as z:
+    z.writestr('workflow.json',sys.argv[1])
+    for name in ['native-test','native-executor']:
+        z.writestr('sessions/'+name+'.native/'+name+'.jsonl','tests passed')
+`,
+          JSON.stringify(manifest),
+        ]),
+      );
+      return;
+    }
     if (request.method === 'POST') {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(Buffer.from(chunk));
@@ -281,7 +337,7 @@ http.createServer((request, response) => {
         return;
       }
       if (url.pathname === '/api/v1/runs/graph-remote') {
-        reply({ run: current, sessions: [] });
+        reply({ run: current, sessions: [{ session_id: 'executor' }, { session_id: 'test' }] });
         return;
       }
       if (url.pathname === '/api/v1/runs/graph-remote/events') {
@@ -663,6 +719,28 @@ net.createServer(socket => {
     await page.getByRole('button', { name: '保存实验', exact: true }).click();
     await expect(page.getByText('实验已保存', { exact: true })).toBeVisible();
 
+    const remoteInsightLoaded = async (route: string): Promise<boolean> =>
+      app!.evaluate(
+        ({ webContents }, target) =>
+          webContents.getAllWebContents().some(web => web.getURL().endsWith(target) && !web.isLoadingMainFrame()),
+        route,
+      );
+    const evaluate = page.getByRole('button', { name: '工作流评测' });
+    await evaluate.click();
+    const scoringError = page.getByRole('dialog', { name: '操作失败' });
+    await expect(scoringError).toContainText('503');
+    await scoringError.getByRole('button', { name: '关闭', exact: true }).click();
+    const importedDir = await readFile(receipt, 'utf8');
+    expect(path.dirname(importedDir)).toBe(await realpath(scratch));
+    await expect(stat(importedDir)).rejects.toMatchObject({ code: 'ENOENT' });
+    await evaluate.click();
+    await expect.poll(() => remoteInsightLoaded('/run/graph-remote?tab=score')).toBe(true);
+    expect(await readFile(receipt, 'utf8')).toBe(importedDir);
+    await page.getByRole('tab', { name: 'Remote Graph' }).click();
+    await expect(page.getByRole('region', { name: '评分摘要' })).toContainText('规则评分 35');
+    await page.getByRole('button', { name: '会话证据 s_test' }).click();
+    await expect.poll(() => remoteInsightLoaded('/run/graph-remote?tab=turns&member=native-test')).toBe(true);
+    await page.getByRole('tab', { name: 'Remote Graph' }).click();
     const config = page.getByRole('button', { name: '运行配置', exact: true });
     await expect(config).toHaveAttribute('aria-expanded', 'false');
     await config.click();
@@ -674,12 +752,6 @@ net.createServer(socket => {
     await expect(page.getByRole('tab', { name: 'Remote session' })).toBeVisible();
     await page.getByRole('button', { name: '保存实验', exact: true }).click();
     await expect(page.getByRole('status').filter({ hasText: '实验已保存' })).toBeVisible();
-    const remoteInsightLoaded = async (route: string): Promise<boolean> =>
-      app!.evaluate(
-        ({ webContents }, target) =>
-          webContents.getAllWebContents().some(web => web.getURL().endsWith(target) && !web.isLoadingMainFrame()),
-        route,
-      );
     await page.getByRole('button', { name: '在 Insight 中查看' }).click();
     await expect.poll(() => remoteInsightLoaded('/run/solo:sdk-remote')).toBe(true);
 

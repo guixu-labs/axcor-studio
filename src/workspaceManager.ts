@@ -1,3 +1,4 @@
+import type { RemoteWorkflowTransfer } from './observability/workflowImport';
 import { getFetchedSharedExperiment, listSharedExperiments, readSharedExperimentFile } from './sharedExperiments';
 import { app, dialog, ipcMain, type WebContents } from 'electron';
 import { createHash } from 'node:crypto';
@@ -296,6 +297,17 @@ export class WorkspaceManager {
           return version;
         })
         .catch(() => undefined);
+    };
+  }
+
+  workflowTransfer(id: string): RemoteWorkflowTransfer | undefined {
+    const workspace = this.assertCurrent(id);
+    if (workspace.kind === 'local') return;
+    const session = this.ssh;
+    if (!session?.connected) throw new Error('SSH workspace is disconnected. Reconnect and retry.');
+    return {
+      prepare: download => session.request('prepare-bundle', { download, port: workspace.config.controllerPort }),
+      release: dir => session.request('release-bundle', { dir }),
     };
   }
 
