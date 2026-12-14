@@ -1,7 +1,27 @@
+import type { GraphRunParams } from './protocol';
 export type AgentSettings = { endpoint: string; model: string; hasKey: boolean };
 export type AgentDraft = Omit<AgentSettings, 'hasKey'> & { apiKey: string; removeKey: boolean };
 export type AgentFailure = 'invalid' | 'storage' | 'network' | 'auth' | 'protocol' | 'timeout';
+export interface StartOptions {
+  dirty: boolean;
+  digest: string;
+  params: GraphRunParams;
+  label: string;
+  maxParallel?: number;
+  testCommand: string;
+}
+export type StartReview = {
+  type: 'review';
+  token: string;
+  root: string;
+  workflow: string;
+  commit: string;
+  parameters: string;
+  command: string;
+};
 export type AgentRequest = {
+  start?: StartOptions;
+  english?: boolean;
   id: string;
   prompt: string;
   workspaceId?: string;
@@ -10,6 +30,8 @@ export type AgentRequest = {
 };
 export type TurnStatus = AgentFailure | 'done' | 'cancelled' | 'limit' | 'busy' | 'duplicate';
 export interface AgentSettingsBridge {
+  decide(id: string, token: string, approved: boolean): Promise<void>;
+  invalidate(id: string): Promise<void>;
   send(request: AgentRequest): Promise<TurnStatus>;
   stop(id: string): Promise<void>;
   subscribe(listener: (id: string, event: AgentEvent) => void): () => void;
@@ -17,6 +39,8 @@ export interface AgentSettingsBridge {
   testAndSave(draft: AgentDraft): Promise<AgentSettings | AgentFailure>;
 }
 export type AgentEvent =
+  | StartReview
+  | { type: 'blocked'; message: string }
   | { type: 'text'; text: string }
   | { type: 'tool'; id: string; name: string; state: 'running' | 'failed' | 'done'; result?: string };
 

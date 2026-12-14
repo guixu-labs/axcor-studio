@@ -15,6 +15,7 @@ interface Turn {
   history?: unknown[][];
   stream(messages: unknown[], tools: unknown[], signal: AbortSignal): AsyncIterable<AgentChunk>;
   tools: AgentTool[];
+  start?: AgentTool;
   signal: AbortSignal;
   emit(event: AgentEvent): void;
   current(): boolean;
@@ -24,7 +25,7 @@ async function executeTool(call: Call, turn: Turn) {
   const tool = tools.find(item => item.name === call.name);
   const failure = (result: string) => ({ state: 'failed' as const, result });
   if (!tool) return failure('unknown');
-  if (tool.effect !== 'read' || !current()) return failure('denied');
+  if ((tool.effect !== 'read' && turn.start !== tool) || !current()) return failure('denied');
   let input;
   try {
     input = JSON.parse(call.arguments);
@@ -56,7 +57,10 @@ export async function runAgentTurn(prompt: string, turn: Turn) {
     const cancelled = new Promise<never>((_, reject) =>
       signal.addEventListener('abort', () => reject(abort()), { once: true }),
     );
-    return await Promise.race([cancelled, loop(prompt, { ...turn, signal })]);
+    return await Promise.race([
+      cancelled,
+      loop(prompt, { ...turn, signal, tools: turn.start ? [...turn.tools, turn.start] : turn.tools }),
+    ]);
   } finally {
     clearTimeout(timer);
     deadline.abort();
