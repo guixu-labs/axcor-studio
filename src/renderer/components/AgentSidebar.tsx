@@ -62,6 +62,18 @@ export function useAgentChat(
     setStatus('idle');
     setDraft('');
     const unsubscribe = window.ideAgent.subscribe((id, event) => {
+      if (event.type === 'receipt') {
+        if (!event.runId && event.workspaceId === workspaceId)
+          report(
+            english
+              ? 'Submission uncertain. Check the run list before trying again.'
+              : '启动结果不确定，请先核对运行列表，避免重复启动。',
+          );
+        setSessions(previous =>
+          new Map(previous).set(event.workspaceId, [...(previous.get(event.workspaceId) ?? []).slice(-159), event]),
+        );
+        return;
+      }
       if (id !== active.current) return;
       if (event.type === 'blocked') {
         setReview(undefined);
@@ -82,8 +94,10 @@ export function useAgentChat(
         const last = previous.at(-1);
         if (last?.type === 'text' && event.type === 'text')
           return [...previous.slice(0, -1), { type: 'text', text: last.text + event.text }];
-        if (last?.type === 'tool' && event.type === 'tool' && last.id === event.id)
-          return [...previous.slice(0, -1), event];
+        if (event.type === 'tool' && event.state !== 'running')
+          return previous.map(line =>
+            line.type === 'tool' && line.state === 'running' && line.id === event.id ? event : line,
+          );
         return [...previous.slice(-159), event];
       });
     });
@@ -95,7 +109,7 @@ export function useAgentChat(
       }
       active.current = '';
     };
-  }, [setLines, remoteConnected, english, report]);
+  }, [setLines, remoteConnected, english, report, workspaceId]);
   async function send() {
     if (!workspaceId || active.current || !draft.trim()) return;
     const id = crypto.randomUUID();
@@ -161,11 +175,13 @@ export function useAgentChat(
 export function AgentSidebar({
   chat,
   openRun,
+  openRuns,
   workspace,
   english,
   settingsOpen,
   configure,
 }: {
+  openRuns: () => void;
   openRun: (id: string) => void;
   chat: ReturnType<typeof useAgentChat>;
   workspace?: Workspace;
@@ -228,7 +244,15 @@ export function AgentSidebar({
           </p>
         )}
         {chat.lines.map((line, index) =>
-          line.type === 'stopped' ? (
+          line.type === 'receipt' && !line.runId ? (
+            <button key={index} className="agent-run" onClick={openRuns}>
+              {english ? 'Submission uncertain · Check runs' : '启动结果不确定 · 核对运行列表'} →
+            </button>
+          ) : line.type === 'receipt' ? (
+            <button key={index} className="agent-run" onClick={() => openRun(line.runId!)}>
+              {english ? 'Accepted' : '已受理'} · {line.runId} · {english ? 'Open details' : '打开详情'} →
+            </button>
+          ) : line.type === 'stopped' ? (
             <small key={index}>
               {line.name} · {english ? 'Stopped' : '已停止'}
             </small>

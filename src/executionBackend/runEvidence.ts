@@ -96,7 +96,7 @@ function runTest(command: string, cwd: string, signal: AbortSignal, timeoutMs: n
 
 type ReadRun = (id: string) => Promise<BackendRunDetailResponse | undefined>;
 type ReadSession = (id: string) => Promise<BackendSessionRecord | undefined>;
-type Submit = (input: CreateRunInput, accepted: (runId: string) => void, version: WorkflowVersion) => Promise<Run>;
+type Submit<T> = (input: CreateRunInput, accepted: (runId: string) => void, version: WorkflowVersion) => Promise<T>;
 
 interface Capture {
   root: string;
@@ -108,6 +108,8 @@ interface Capture {
   baseCommit?: string;
   workflowPath?: string;
 }
+
+export class InvalidWorkDirectory extends Error {}
 
 export class RunEvidenceCollector {
   private readonly stop = new AbortController();
@@ -122,7 +124,12 @@ export class RunEvidenceCollector {
     private readonly testTimeoutMs = testTimeLimit,
   ) {}
 
-  async start(input: CreateRunInput, submit: Submit, readSession?: ReadSession): Promise<Run> {
+  async start<T extends Run | string = Run>(
+    input: CreateRunInput,
+    submit: Submit<T>,
+    readSession?: ReadSession,
+    revision = 'HEAD',
+  ): Promise<T> {
     if (!input.workspacePath || !input.evidence) throw new Error('Run evidence requires a local workspace.');
     const root = await fs.realpath(input.workspacePath);
     if (input.runtime === 'workflow' && !input.programPath) throw new Error('A workflow file is required.');
@@ -130,7 +137,7 @@ export class RunEvidenceCollector {
     const checkout = await prepareGitCheckout(
       input.workspacePath,
       input.runtime === 'workflow' ? input.programPath : undefined,
-      'HEAD',
+      revision,
       RUN_EVIDENCE_WORKTREES,
     );
     const directory = checkout.workspacePath;
@@ -162,7 +169,8 @@ export class RunEvidenceCollector {
           },
           checkout.version,
         );
-        if (input.runtime === 'session') await this.registerSession(capture, run);
+        if (typeof run === 'string') this.watch(capture, run);
+        else if (input.runtime === 'session') await this.registerSession(capture, run);
         else this.watch(capture, run.id, run);
         return run;
       } catch (error) {
@@ -198,7 +206,7 @@ export class RunEvidenceCollector {
       work_dir?: unknown;
     } | null;
     if (config?.work_dir != null && config.work_dir !== '' && config.work_dir !== '.') {
-      throw new Error('Exclusive evidence requires the workflow work_dir to be empty or ".".');
+      throw new InvalidWorkDirectory('Exclusive evidence requires the workflow work_dir to be empty or ".".');
     }
     return program;
   }

@@ -1050,6 +1050,10 @@ export default function App(): JSX.Element {
         <AgentSidebar
           chat={chat}
           openRun={openAgentRun}
+          openRuns={() => {
+            setActiveNavigation('runs');
+            void refreshRuns().catch(reportError);
+          }}
           workspace={workspace}
           english={english}
           settingsOpen={settingsOpen}
