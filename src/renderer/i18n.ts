@@ -314,6 +314,7 @@ export interface Messages {
     snapshotSaved: string;
     saveExperiment: string;
     manualSaved: string;
+    manualDetails: string;
     retrySave: string;
     experimentSaved: string;
     experimentUnavailable: string;
@@ -546,6 +547,7 @@ export const messages: Record<LocaleId, Messages> = {
       snapshotSaved: '实验快照已保存',
       saveExperiment: '保存实验',
       manualSaved: '实验已保存',
+      manualDetails: '普通调试未采集隔离文件快照和验收结果。保存时间',
       retrySave: '重试保存实验',
       experimentSaved: '实验记录已提交',
       experimentUnavailable: '无法保存此运行的 Git 文件树。',
@@ -1045,6 +1047,7 @@ export const messages: Record<LocaleId, Messages> = {
       snapshotSaved: 'Experiment snapshot saved',
       saveExperiment: 'Save experiment',
       manualSaved: 'Experiment saved',
+      manualDetails: 'Debug runs have no isolated snapshot or acceptance results. Saved at',
       retrySave: 'Retry saving experiment',
       experimentSaved: 'Experiment committed',
       experimentUnavailable: 'Could not preserve this run’s Git tree.',
