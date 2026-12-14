@@ -5,7 +5,12 @@ import type { Messages } from '../i18n';
 import { loadWorkbenchState } from '../workbench/storage';
 import { useReportError } from './WorkbenchErrorDialog';
 
-type RecordData = LocalExperiment | SharedExperimentReport;
+type RecordData =
+  | LocalExperiment
+  | Pick<
+      SharedExperimentReport,
+      'id' | 'sourceCommit' | 'runId' | 'runCreatedAt' | 'snapshotCommit' | 'workflowPath'
+    >;
 const changed = 'axcor:experiment-notes';
 
 export function useNotesRevision() {

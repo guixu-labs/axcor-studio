@@ -872,6 +872,20 @@ net.createServer(socket => {
     await reopened.getByRole('button', { name: '刷新实验' }).click();
     const published = catalog.filter({ hasText: '团队实验 · team' });
     await expect(published).toContainText(docker ? 'Docker' : 'SSH');
+    const syncedTeam = reopened.getByText(/最近成功同步/).locator('time');
+    const lastSuccess = await syncedTeam.getAttribute('datetime');
+    await rename(team, team + '-moved');
+    try {
+      await reopened.getByRole('button', { name: '刷新实验' }).click();
+      const failure = reopened.getByRole('dialog', { name: '操作失败' });
+      await expect(failure).toContainText('fetch');
+      await failure.getByRole('button', { name: '关闭' }).click();
+      await expect(reopened.getByRole('button', { name: '刷新实验' })).toBeEnabled();
+      await expect(syncedTeam).toHaveAttribute('datetime', lastSuccess!);
+      await expect(published).toBeVisible();
+    } finally {
+      await rename(team + '-moved', team);
+    }
     await published.click();
     await reopened.locator('.experiment-report:visible summary').filter({ hasText: 'result.txt' }).click();
     await expect(reopened.locator('.experiment-report:visible')).toContainText('ok');
@@ -880,6 +894,13 @@ net.createServer(socket => {
     const restored = await reopened.evaluate(async () => (await window.workbench.getWorkspace())?.root);
     expect(restored).not.toBe(workspace);
     expect(await readFile(path.join(restored!, 'result.txt'), 'utf8')).toBe('ok\n');
+    await app.close();
+    app = await launch();
+    const offline = await app.firstWindow();
+    await offline.getByText('离线实验摘要', { exact: true }).click();
+    const cachedTeam = offline.locator('article').filter({ hasText: '团队实验 · team' });
+    await expect(cachedTeam).toContainText(JSON.parse(shared).snapshotCommit);
+    await expect(cachedTeam).not.toContainText('result.txt');
   } finally {
     await app?.close();
     await closeOccupied();

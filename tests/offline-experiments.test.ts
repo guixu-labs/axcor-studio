@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cacheSummaries, readSummaries } from '../src/renderer/workbench/experimentCache';
+import type { SharedExperiment } from '../src/shared/sharedExperiment';
 import type { LocalExperiment } from '../src/shared/runEvidence';
 import type { Workspace } from '../src/shared/workspace';
 
@@ -53,4 +54,44 @@ test('same-name projects and containers retain distinct offline summaries across
   assert.throws(() => cacheSummaries(storage, replacement, [record]));
   assert.equal(readSummaries(storage, replacement.projectIdentity), undefined);
   assert.equal(readSummaries(storage, 'another-container'), undefined);
+  const shared: SharedExperiment = {
+    notesOwner: first.projectIdentity,
+    tip: 'd'.repeat(40),
+    snapshotLogs: ['private.log'],
+    changes: [{ path: 'private.txt', kind: 'added' }],
+    report: {
+      schemaVersion: 1,
+      id: 'e'.repeat(64),
+      runId: record.runId,
+      runCreatedAt: record.runCreatedAt,
+      executionEnvironment: 'docker',
+      sourceCommit: 'a'.repeat(40),
+      snapshotCommit: 'b'.repeat(40),
+      outcome: 'completed',
+      scoreSnapshot: record.scoreSnapshot,
+      standaloneLogs: [{ path: 'private.log', content: 'secret output' }],
+      test: {
+        status: 'passed',
+        output: 'secret transcript',
+        command: 'private',
+        signal: null,
+        exitCode: 0,
+        truncated: false,
+        timedOut: false,
+      },
+    },
+  };
+  const entries = ['origin', 'origin', 'other'].map(remote => ({ remote, record: shared }));
+  cacheSummaries(storage, first, [], entries);
+  const cached = readSummaries(storage, first.projectIdentity!);
+  assert.deepEqual(
+    cached?.team?.map(row => row.remote),
+    ['origin', 'other'],
+  );
+  assert.equal(cached?.team?.[0].scoreSnapshot?.total, 78);
+  assert.equal(cached?.team?.[0].snapshotCommit, shared.report.snapshotCommit);
+  assert.doesNotMatch(JSON.stringify(cached), /private|secret|transcript|command|snapshotLogs/);
+  assert.throws(() => cacheSummaries(storage, second, [], entries));
+  assert.deepEqual(readSummaries(storage, first.projectIdentity!), cached);
+  assert.deepEqual(readSummaries(storage, second.projectIdentity!)?.team, []);
 });

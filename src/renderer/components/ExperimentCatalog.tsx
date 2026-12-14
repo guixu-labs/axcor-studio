@@ -1,6 +1,6 @@
 import { useExperimentEvidence } from './useExperimentEvidence';
 import { ExperimentComparison, type ComparisonActions } from './ExperimentComparison';
-import { ExperimentSummary } from './OfflineExperiments';
+import { ExperimentSummary, OfflineTeam } from './OfflineExperiments';
 import { ExperimentScore, scoreLabel } from './ExperimentScore';
 import { cacheSummaries, readSummaries } from '../workbench/experimentCache';
 import { ExperimentFilters } from './ExperimentFilters';
@@ -40,7 +40,12 @@ function identity(entry: CatalogEntry) {
 }
 
 async function loadCatalog(workspace: Workspace, refresh: boolean, reportError: (error: unknown) => void) {
-  const entries: CatalogEntry[] = [];
+  const entries: Extract<CatalogEntry, { remote: string }>[] = [];
+  let failed = false;
+  const failure = (error: unknown) => {
+    failed = true;
+    reportError(error);
+  };
   const unreadable: string[] = [];
   const { id } = workspace;
   const names =
@@ -48,14 +53,14 @@ async function loadCatalog(workspace: Workspace, refresh: boolean, reportError: 
       ? await window.executionBackend.listExperimentRemotes()
       : ((await window.workbench.listVersions(id))?.remotes?.map(remote => remote.name) ?? []);
   for (const name of names) {
-    if (refresh) await window.workbench.fetchWorkspaceVersions(id, name).catch(reportError);
-    const team = await window.workbench.listSharedExperiments(id, name).catch(reportError);
+    if (refresh) await window.workbench.fetchWorkspaceVersions(id, name).catch(failure);
+    const team = await window.workbench.listSharedExperiments(id, name).catch(failure);
     if (!team) continue;
     for (const record of team.records) entries.push({ remote: name, record });
     for (const { id, reason } of team.unreadable) unreadable.push(name + ' · ' + id.slice(0, 12) + ' · ' + reason);
   }
 
-  return { entries, unreadable };
+  return { entries, unreadable, failed };
 }
 
 export function ExperimentCatalog({
@@ -78,9 +83,11 @@ export function ExperimentCatalog({
       ? readSummaries(localStorage, workspace.projectIdentity)
       : undefined,
   );
-  const [team, setTeam] = useState<Awaited<ReturnType<typeof loadCatalog>>>();
+  const [live, setTeam] = useState<Awaited<ReturnType<typeof loadCatalog>>>();
   const [personal, setPersonal] = useState<LocalExperiment[]>();
-  const local = workspace?.kind === 'ssh' ? cache?.records : personal;
+  const offline = workspace?.kind === 'ssh' && !workspace.connected;
+  const team = offline ? undefined : live;
+  const local = offline ? cache?.records : (personal ?? cache?.records);
   const result = (local || team) && {
     entries: [...(local ?? []).map((local): CatalogEntry => ({ local })), ...(team?.entries ?? [])],
     unreadable: team?.unreadable ?? [],
@@ -102,13 +109,13 @@ export function ExperimentCatalog({
       const records = await window.executionBackend.listLocalExperiments(workspace.kind === 'ssh').catch(fail);
       if (!current) return;
       if (!records && workspace.kind === 'ssh') return;
-      if (records) {
-        if (workspace.kind === 'ssh') setCache(cacheSummaries(localStorage, workspace, records));
-        else setPersonal(records);
-      }
+      if (records) setPersonal(records);
       const data = await loadCatalog(workspace, requested, fail);
       if (!current) return;
-      setTeam(data);
+      if (workspace.kind === 'ssh' && records && !data.failed && !data.unreadable.length) {
+        setCache(cacheSummaries(localStorage, workspace, records, data.entries));
+      }
+      if (!data.failed || workspace.kind === 'local') setTeam(data);
       lastRefresh.current = refresh;
       if (requested && data.unreadable.length)
         fail(messages.sharedExperiment.unreadable + '\n' + data.unreadable.join('\n'));
@@ -145,7 +152,12 @@ export function ExperimentCatalog({
           {labels.synced} · <time dateTime={cache.syncedAt}>{localRunTime(cache.syncedAt)}</time>
         </p>
       )}
-      {result && !result.entries.length && !result.unreadable.length && (
+      {offline && cache && workspace.projectIdentity && (
+        <div className="sidebar-notice">
+          <OfflineTeam cache={cache} project={workspace.projectIdentity} messages={messages} />
+        </div>
+      )}
+      {!(offline && cache?.team?.length) && result && !result.entries.length && !result.unreadable.length && (
         <p className="sidebar-notice">{labels.empty}</p>
       )}
       {!!result?.entries.length && (

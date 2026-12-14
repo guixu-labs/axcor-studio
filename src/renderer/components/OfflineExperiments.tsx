@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { LocalExperiment } from '../../shared/runEvidence';
 import type { Messages } from '../i18n';
-import { readSummaries, summaryPrefix } from '../workbench/experimentCache';
+import { readSummaries, summaryPrefix, type SummaryCache } from '../workbench/experimentCache';
 import { ExperimentScore } from './ExperimentScore';
 import { experimentNotes, localRunTime } from './ExperimentNotes';
 
@@ -34,6 +34,52 @@ export function ExperimentSummary({ record, messages }: { record: LocalExperimen
   );
 }
 
+export function OfflineTeam({
+  cache,
+  project,
+  messages,
+}: {
+  cache: SummaryCache;
+  project: string;
+  messages: Messages;
+}) {
+  return cache.team?.map(row => {
+    const environment = row.executionEnvironment;
+    return (
+      <article key={JSON.stringify([row.remote, row.tip])}>
+        <strong>{experimentNotes(project, row, row.remote).name}</strong>
+        <p>
+          {messages.sharedExperiment.team} · {row.remote} ·{' '}
+          {environment === 'local'
+            ? messages.catalog.local
+            : environment === 'docker'
+              ? 'Docker'
+              : environment === 'ssh'
+                ? 'SSH'
+                : messages.catalog.missing}
+        </p>
+        <p>
+          {row.runId} · {localRunTime(row.runCreatedAt)}
+        </p>
+        <p>{row.workflowPath}</p>
+        <p>
+          {messages.sharedExperiment.version} · {row.sourceCommit}
+        </p>
+        <p>
+          {messages.sharedExperiment.snapshot} · {row.snapshotCommit}
+        </p>
+        <p>
+          {messages.evidence.tests} · {messages.evidence.testStatus[row.status]}
+        </p>
+        <p>
+          {messages.catalog.artifacts} · {row.artifacts}
+        </p>
+        <ExperimentScore snapshot={row.scoreSnapshot} messages={messages} />
+      </article>
+    );
+  });
+}
+
 export function OfflineExperiments({ messages }: { messages: Messages }) {
   const [sources] = useState(() =>
     Object.keys(localStorage)
@@ -41,7 +87,7 @@ export function OfflineExperiments({ messages }: { messages: Messages }) {
       .flatMap(key => {
         const id = key.slice(summaryPrefix.length);
         const cache = readSummaries(localStorage, id);
-        return cache?.records.length ? [{ ...cache, id }] : [];
+        return cache?.records.length || cache?.team?.length ? [{ ...cache, id }] : [];
       }),
   );
   const [selected, setSelected] = useState(sources[0]?.id);
@@ -66,6 +112,7 @@ export function OfflineExperiments({ messages }: { messages: Messages }) {
       <p>
         {messages.catalog.synced} · {localRunTime(source.syncedAt)}
       </p>
+      <OfflineTeam cache={source} project={source.id} messages={messages} />
       {source.records.map(record => (
         <article key={record.experimentId}>
           <strong>{experimentNotes(selected, record).name}</strong>
