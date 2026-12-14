@@ -119,6 +119,7 @@ export class RunEvidenceCollector {
   private readonly failedCaptures = new Map<string, Capture>();
   private readonly active = new Map<string, RunEvidence>();
   private readonly endingSessions = new Set<string>();
+  private readonly manualSaves = new Map<string, Promise<RunEvidence>>();
   private readonly savingExperiments = new Set<string>();
 
   constructor(
@@ -296,12 +297,94 @@ export class RunEvidenceCollector {
     }
   }
 
+  async saveManual(
+    root: string,
+    runId: string,
+    runCreatedAt: string,
+    readSession?: ReadSession,
+  ): Promise<RunEvidence> {
+    const workspaceRoot = await this.savedRoot(root, runId, runCreatedAt);
+    const experimentId = this.key(workspaceRoot, runId, runCreatedAt);
+    const inFlight = this.manualSaves.get(experimentId);
+    if (inFlight) return inFlight;
+    const save = this.persistManual(workspaceRoot, runId, runCreatedAt, experimentId, readSession);
+    this.manualSaves.set(experimentId, save);
+    try {
+      return await save;
+    } finally {
+      this.manualSaves.delete(experimentId);
+    }
+  }
+
+  private async persistManual(
+    workspaceRoot: string,
+    runId: string,
+    runCreatedAt: string,
+    experimentId: string,
+    readSession?: ReadSession,
+  ): Promise<RunEvidence> {
+    const existing = await this.read(workspaceRoot, runId, runCreatedAt);
+    if (existing) return existing;
+    const session = readSession ? await readSession(runId) : undefined;
+    const graph = readSession ? undefined : (await this.readRun(runId))?.run;
+    const directory = session?.project_dir ?? graph?.work_dir;
+    const run = session ? mapSession(session) : graph && mapRun(graph);
+    if (
+      !directory ||
+      !run ||
+      run.id !== runId ||
+      !runCreatedAt ||
+      run.createdAt !== runCreatedAt ||
+      (await fs.realpath(directory)) !== workspaceRoot
+    ) {
+      throw new Error('Controller run does not belong to this workspace.');
+    }
+    const { status, workflowVersion } = run;
+    const outcome = status === 'completed' || status === 'failed' || status === 'cancelled' ? status : undefined;
+    if (graph && !outcome) throw new Error('Wait for the workflow to finish before saving.');
+    const evidence: LocalExperiment = {
+      experimentId,
+      workspaceRoot,
+      runId,
+      runCreatedAt,
+      outcome,
+      state: 'ready',
+      manual: true,
+      baselineAt: runCreatedAt,
+      capturedAt: new Date().toISOString(),
+      workflowPath: workflowVersion?.path ?? graph?.program_ref,
+      sourceCommit: workflowVersion?.commit,
+    };
+    await this.save(experimentId, evidence);
+    return evidence;
+  }
+
+  private async projectRoots(canonical: string) {
+    const roots = new Set([canonical]);
+    const listing = await git(canonical, ['worktree', 'list', '--porcelain', '-z']).catch(() => '');
+    const paths = listing.split('\0\0').map(entry => entry.split('\0')[0].slice('worktree '.length));
+    if (paths.includes(canonical)) for (const directory of paths) if (directory) roots.add(directory);
+    return roots;
+  }
+
+  private async savedRoot(root: string, runId: string, createdAt: string) {
+    const canonical = await fs.realpath(root);
+    if (await this.read(canonical, runId, createdAt)) return canonical;
+    for (const directory of await this.projectRoots(canonical)) {
+      if (directory === canonical) continue;
+      const file = path.join(this.reports, this.key(directory, runId, createdAt) + '.json');
+      if (await fs.stat(file).catch(() => undefined)) return directory;
+    }
+    return canonical;
+  }
+
   async listExperiments(root: string): Promise<LocalExperiment[]> {
     const canonical = await fs.realpath(root);
     const files = await fs.readdir(this.reports).catch(error => {
       if (error.code === 'ENOENT') return [];
       throw error;
     });
+    const roots = await this.projectRoots(canonical);
     const records: LocalExperiment[] = [];
     for (const file of files) {
       if (!/^[a-f0-9]{64}\.json$/.test(file)) continue;
@@ -312,12 +395,22 @@ export class RunEvidenceCollector {
       } catch {
         continue;
       }
-      if (record?.workspaceRoot !== canonical || !['ready', 'incomplete'].includes(record.state)) continue;
-      const experimentId = this.key(canonical, record.runId, record.runCreatedAt);
+      if (!roots.has(record?.workspaceRoot) || !['ready', 'incomplete'].includes(record.state)) continue;
+      const experimentId = this.key(record.workspaceRoot, record.runId, record.runCreatedAt);
       if (file !== experimentId + '.json') continue;
       const { experiment } = record;
       const entry: LocalExperiment = { ...record, experimentId };
-      if (experiment?.state === 'ready') entry.sourceCommit ??= experiment.baseCommit;
+      if (experiment?.state === 'ready') {
+        entry.sourceCommit ??= experiment.baseCommit;
+        entry.snapshotTree ??= await git(canonical, [
+          '--no-replace-objects',
+          'rev-parse',
+          '--verify',
+          'refs/axcor/experiments/' + experimentId + '^{tree}',
+        ]).catch(() => undefined);
+        if (!entry.snapshotTree)
+          entry.experiment = { state: 'unavailable', error: 'The original Git tree was not retained.' };
+      }
       if (!entry.sourceCommit && experiment?.state === 'committed' && /^[a-f0-9]{40,64}$/.test(experiment.commit)) {
         entry.sourceCommit = await git(canonical, [
           '--no-replace-objects',
@@ -338,11 +431,12 @@ export class RunEvidenceCollector {
     message: string,
     preview = false,
   ): Promise<RunEvidence> {
-    const key = this.key(await fs.realpath(root), runId, createdAt);
+    const savedRoot = await this.savedRoot(root, runId, createdAt);
+    const key = this.key(savedRoot, runId, createdAt);
     if (this.savingExperiments.has(key)) throw new Error('The experiment commit is already in progress.');
     this.savingExperiments.add(key);
     try {
-      const evidence = await this.read(root, runId, createdAt);
+      const evidence = await this.read(savedRoot, runId, createdAt);
       if (evidence?.experiment?.state === 'committed') return evidence;
       if (!evidence || evidence.experiment?.state !== 'ready') {
         throw new Error('This run does not have a saved Git tree to commit.');
@@ -361,7 +455,7 @@ export class RunEvidenceCollector {
   }
 
   async authoredExperiment(root: string, report: SharedExperimentReport): Promise<RunEvidence | undefined> {
-    const canonical = await fs.realpath(root);
+    const canonical = await this.savedRoot(root, report.runId, report.runCreatedAt);
     if (this.key(canonical, report.runId, report.runCreatedAt) !== report.id) return;
     const evidence = await this.read(canonical, report.runId, report.runCreatedAt);
     if (evidence?.experiment?.state === 'committed' && evidence.experiment.commit === report.snapshotCommit) {
@@ -382,7 +476,7 @@ export class RunEvidenceCollector {
     const message = 'Record experiment run ' + runId;
     const evidence = await this.commitExperiment(canonical, runId, createdAt, message, true);
     if (evidence.experiment?.state !== 'committed') throw new Error('Missing experiment snapshot.');
-    const id = this.key(canonical, runId, createdAt);
+    const id = this.key(evidence.workspaceRoot, runId, createdAt);
     let workflowPath = evidence.workflowPath;
     if (!workflowPath && !evidence.sessionEnded) {
       const run = await recoverVersion().catch(() => undefined);

@@ -1355,7 +1355,7 @@ export default function App(): JSX.Element {
                     openingInsight={openingInsight}
                     run={run}
                     events={eventsByRun[run.id] ?? []}
-                    allowSave={remote}
+                    allowSave={!!workspace}
                     evidenceActive={workspace && !disconnected ? activeTabKey === tabKey(tab) : undefined}
                     onEvaluate={
                       workspace?.kind === 'local'

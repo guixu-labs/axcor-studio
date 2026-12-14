@@ -93,7 +93,9 @@ export function registerExecutionBackendIpc(
   ipcMain.handle('execution:save-experiment', (event, runId: string, createdAt: string) => {
     guard(event);
     if (isRemoteBackend()) return remoteEvidence().save(runId, createdAt);
-    throw new Error('No remote workspace is connected.');
+    const root = localWorkspaceRoot();
+    if (!root) throw new Error('Open a workspace before saving an experiment.');
+    return evidence.saveManual(root, runId, createdAt, isSessionRun(runId) ? getSessionRunDetails : undefined);
   });
   ipcMain.handle('execution:retry-experiment', (event, runId: string, createdAt: string) => {
     guard(event);

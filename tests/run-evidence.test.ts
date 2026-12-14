@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -380,4 +381,53 @@ test('retries a failed Git snapshot after restart without repeating acceptance',
   assert.equal(git(source, 'show', retry.snapshotTree + ':result.txt'), 'verified');
   await assert.rejects(fs.stat(session.project_dir), { code: 'ENOENT' });
   assert.deepEqual(await restarted.retryExperiment(source, run.id, run.createdAt), retry);
+});
+
+test('reopens legacy committed experiments after switching worktrees without inventing missing snapshots', async t => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'experiment-history-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const source = path.join(root, 'source');
+  const reports = path.join(root, 'reports');
+  const switched = path.join(root, 'switched');
+  await fs.mkdir(source);
+  await fs.mkdir(reports);
+  await fs.writeFile(path.join(source, 'flow.yaml'), 'v1');
+  const baseCommit = commitFixture(source);
+  const runCreatedAt = '2026-11-03T12:00:00Z';
+  const runId = 'old';
+  const id = createHash('sha256')
+    .update(JSON.stringify([source, runId, runCreatedAt]))
+    .digest('hex');
+  const branch = 'experiments/' + id;
+  git(source, 'switch', '-qc', branch);
+  await fs.writeFile(path.join(source, 'flow.yaml'), 'snapshot');
+  git(source, 'commit', '-qam', 'saved experiment');
+  const experiment = { state: 'committed', branch, commit: git(source, 'rev-parse', 'HEAD') };
+  const record = {
+    runId,
+    runCreatedAt,
+    workspaceRoot: source,
+    state: 'ready',
+    experiment,
+    changes: [{ path: 'flow.yaml', kind: 'modified' }],
+    test: { status: 'not-run', reason: 'unconfigured' },
+  };
+  await fs.writeFile(path.join(reports, id + '.json'), JSON.stringify(record));
+  git(source, 'worktree', 'add', '-q', '--detach', switched, baseCommit);
+  const restarted = new RunEvidenceCollector(reports, async () => undefined);
+  t.after(() => restarted.close());
+  const [entry] = await restarted.listExperiments(switched);
+  assert.equal(entry?.experimentId, id);
+  assert.equal(entry.sourceCommit, baseCommit);
+  assert.deepEqual(entry.changes, record.changes);
+  assert.deepEqual(entry.test, record.test);
+  assert.deepEqual((await restarted.commitExperiment(switched, runId, runCreatedAt, 'open')).experiment, experiment);
+  assert.equal(git(switched, 'show', experiment.commit + ':flow.yaml'), 'snapshot');
+  await fs.writeFile(
+    path.join(reports, id + '.json'),
+    JSON.stringify({ ...record, experiment: { state: 'ready', baseCommit, repository: source } }),
+  );
+  const [incomplete] = await restarted.listExperiments(switched);
+  assert.equal(incomplete.experiment?.state, 'unavailable');
+  assert.equal(incomplete.sourceCommit, baseCommit);
 });

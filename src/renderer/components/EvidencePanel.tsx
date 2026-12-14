@@ -40,6 +40,7 @@ function ExperimentActions({
       </button>
     );
   }
+  if (evidence.manual) return null;
   if (experiment?.state === 'unavailable') {
     return (
       <p>
@@ -93,7 +94,12 @@ export function EvidenceReport({
   return (
     <>
       {evidence.manual && <strong role="status">{labels.manualSaved}</strong>}
-      {evidence.capturedAt && (
+      {evidence.manual && (
+        <p>
+          {labels.manualDetails} {evidence.capturedAt}
+        </p>
+      )}
+      {!evidence.manual && evidence.capturedAt && (
         <dl className="evidence-event-metadata">
           <div>
             <dt>{labels.snapshotRange}</dt>

@@ -147,7 +147,7 @@ test.describe('run configuration', () => {
           res.end(
             JSON.stringify({
               run_id: 'run-params-1',
-              status: isolated ? 'completed' : 'running',
+              status: isolated || postedLabel === 'manual-save' ? 'completed' : 'running',
               format: 'graph-yaml@1',
               kind: 'workflow',
             }),
@@ -239,7 +239,16 @@ test.describe('run configuration', () => {
             run_id: 'run-params-1',
             kind: 'workflow',
             format: 'graph-yaml@1',
-            status: isolated ? 'completed' : 'running',
+            status: isolated || postedLabel === 'manual-save' ? 'completed' : 'running',
+            workflow_version:
+              postedLabel === 'manual-save'
+                ? {
+                    kind: 'commit',
+                    path: 'workflow.yaml',
+                    repository: 'fixture',
+                    commit: '1'.repeat(40),
+                  }
+                : undefined,
             program_ref:
               capturedBodies.find(body => typeof body.program_path === 'string')?.program_path ?? 'workflow.yaml',
             params: {},
@@ -376,6 +385,7 @@ test.describe('run configuration', () => {
 
   test.beforeEach(async () => {
     execFileSync('git', ['-C', workspaceDir, 'switch', '--quiet', '--', originalBranch]);
+    postedLabel = 'workflow.yaml';
     capturedBodies = [];
     sessionState = 'running';
     sessionReplies = [];
@@ -979,6 +989,60 @@ test.describe('run configuration', () => {
     expect(await checkoutVersion('release-v1')).toBe(versionRoot);
     await fs.writeFile(path.join(versionRoot, 'historical/流程.yaml'), 'workflow: historical-release\n');
   });
+
+  for (const runtime of ['workflow', 'session']) {
+    test(`saves ordinary ${runtime} only on demand and reopens without a file snapshot`, async () => {
+      await window.getByRole('button', { name: '运行', exact: true }).click();
+      if (runtime === 'session') {
+        await window.getByLabel('运行时', { exact: true }).selectOption('session');
+        await window.getByLabel('提示词', { exact: true }).fill('普通调试');
+        await window.getByLabel('模型', { exact: true }).selectOption('claude-sonnet-4-6');
+      } else {
+        await window.getByLabel('运行文件', { exact: true }).fill('workflow.yaml');
+        await window.getByLabel('运行名称').fill('manual-save');
+      }
+      await window.getByRole('button', { name: '运行工作流' }).click();
+      const save = window.getByRole('button', { name: '保存实验', exact: true });
+      await expect(save).toBeVisible();
+      expect(await window.evaluate(() => globalThis.window.executionBackend.listLocalExperiments())).toEqual([]);
+      if (runtime === 'session') {
+        const original = capturedBodies[0].project_dir;
+        capturedBodies[0].project_dir = os.tmpdir();
+        await save.click();
+        const error = window.getByRole('dialog', { name: '操作失败', exact: true });
+        await expect(error).toContainText('does not belong');
+        await error.getByRole('button', { name: '关闭', exact: true }).click();
+        capturedBodies[0].project_dir = original;
+      }
+      await save.click();
+      await expect(window.getByText('实验已保存', { exact: true })).toBeVisible();
+      const original = await window.evaluate(async () => {
+        const backend = globalThis.window.executionBackend;
+        const [saved] = await backend.listLocalExperiments();
+        const again = await backend.saveExperiment(saved.runId, saved.runCreatedAt);
+        return [saved.experimentId, again.experimentId];
+      });
+      expect(original[0]).toBeTruthy();
+      expect(original[1]).toBe(original[0]);
+      const switched = await checkoutVersion('release-v1');
+      await app.close();
+      app = await launchWorkbench({
+        args: ['--no-sandbox', `--user-data-dir=${test.info().outputPath('profile')}`],
+        workspace: switched,
+        executionUrl: executionBackendUrl,
+        insightPort: Number(new URL(executionBackendUrl).port),
+      });
+      window = await workbenchPage(app);
+      await window.getByRole('button', { name: '实验', exact: true }).click();
+      await window.locator('.version-experiment-row').click();
+      const details = window.getByRole('tabpanel', { name: '本地实验' });
+      await expect(details).toContainText(runtime === 'session' ? 'sess-new' : 'run-params-1');
+      await expect(details).toContainText('评分 · 未记录');
+      await expect(details).toContainText('普通调试未采集隔离文件快照');
+      if (runtime === 'workflow') await expect(details.getByTitle('1'.repeat(40))).toBeVisible();
+      await expect(details.getByRole('button', { name: '打开实验快照' })).toHaveCount(0);
+    });
+  }
 
   test('collects evidence from the current checked-out workspace HEAD', async () => {
     await checkoutVersion('release-v1');
