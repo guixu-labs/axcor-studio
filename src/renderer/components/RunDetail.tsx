@@ -1,3 +1,4 @@
+import type { WorkflowScore } from '../../shared/workflowScore';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { RUNTIMES, type Run, type RunEvent, type WorkflowVersion } from '../../shared/protocol';
 import { eventPayloadRecord as asRecord, isTerminalRun } from '../../shared/run';
@@ -9,8 +10,16 @@ import { RunLog } from './RunLog';
 import { RunSubagentTopology } from './RunSubagentTopology';
 import type { WorkflowProgress } from '../../shared/executionBackendIpc';
 
+interface ScoreMember {
+  memberId: string;
+  sessionId: string | null;
+}
 interface RunDetailProps {
-  onEvaluate?: (onProgress: (progress: WorkflowProgress) => void) => Promise<void>;
+  onEvaluate?: (
+    onProgress: (progress: WorkflowProgress) => void,
+    refresh: boolean,
+  ) => Promise<{ score: WorkflowScore; members?: ScoreMember[] } | undefined>;
+  onOpenScore?: (member?: string) => void;
   active: boolean;
   run: Run;
   events: RunEvent[];
@@ -219,6 +228,7 @@ export function RunDetail({
   onStop,
   onOpenInsight,
   onEvaluate,
+  onOpenScore,
   onSetPaused,
   onSendReply,
   offline,
@@ -226,6 +236,37 @@ export function RunDetail({
   messages,
 }: RunDetailProps): JSX.Element {
   const [progress, setProgress] = useState<WorkflowProgress>();
+  const [score, setScore] = useState<WorkflowScore>();
+  const [rule, setRule] = useState<number | null>();
+  const [members, setMembers] = useState<ScoreMember[]>([]);
+  const wasActive = useRef(active);
+  const returning = useRef(false);
+  const copy = messages.workflowScore;
+  function openScore() {
+    returning.current = true;
+    onOpenScore?.();
+  }
+  async function evaluate(refresh: boolean) {
+    if (!onEvaluate || progress) return;
+    setProgress({ stage: refresh ? 'score' : 'export' });
+    try {
+      const result = await onEvaluate(setProgress, refresh);
+      if (!result) return;
+      setScore(result.score);
+      if (result.members) setMembers(result.members);
+      if (result.score.review === 'none') setRule(result.score.total);
+      if (!refresh) openScore();
+    } finally {
+      setProgress(undefined);
+    }
+  }
+  useEffect(() => {
+    if (active && !wasActive.current && returning.current) {
+      returning.current = false;
+      void evaluate(true);
+    }
+    wasActive.current = active;
+  });
   const labels = messages.runDetail;
   const reportError = useReportError();
   const stopDialog = useRef<HTMLDialogElement>(null);
@@ -313,8 +354,7 @@ export function RunDetail({
               disabled={!!progress}
               aria-live="polite"
               onClick={() => {
-                setProgress({ stage: 'export' });
-                void onEvaluate(setProgress).finally(() => setProgress(undefined));
+                void evaluate(false);
               }}
             >
               {progress
@@ -330,6 +370,49 @@ export function RunDetail({
           )}
           {(!isSession || awaitingEnd) && stopButton}
         </div>
+        {score && (
+          <section className="workflow-score" aria-label={copy.summary}>
+            <strong>
+              {copy.total} {score.total ?? copy.unavailable}
+            </strong>
+            <span>
+              {copy.rule} {rule ?? copy.unavailable}
+            </span>
+            <span>
+              {copy.review} {copy[score.review]} {score.reviewer}
+            </span>
+            <span>
+              {copy.execution} {labels.status[run.status]}
+            </span>
+            <span>
+              {copy.acceptance} {report?.test ? messages.evidence.testStatus[report.test.status] : copy.unavailable}
+            </span>
+            <button type="button" className="secondary-button" disabled={!!progress} onClick={openScore}>
+              {copy.card}
+            </button>
+            {members.map(
+              ({ memberId, sessionId }) =>
+                sessionId && (
+                  <button
+                    key={memberId}
+                    type="button"
+                    className="secondary-button"
+                    disabled={!!progress}
+                    onClick={() => onOpenScore?.(sessionId)}
+                  >
+                    {copy.member} {memberId}
+                  </button>
+                ),
+            )}
+            <div>
+              {score.dimensions.map((d, i) => (
+                <span key={d.id}>
+                  {copy.names[i]} {d.score ?? d.reason ?? (d.status === 'error' ? copy.error : copy.notApplicable)}
+                </span>
+              ))}
+            </div>
+          </section>
+        )}
       </header>
       <div
         className="run-detail-body"

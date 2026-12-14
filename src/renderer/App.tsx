@@ -66,7 +66,7 @@ const client = new WorkbenchExecutionClient();
 const parentDirectory = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 type ContentTab =
   | { kind: 'file' | 'run' | 'insight'; resource: string }
-  | { kind: 'localExperiment'; resource: string; record: LocalExperiment; returnTo?: string }
+  | { kind: 'localExperiment'; workspaceId: string; resource: string; record: LocalExperiment; returnTo?: string }
   | { kind: 'version'; resource: string; version: VersionSummary; returnTo?: string }
   | {
       kind: 'experiment';
@@ -1064,9 +1064,11 @@ export default function App(): JSX.Element {
           workspace={workspace}
           messages={t}
           open={entry => {
+            if (!workspace) return;
             if ('local' in entry)
               openContentTab({
                 kind: 'localExperiment',
+                workspaceId: workspace.id,
                 resource: entry.local.experimentId,
                 record: entry.local,
                 returnTo: activeTabKey,
@@ -1357,21 +1359,37 @@ export default function App(): JSX.Element {
                     events={eventsByRun[run.id] ?? []}
                     allowSave={!!workspace}
                     evidenceActive={workspace && !disconnected ? activeTabKey === tabKey(tab) : undefined}
+                    onOpenScore={member => {
+                      setInsightPath(
+                        '/run/' +
+                          encodeURIComponent(run.id) +
+                          (member ? '?tab=turns&member=' + encodeURIComponent(member) : '?tab=score'),
+                      );
+                      openContentTab(insightTab);
+                    }}
                     onEvaluate={
                       workspace?.kind === 'local'
-                        ? async onProgress => {
+                        ? async (onProgress, refresh) => {
                             const scope = generation.current;
                             if (changingWorkspace.current) return;
                             try {
-                              const result = await window.executionBackend.importWorkflow(
+                              const imported = refresh
+                                ? undefined
+                                : await window.executionBackend.importWorkflow(
+                                    workspace.root,
+                                    run.id,
+                                    run.createdAt,
+                                    onProgress,
+                                  );
+                              if (scope !== generation.current || changingWorkspace.current) return;
+                              onProgress({ stage: 'score' });
+                              const score = await window.executionBackend.readWorkflowScore(
                                 workspace.root,
                                 run.id,
                                 run.createdAt,
-                                onProgress,
                               );
-                              if (scope !== generation.current || changingWorkspace.current) return;
-                              setInsightPath('/run/' + encodeURIComponent(result.runId));
-                              openContentTab(insightTab);
+                              if (scope === generation.current && !changingWorkspace.current)
+                                return { score, members: imported?.members };
                             } catch (error) {
                               if (scope === generation.current) reportError(error);
                             }
@@ -1465,6 +1483,7 @@ export default function App(): JSX.Element {
                   aria-label={t.catalog.personal}
                 >
                   <LocalExperimentDetails
+                    workspaceId={tab.workspaceId}
                     onCheckout={checkoutExperiment}
                     messages={t}
                     record={tab.record}

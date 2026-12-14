@@ -3166,3 +3166,71 @@ h3.settings-field-title {
 .node-log > summary:hover {
   background: var(--surface-3);
 }
+.workflow-score,
+.workflow-score > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  width: 100%;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.workflow-score {
+  max-height: 24vh;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+.workflow-score > div span {
+  background: var(--surface-2);
+  border-radius: 4px;
+  padding: 3px 6px;
+}
+
+.experiment-editor,
+.experiment-editor label {
+  display: grid;
+  gap: 5px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.experiment-editor :is(input, textarea) {
+  min-width: 0;
+  padding: 6px;
+  background: var(--surface-1);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+  resize: vertical;
+}
+.experiment-report .version-detail-heading > div:first-child {
+  min-width: 0;
+  flex: 1 1 320px;
+}
+.experiment-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 0.75rem;
+  gap: 6px;
+  margin: 6px 0;
+}
+.experiment-filters summary {
+  cursor: pointer;
+}
+.experiment-filters label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.experiment-filters :is(input[type='search'], select) {
+  min-width: 0;
+  flex: 1;
+  font: inherit;
+  color: var(--text);
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  padding: 4px;
+  border-radius: 4px;
+}
