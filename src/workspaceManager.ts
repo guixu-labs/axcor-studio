@@ -458,6 +458,10 @@ export class WorkspaceManager {
           if (kind === 'remote-commit' && workspace.kind !== 'local') {
             throw new Error('Git remote sync requires a local project clone.');
           }
+          if (kind === 'local-experiment') {
+            if (!/^[a-f0-9]{40,64}$/.test(name)) throw new Error('Select a local experiment snapshot.');
+            experimentCommit = name;
+          }
           if (kind === 'shared-experiment') {
             if (workspace.kind !== 'local' || !remote || !expectedCommit) {
               throw new Error('Select a fetched shared experiment.');

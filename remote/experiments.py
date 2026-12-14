@@ -255,7 +255,7 @@ def experiment(root, request):
         message = request['message'].strip()
         if report['state'] != 'ready' or not report.get('snapshotTree') or not message or len(message.encode()) > 16384:
             raise ValueError('Check the saved snapshot and commit message.')
-        branch = 'experiments/' + (re.sub('[^a-zA-Z0-9_-]', '-', run[0])[:48] or 'run') + '-' + key[:12]
+        branch = 'experiments/' + key[:12]
         ref = 'refs/heads/' + branch
         marker = 'Axcor-Experiment: ' + key
         try:
@@ -271,7 +271,8 @@ def experiment(root, request):
             commit = existing
         else:
             commit = checkout_git(root, 'commit-tree', report['snapshotTree'], '-p', report['sourceCommit'],
-                                  '-m', message, '-m', marker)
+                                  '-m', message, '-m', 'Run: ' + json.dumps(run[0]) +
+                                  '\nRun created: ' + json.dumps(run[1]) + '\n' + marker)
             checkout_git(root, 'update-ref', ref, commit, '')
         report.update(experiment=dict(state='committed', branch=branch, commit=commit))
         save_json(file, data)

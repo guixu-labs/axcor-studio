@@ -506,6 +506,8 @@ net.createServer(socket => {
     expect((await stat(path.join(workspace, '.git'))).isDirectory()).toBe(true);
     const workspaceGit = (...args: string[]) =>
       execFileSync(git.stdout.trim(), ['-C', workspace, ...args], { encoding: 'utf8' }).trim();
+    workspaceGit('config', 'user.name', 'Fixture');
+    workspaceGit('config', 'user.email', 'fixture@example.test');
     workspaceGit('add', '.');
     workspaceGit('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'first');
     workspaceGit('tag', 'remote-release');
@@ -720,6 +722,12 @@ net.createServer(socket => {
     expect(await readFile(controllerPidFile, 'utf8')).toBe(originalControllerPid);
     expect((await stat(helperPath)).ino).toBe(helperInode);
     expect(posts).toHaveLength(2);
+    await reopened.getByRole('tab', { name: 'Isolated', exact: true }).click();
+    await reopened.getByRole('button', { name: '打开实验快照', exact: true }).click();
+    await expect(reopened.getByRole('button', { name: 'result.txt', exact: true })).toBeVisible();
+    const restored = await reopened.evaluate(async () => (await window.workbench.getWorkspace())?.root);
+    expect(restored).not.toBe(workspace);
+    expect(await readFile(path.join(restored!, 'result.txt'), 'utf8')).toBe('ok\n');
   } finally {
     await app?.close();
     await closeOccupied();

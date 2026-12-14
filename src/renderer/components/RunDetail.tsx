@@ -15,6 +15,7 @@ interface RunDetailProps {
   run: Run;
   events: RunEvent[];
   allowSave?: boolean;
+  onCheckout: (runId: string, createdAt: string) => Promise<void>;
   evidenceActive?: boolean;
   onStop: () => Promise<void>;
   onOpenInsight?: () => void;
@@ -214,6 +215,7 @@ export function RunDetail({
   events,
   allowSave,
   evidenceActive,
+  onCheckout,
   onStop,
   onOpenInsight,
   onEvaluate,
@@ -233,10 +235,7 @@ export function RunDetail({
   const [sessionActionPending, setSessionActionPending] = useState(false);
   const isSession = run.runtimeId === 'session';
   const isPaused = run.status === 'paused';
-  const { report, saveExperiment, canSave, saving, commitExperiment, retryExperiment } = useRunEvidence(
-    run,
-    evidenceActive,
-  );
+  const { report, saveExperiment, canSave, saving, retryExperiment } = useRunEvidence(run, evidenceActive);
   const awaitingEnd = isSession && report?.state === 'awaiting-end';
   const stopLabel = awaitingEnd ? messages.evidence.endSession : labels.stop;
   const stopDisabled = (isTerminalRun(run) && !awaitingEnd) || report?.sessionEnded;
@@ -524,7 +523,7 @@ export function RunDetail({
         report={report}
         messages={messages}
         onRetry={retryExperiment}
-        onCommit={commitExperiment}
+        onCheckout={onCheckout}
       />
       <dialog
         className="workbench-dialog"
