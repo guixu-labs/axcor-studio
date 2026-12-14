@@ -17,6 +17,7 @@ import {
 import type { ProviderKeyInput } from '../shared/executionBackendIpc';
 import { ExecutionBackendApiError } from './api';
 import type { CreateRunInput, WorkflowVersion } from '../shared/protocol';
+import { importWorkflow } from '../observability/workflowImport';
 import { probeInsight } from '../observability/insightService';
 import type { InsightTarget } from '../observability/insightView';
 import { subscribeExecutionEvents, unsubscribeExecutionEvents } from './events';
@@ -279,6 +280,20 @@ export function registerExecutionBackendIpc(
   ipcMain.handle('execution:send-session-reply', (_event, sessionId: string, text: string) =>
     sendSessionReply(sessionId, text),
   );
+  ipcMain.handle('execution:import-workflow', async (event, root: string, id: string, createdAt: string) => {
+    guard(event);
+    if (!root || root !== localWorkspaceRoot() || isRemoteBackend()) throw new Error('The active workspace changed.');
+    const signal = executionWorkspaceSignal();
+    const target = insightTarget();
+    await target.ensureReady();
+    signal.throwIfAborted();
+    const result = await importWorkflow(id, createdAt, target.url, signal, progress => {
+      if (!signal.aborted && !event.sender.isDestroyed())
+        event.sender.send('execution:workflow-progress', id, progress);
+    });
+    signal.throwIfAborted();
+    return result;
+  });
   ipcMain.handle('execution:import-to-insight', async (_event, sessionId: string) => {
     const target = insightTarget();
     await target.ensureReady();

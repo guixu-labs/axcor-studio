@@ -106,6 +106,17 @@ const executionBackend: ExecutionBackendBridge = {
   injectPrompt: (runId, sessionId, prompt) => ipcRenderer.invoke('execution:inject-prompt', runId, sessionId, prompt),
   setSessionPaused: (sessionId, paused) => ipcRenderer.invoke('execution:set-session-paused', sessionId, paused),
   sendSessionReply: (sessionId, text) => ipcRenderer.invoke('execution:send-session-reply', sessionId, text),
+  importWorkflow: async (root, runId, createdAt, onProgress) => {
+    const receive = (_event: Electron.IpcRendererEvent, id: string, progress: Parameters<typeof onProgress>[0]) => {
+      if (id === runId) onProgress(progress);
+    };
+    ipcRenderer.on('execution:workflow-progress', receive);
+    try {
+      return await ipcRenderer.invoke('execution:import-workflow', root, runId, createdAt);
+    } finally {
+      ipcRenderer.removeListener('execution:workflow-progress', receive);
+    }
+  },
   importToInsight: sessionId => ipcRenderer.invoke('execution:import-to-insight', sessionId),
   insightStatus: () => ipcRenderer.invoke('execution:insight-status'),
   listProviders: () => ipcRenderer.invoke('execution:list-providers'),

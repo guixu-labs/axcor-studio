@@ -1,0 +1,177 @@
+import { Writable } from 'node:stream';
+import { createWriteStream } from 'node:fs';
+import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { setTimeout as delay } from 'node:timers/promises';
+import { openPromise } from 'yauzl';
+import { localControllerUrl } from '../localRuntime';
+import { backendRequest, getWorkflowRunDetails } from '../executionBackend/http';
+import type { WorkflowProgress } from '../shared/executionBackendIpc';
+
+interface Member {
+  id: string;
+  kind: string;
+  startedAt?: string;
+  sessionId?: string | null;
+  data?: { members?: Member[]; exportDataComplete?: boolean };
+}
+interface MemberRef {
+  memberId: string;
+  kind: string;
+  sessionId: string | null;
+}
+interface Detail {
+  run: { kind: string; runId: string; import?: { sourceDir: string } };
+  viewModel: {
+    runId: string;
+    nodes: {
+      pendingMembers: MemberRef[];
+      attempts: { executeMember: MemberRef; verifyMember: MemberRef | null }[];
+    }[];
+  };
+}
+interface Job {
+  jobId: string;
+  runId: string;
+  dirPath: string;
+  step: string;
+  total: number;
+  imported: number;
+  existing: number;
+  failed: number;
+  missingFile: number;
+  error?: string;
+}
+const mismatch = '工作流运行或成员清单不匹配，已阻止打开 Insight。';
+
+function sessions(member: Member): Member[] {
+  if (member.kind === 'session') return [member];
+  return (member.data?.members ?? []).flatMap(sessions);
+}
+
+async function unpack(url: string, dir: string, signal: AbortSignal): Promise<Member> {
+  const response = await fetch(url, { signal, redirect: 'error' });
+  if (!response.ok || !response.body) throw new Error('下载运行包失败 HTTP ' + response.status);
+  const file = path.join(dir, 'bundle.zip');
+  await response.body.pipeTo(Writable.toWeb(createWriteStream(file)), { signal });
+  const zip = await openPromise(file, { strictFileNames: true });
+  try {
+    // yauzl rejects absolute paths and traversal. Materialize only regular files, never links.
+    for await (const entry of zip.eachEntry()) {
+      signal.throwIfAborted();
+      const name = entry.fileName;
+      if (name !== 'workflow.json' && name !== 'workflow.schema.json' && !name.startsWith('sessions/')) continue;
+      if (name.endsWith('/')) continue;
+      const dest = path.join(dir, name);
+      await mkdir(path.dirname(dest), { recursive: true });
+      await pipeline(await zip.openReadStreamPromise(entry), createWriteStream(dest, { flags: 'wx' }), { signal });
+    }
+  } finally {
+    zip.close();
+  }
+  return JSON.parse(await readFile(path.join(dir, 'workflow.json'), 'utf8'));
+}
+
+async function insight<T>(url: string, signal: AbortSignal, dirPath?: string): Promise<T> {
+  signal.throwIfAborted();
+  const response = await fetch(url, {
+    signal,
+    redirect: 'error',
+    ...(dirPath
+      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dirPath }) }
+      : {}),
+  });
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error || 'Insight HTTP ' + response.status);
+  return body;
+}
+
+export async function importWorkflow(
+  runId: string,
+  createdAt: string,
+  insightUrl: string,
+  workspace: AbortSignal,
+  progress: (value: WorkflowProgress) => void,
+) {
+  const signal = AbortSignal.any([workspace, AbortSignal.timeout(300000)]);
+  const { run, sessions: roster } = await getWorkflowRunDetails(runId);
+  if (
+    run.run_id !== runId ||
+    run.created_at !== createdAt ||
+    run.kind !== 'workflow' ||
+    run.format !== 'graph-yaml@1' ||
+    !['completed', 'failed', 'stopped'].includes(run.status)
+  )
+    throw new Error(mismatch);
+  const id = encodeURIComponent(runId);
+  const endpoint = '/api/v1/runs/' + id + '/export';
+  signal.throwIfAborted();
+  const task = await backendRequest<{ task_id: string }>('POST', endpoint);
+  if (!task.task_id) throw new Error('Controller 未返回导出任务 ID');
+  const taskPath = endpoint + '/' + encodeURIComponent(task.task_id);
+  for (;;) {
+    signal.throwIfAborted();
+    const state = await backendRequest<{ status: string; total: number; done: number; error?: string }>(
+      'GET',
+      taskPath,
+    );
+    if (state.status === 'done') break;
+    if (state.status !== 'running') throw new Error(state.error || 'Controller 导出失败');
+    progress({ stage: 'export', done: state.done, total: state.total });
+    await delay(400, undefined, { signal });
+  }
+  progress({ stage: 'transfer' });
+  const dir = await mkdtemp(path.join(tmpdir(), 'axcor-workflow-'));
+  try {
+    const manifest = await unpack(localControllerUrl + taskPath + '/download', dir, signal);
+    const members = sessions(manifest);
+    // Controller 1.1.0 can return member_count=0 on detail despite a populated sessions list.
+    const expected = new Set(roster.map(s => 's_' + s.session_id));
+    for (const m of members) {
+      if ((m.id.startsWith('s_') || m.sessionId) && !expected.delete(m.id)) throw new Error(mismatch);
+    }
+    if (
+      manifest.id !== runId ||
+      Date.parse(manifest.startedAt ?? '') !== Date.parse(createdAt) ||
+      manifest.kind !== 'workflow' ||
+      expected.size
+    )
+      throw new Error(mismatch);
+    progress({ stage: 'import' });
+    const ingest = insightUrl + '/api/ingest/import-bundle';
+    const start = await insight<{ ok: boolean; jobId: string; runId: string }>(ingest, signal, dir);
+    if (!start.ok || !start.jobId || start.runId !== runId) throw new Error(mismatch);
+    for (;;) {
+      const { job } = await insight<{ job: Job }>(
+        ingest + '/status?jobId=' + encodeURIComponent(start.jobId),
+        signal,
+      );
+      if (job.jobId !== start.jobId || job.runId !== runId || job.dirPath !== dir) throw new Error(mismatch);
+      if (job.step === 'done') break;
+      if (!['validate', 'store', 'import'].includes(job.step)) throw new Error(job.error || 'Insight 导入失败');
+      progress({ stage: 'import', done: job.imported + job.existing, total: job.total });
+      await delay(400, undefined, { signal });
+    }
+    const detail = await insight<Detail>(insightUrl + '/api/observe/run/' + id, signal);
+    const refs = detail.viewModel.nodes
+      .flatMap(node => [
+        ...node.pendingMembers,
+        ...node.attempts.flatMap(a => (a.verifyMember ? [a.executeMember, a.verifyMember] : [a.executeMember])),
+      ])
+      .filter(ref => ref.kind === 'session');
+    if (
+      detail.run.runId !== runId ||
+      detail.run.kind !== 'run' ||
+      detail.run.import?.sourceDir !== dir ||
+      detail.viewModel.runId !== runId ||
+      refs.length !== members.length ||
+      !members.every(m => refs.some(r => r.memberId === m.id && r.sessionId === (m.sessionId ?? null)))
+    )
+      throw new Error(mismatch);
+    return { runId, members: refs.map(({ memberId, sessionId }) => ({ memberId, sessionId })) };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}

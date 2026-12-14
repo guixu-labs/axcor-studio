@@ -7,8 +7,10 @@ import { EvidencePanel, useRunEvidence } from './EvidencePanel';
 import { RunGraph } from './RunGraph';
 import { RunLog } from './RunLog';
 import { RunSubagentTopology } from './RunSubagentTopology';
+import type { WorkflowProgress } from '../../shared/executionBackendIpc';
 
 interface RunDetailProps {
+  onEvaluate?: (onProgress: (progress: WorkflowProgress) => void) => Promise<void>;
   active: boolean;
   run: Run;
   events: RunEvent[];
@@ -212,12 +214,14 @@ export function RunDetail({
   evidenceActive,
   onStop,
   onOpenInsight,
+  onEvaluate,
   onSetPaused,
   onSendReply,
   offline,
   openingInsight,
   messages,
 }: RunDetailProps): JSX.Element {
+  const [progress, setProgress] = useState<WorkflowProgress>();
   const labels = messages.runDetail;
   const reportError = useReportError();
   const stopDialog = useRef<HTMLDialogElement>(null);
@@ -286,6 +290,23 @@ export function RunDetail({
               onClick={() => setOverview(value => !value)}
             >
               {labels.overview}
+            </button>
+          )}
+          {onEvaluate && run.graphRun && isTerminalRun(run) && (
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={!!progress}
+              aria-live="polite"
+              onClick={() => {
+                setProgress({ stage: 'export' });
+                void onEvaluate(setProgress).finally(() => setProgress(undefined));
+              }}
+            >
+              {progress
+                ? messages.workflowProgress[progress.stage] +
+                  (progress.total ? ' ' + progress.done + '/' + progress.total : '')
+                : messages.workflowEvaluation}
             </button>
           )}
           {onOpenInsight && (

@@ -23,6 +23,7 @@ export interface Run {
   maxIterations?: number;
   elapsedSeconds?: number;
   contextWindow?: number;
+  graphRun?: boolean;
   memberCount?: number;
   runningCount?: number;
   workflowVersion?: WorkflowVersion;
