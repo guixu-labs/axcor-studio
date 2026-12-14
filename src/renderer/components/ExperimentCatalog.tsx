@@ -134,9 +134,11 @@ export function LocalExperimentDetails({
   record,
   messages,
   openRun,
+  onCheckout,
 }: {
   record: LocalExperiment;
   messages: Messages;
+  onCheckout: (runId: string, createdAt: string) => Promise<void>;
   openRun?: () => void;
 }): JSX.Element {
   const labels = messages.sharedExperiment;
@@ -191,7 +193,7 @@ export function LocalExperimentDetails({
           {messages.evidence.files} · {missing}
         </p>
       )}
-      <EvidenceReport evidence={record} messages={messages} />
+      <EvidenceReport evidence={record} messages={messages} onCheckout={onCheckout} />
       <h3>{messages.catalog.logs}</h3>
       {record.standaloneLogs?.length ? (
         record.standaloneLogs.map(log => (

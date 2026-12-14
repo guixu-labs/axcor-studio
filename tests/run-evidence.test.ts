@@ -201,6 +201,32 @@ test('captures isolated changes and distinguishes test results for each run', as
     if (id === 'pass') assert.equal(git(source, 'show', report.snapshotTree + ':acceptance.txt'), 'verified');
   }
   assert.equal(ids.size, scenarios.length);
+  const bare = path.join(root, 'published.git');
+  git(root, 'init', '--bare', '-q', bare);
+  git(source, 'remote', 'add', 'origin', bare);
+  git(source, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
+  const share = (confirmation?: { fingerprint: string; logs: string[] }) =>
+    restarted.shareExperiment(
+      source,
+      'fail',
+      created,
+      'origin',
+      async () => {
+        throw new Error('No history');
+      },
+      () => true,
+      confirmation,
+    );
+  const preview = await share();
+  assert.ok(typeof preview !== 'string');
+  assert.equal(git(source, 'branch', '--list', 'experiments/*'), '');
+  const confirmation = { fingerprint: preview.fingerprint, logs: [] };
+  assert.equal(await share(confirmation), 'published');
+  assert.equal(await share(confirmation), 'already-shared');
+  const published = (await restarted.read(source, 'fail', created))?.experiment;
+  assert.equal(published?.state, 'committed');
+  assert.equal(published.commit, preview.report.snapshotCommit);
+  assert.equal(git(bare, 'rev-parse', 'experiments/' + preview.report.id.slice(0, 12) + '^'), published.commit);
   await assert.rejects(restarted.commitExperiment(source, 'pass', created, ''), /commit message/);
   const saved = await restarted.commitExperiment(source, 'pass', created, 'Experiment baseline check');
   const experiment = saved.experiment;

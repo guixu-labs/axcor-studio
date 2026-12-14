@@ -558,28 +558,8 @@ test.describe('run configuration', () => {
     await window.keyboard.press('Escape');
     await expect(preview).toBeHidden();
     await expect(viewChange).toBeFocused();
-    const saveExperiment = panel.getByRole('button', { name: '提交实验记录', exact: true });
-    await saveExperiment.click();
-    const experiment = window.getByRole('dialog', { name: '提交实验记录' });
-    await expect(experiment).toBeInViewport();
-    const experimentMessage = experiment.getByRole('textbox', { name: '提交说明' });
-    const commitExperiment = experiment.getByRole('button', { name: '提交实验记录', exact: true });
-    const invalidMessage = 'x'.repeat(16_385);
-    await experimentMessage.fill(invalidMessage);
-    await commitExperiment.click();
-    const error = window.getByRole('dialog', { name: '操作失败', exact: true });
-    await expect(error).toHaveAccessibleDescription(/Enter a commit message up to 16 KiB/);
-    await error.getByRole('button', { name: '关闭', exact: true }).click();
-    await expect(experimentMessage).toHaveValue(invalidMessage);
-    await experimentMessage.fill('记录端到端实验');
-    await commitExperiment.click();
-    await expect(experiment).toBeHidden();
-    await expect(panel.getByText('实验记录已提交', { exact: true })).toBeVisible();
-    const branch = await panel.getByText(/^experiments\/run-params-1-/).innerText();
-    expect(execFileSync('git', ['-C', workspaceDir, 'show', branch + ':notes.md'], { encoding: 'utf8' })).toBe(
-      '# Workflow output\n',
-    );
-
+    await expect(panel.getByRole('button', { name: '打开实验快照' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: '共享实验' })).toBeVisible();
     await expect(window.getByRole('log')).toBeInViewport();
     await window.getByText('运行产物', { exact: true }).click();
     await expect(panel).toBeHidden();
@@ -595,6 +575,23 @@ test.describe('run configuration', () => {
     await window.keyboard.press('Escape');
     await details.getByRole('button', { name: '打开原运行' }).click();
     await expect(overview).toBeVisible();
+    await local.click();
+    await expect(details.getByRole('button', { name: '共享实验' })).toBeVisible();
+    const notes = path.join(workspaceDir, 'notes.md');
+    const original = await fs.readFile(notes);
+    try {
+      await fs.writeFile(path.join(workspaceDir, 'notes.md'), 'draft');
+      await details.getByRole('button', { name: '打开实验快照' }).click();
+      await expect(window.getByRole('button', { name: '工作台', exact: true })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+      const root = await window.evaluate(async () => (await globalThis.window.workbench.getWorkspace())?.root);
+      expect(await fs.readFile(path.join(root!, 'notes.md'), 'utf8')).toBe('# Workflow output\n');
+      expect(await fs.readFile(path.join(workspaceDir, 'notes.md'), 'utf8')).toBe('draft');
+    } finally {
+      await fs.writeFile(notes, original);
+    }
   });
 
   for (const acceptance of ['passed', 'failed'] as const) {
@@ -606,6 +603,7 @@ test.describe('run configuration', () => {
         execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
       let reviewer: ElectronApplication | undefined;
       try {
+        const branches = git(workspaceDir, 'branch', '--list', 'experiments/*');
         git(fixture, 'init', '--bare', '-q', bare);
         git(workspaceDir, 'remote', 'add', 'sharing', bare);
         git(workspaceDir, 'push', 'sharing', fullCommit + ':refs/heads/candidate');
@@ -626,11 +624,6 @@ test.describe('run configuration', () => {
         await window.getByRole('textbox', { name: /验收测试命令/ }).fill(command);
         await window.getByRole('button', { name: '运行工作流' }).click();
         const panel = window.getByRole('region', { name: '运行产物详情' });
-        await panel.getByRole('button', { name: '提交实验记录', exact: true }).click();
-        const save = window.getByRole('dialog', { name: '提交实验记录' });
-        await save.getByRole('textbox', { name: '提交说明' }).fill('共享验收实验');
-        await save.getByRole('button', { name: '提交实验记录', exact: true }).click();
-        await expect(save).toBeHidden();
         await panel.getByRole('button', { name: '共享实验', exact: true }).click();
         const share = window.getByRole('dialog', { name: '共享实验' });
         await share.getByRole('button', { name: '预览共享' }).click();
@@ -644,6 +637,7 @@ test.describe('run configuration', () => {
         const optionalLog = share.getByRole('checkbox', { name: 'standalone.log' });
         await expect(optionalLog).not.toBeChecked();
         if (acceptance === 'passed') await optionalLog.check();
+        expect(git(workspaceDir, 'branch', '--list', 'experiments/*')).toBe(branches);
         expect(git(bare, 'branch', '--list', 'experiments/*')).toBe('');
         if (acceptance === 'passed') {
           const hook = path.join(bare, 'hooks', 'pre-receive');
@@ -707,7 +701,7 @@ test.describe('run configuration', () => {
           const reportId = JSON.parse(git(bare, 'show', tip + ':report.json')).id;
           expect(reportId).toMatch(/^[a-f0-9]{64}$/);
           expect(ref).toBe('refs/heads/experiments/' + reportId.slice(0, 12));
-          const localBranch = await panel.getByText(/^experiments\/run-params-1-/).innerText();
+          const localBranch = 'experiments/run-params-1-' + reportId.slice(0, 12);
           const localSnapshot = git(workspaceDir, 'rev-parse', localBranch);
           git(bare, 'update-ref', '-d', 'refs/heads/candidate');
           await share.getByRole('button', { name: '完成' }).click();
