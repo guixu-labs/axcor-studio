@@ -5,6 +5,9 @@ import { agentLabels } from './AgentSettingsPanel';
 import type { LocaleId } from '../i18n';
 
 type Line = AgentEvent | { type: 'user'; text: string } | { type: 'stopped'; name: string };
+function isRunQuery(name: string) {
+  return name === 'list_workflow_runs' || name === 'get_workflow_run';
+}
 function finishTools(previous: Line[]): Line[] {
   return previous.map(line =>
     line.type === 'tool' && line.state === 'running' ? { type: 'stopped', name: line.name } : line,
@@ -37,7 +40,7 @@ export function useAgentChat(
     setDraft('');
     const unsubscribe = window.ideAgent.subscribe((id, event) => {
       if (id !== active.current) return;
-      if (event.type === 'tool' && event.name === 'list_workflow_runs' && event.result === 'failed')
+      if (event.type === 'tool' && isRunQuery(event.name) && event.result === 'failed')
         report(
           english
             ? 'Could not load workflow runs. Check the Axcor connection and retry.'
@@ -68,8 +71,13 @@ export function useAgentChat(
     setLines(previous => [...previous.slice(-159), { type: 'user', text: draft.trim() }]);
     setStatus('working');
     setDraft('');
+    const list = [...lines]
+      .reverse()
+      .find(line => line.type === 'tool' && line.name === 'list_workflow_runs' && line.state === 'done');
+    const displayedRunIds =
+      list?.type === 'tool' ? (JSON.parse(list.result!) as AgentRun[]).map(run => run.id) : undefined;
     const result = await window.ideAgent
-      .send({ id, prompt: draft.trim(), workspaceId, workflow })
+      .send({ id, prompt: draft.trim(), workspaceId, workflow, displayedRunIds })
       .catch(() => 'network' as const);
     if (active.current !== id) return;
     active.current = '';
@@ -171,8 +179,20 @@ export function AgentSidebar({
             <small key={index}>
               {line.name} · {english ? 'Stopped' : '已停止'}
             </small>
-          ) : line.type === 'tool' && line.name === 'list_workflow_runs' && line.state === 'done' ? (
-            <WorkflowRuns key={index} runs={JSON.parse(line.result!)} english={english} openRun={openRun} />
+          ) : line.type === 'tool' && isRunQuery(line.name) && line.state === 'done' ? (
+            line.result === 'clarify' ? (
+              <p key={index}>
+                {english ? 'Choose a run number or provide a run ID.' : '请选择运行序号或提供运行 ID。'}
+              </p>
+            ) : (
+              <WorkflowRuns
+                key={index}
+                name={line.name}
+                runs={JSON.parse(line.result!)}
+                english={english}
+                openRun={openRun}
+              />
+            )
           ) : line.type === 'tool' ? (
             <small key={index}>
               {line.name} ·{' '}
@@ -227,22 +247,34 @@ export function AgentSidebar({
 }
 
 function WorkflowRuns({
+  name,
   runs,
   english,
   openRun,
 }: {
+  name: string;
   runs: AgentRun[];
   english: boolean;
   openRun: (id: string) => void;
 }) {
   return (
     <div>
-      <small>list_workflow_runs · {runs.length}</small>
-      {!runs.length && (english ? 'No workflow runs in this workspace.' : '当前工作空间没有可见的工作流运行。')}
+      <small>
+        {name} · {runs.length}
+      </small>
+      {!runs.length &&
+        (name === 'get_workflow_run'
+          ? english
+            ? 'Run not found in this workspace.'
+            : '当前工作空间未找到该运行。'
+          : english
+            ? 'No workflow runs in this workspace.'
+            : '当前工作空间没有可见的工作流运行。')}
       {runs.map((run, index) => (
         <button className="agent-run" key={run.id} onClick={() => openRun(run.id)}>
           <strong>
-            {index + 1}. {run.name}
+            {name === 'list_workflow_runs' && index + 1 + '. '}
+            {run.name}
           </strong>
           <span>
             {run.id} · {run.status}

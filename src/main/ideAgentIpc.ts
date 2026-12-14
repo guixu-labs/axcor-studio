@@ -1,4 +1,4 @@
-import { listWorkflowRuns } from './ideAgentRuns';
+import { getWorkflowRun, listWorkflowRuns } from './ideAgentRuns';
 import type { RunEvidenceCollector } from '../executionBackend/runEvidence';
 import { ipcMain, type WebContents, type IpcMainInvokeEvent } from 'electron';
 import type { Workspace } from '../shared/workspace';
@@ -67,7 +67,7 @@ export function registerAgent(
         },
         signal: controller.signal,
         current,
-        tools: [listWorkflowRuns(target, evidence)],
+        tools: [listWorkflowRuns(target, evidence), getWorkflowRun(target, evidence, request.displayedRunIds)],
         stream: agentModel.stream,
         emit: chunk => {
           if (current()) owner.send('ide-agent:event', id, chunk);

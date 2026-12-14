@@ -1,8 +1,13 @@
 import type { AgentRun } from '../shared/ideAgent';
 import path from 'node:path';
 import { realpath } from 'node:fs/promises';
-import { mapRun, type BackendRun, type BackendRunListResponse } from '../executionBackend/api';
-import { backendRequest, isRemoteBackend } from '../executionBackend/http';
+import {
+  ExecutionBackendApiError,
+  mapRun,
+  type BackendRun,
+  type BackendRunListResponse,
+} from '../executionBackend/api';
+import { backendRequest, getWorkflowRunDetails, isRemoteBackend } from '../executionBackend/http';
 import type { RunEvidenceCollector } from '../executionBackend/runEvidence';
 import type { Workspace } from '../shared/workspace';
 import { RUN_EVIDENCE_WORKTREES } from '../workflowCheckout';
@@ -10,6 +15,11 @@ import type { AgentTool } from './ideAgentTurn';
 
 type Evidence = Pick<RunEvidenceCollector, 'read'>;
 
+const validId = /^[\w-][\w.-]{0,255}$/;
+function requireConnection(workspace: Workspace) {
+  if (isRemoteBackend() !== (workspace.kind === 'ssh') || (workspace.kind === 'ssh' && !workspace.connected))
+    throw Error('disconnected');
+}
 export async function workspaceRunFilter(workspace: Workspace, evidence: Evidence) {
   const root = workspace.kind === 'local' ? await realpath(workspace.root) : workspace.root;
   const storage =
@@ -22,7 +32,7 @@ export async function workspaceRunFilter(workspace: Workspace, evidence: Evidenc
       !run.work_dir ||
       typeof run.work_dir !== 'string' ||
       typeof run.run_id !== 'string' ||
-      !/^[\w-][\w.-]{0,255}$/.test(run.run_id) ||
+      !validId.test(run.run_id) ||
       typeof run.created_at !== 'string' ||
       !Number.isFinite(Date.parse(run.created_at))
     )
@@ -51,8 +61,7 @@ export function listWorkflowRuns(workspace: Workspace, evidence: Evidence): Agen
     effect: 'read',
     parameters: {},
     async execute(_, signal) {
-      if (isRemoteBackend() !== (workspace.kind === 'ssh') || (workspace.kind === 'ssh' && !workspace.connected))
-        throw Error('disconnected');
+      requireConnection(workspace);
       const { runs } = await backendRequest<BackendRunListResponse>('GET', '/api/v1/runs');
       const belongs = await workspaceRunFilter(workspace, evidence);
       const visible: BackendRun[] = [];
@@ -62,6 +71,38 @@ export function listWorkflowRuns(workspace: Workspace, evidence: Evidence): Agen
       }
       visible.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
       return JSON.stringify(visible.slice(0, 10).map(summarizeRun));
+    },
+  };
+}
+
+export function getWorkflowRun(workspace: Workspace, evidence: Evidence, displayedRunIds: string[] = []): AgentTool {
+  return {
+    name: 'get_workflow_run',
+    description:
+      'Read current workflow status. Use exact run_id for explicit IDs. For positions in the last displayed ' +
+      'list use #1, #2, etc. Never refresh the list to resolve a reference. If ambiguous, use ? and ask the user ' +
+      'to choose an ID or position. [] means not found in this workspace.',
+    effect: 'read',
+    parameters: { run_id: { type: 'string' } },
+    async execute({ run_id: id }) {
+      if (id === '?') return 'clarify';
+      if (id.startsWith('#')) {
+        const position = /^#([1-9]|10)$/.exec(id);
+        if (!position || !Array.isArray(displayedRunIds)) return 'clarify';
+        id = displayedRunIds[Number(position[1]) - 1];
+        if (typeof id !== 'string') return 'clarify';
+      }
+      if (!validId.test(id)) return '[]';
+      requireConnection(workspace);
+      let run: BackendRun;
+      try {
+        ({ run } = await getWorkflowRunDetails(id));
+      } catch (error) {
+        if (error instanceof ExecutionBackendApiError && error.status === 404) return '[]';
+        throw error;
+      }
+      const belongs = await workspaceRunFilter(workspace, evidence);
+      return run?.run_id === id && (await belongs(run)) ? JSON.stringify([summarizeRun(run)]) : '[]';
     },
   };
 }

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { runAgentTurn } from '../src/main/ideAgentTurn';
-import { listWorkflowRuns } from '../src/main/ideAgentRuns';
+import { listWorkflowRuns, getWorkflowRun } from '../src/main/ideAgentRuns';
 import { RUN_EVIDENCE_WORKTREES } from '../src/workflowCheckout';
 import type { Workspace } from '../src/shared/workspace';
 import type { AgentEvent } from '../src/shared/ideAgent';
@@ -132,4 +132,80 @@ test('returns only the ten newest matching runs, even if the controller sends ol
     JSON.parse(result.result!).map((item: { id: string }) => item.id),
     ['r11', 'r10', 'r9', 'r8', 'r7', 'r6', 'r5', 'r4', 'r3', 'r2'],
   );
+});
+
+const local: Workspace = { kind: 'local', id: 'local', root };
+const noEvidence = {
+  async read() {
+    return undefined;
+  },
+};
+test('list then detail pairs both calls and refreshes only the chosen workflow summary', async t => {
+  const requests: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    requests.push(new URL(url).pathname);
+    return Response.json(
+      requests.length === 1 ? { runs: [record] } : { run: { ...record, status: 'completed' }, sessions: ['secret'] },
+    );
+  });
+  const [messages] = await runAgentTurn('查最近运行再更新状态', {
+    tools: [listWorkflowRuns(local, noEvidence), getWorkflowRun(local, noEvidence)],
+    async *stream(messages) {
+      const last = messages.at(-1) as { role: string; tool_call_id?: string };
+      if (last.role === 'user') yield { type: 'tool', name: 'list_workflow_runs', id: 'a', arguments: '{}' };
+      else if (last.tool_call_id === 'a')
+        yield { type: 'tool', name: 'get_workflow_run', id: 'b', arguments: '{"run_id":"one"}' };
+      else yield { type: 'text', text: 'ok' };
+      yield { type: 'done' };
+    },
+    signal: new AbortController().signal,
+    current: () => true,
+    emit: () => {},
+  });
+  assert.deepEqual(requests, ['/api/v1/runs', '/api/v1/runs/one']);
+  assert.deepEqual(messages[2], {
+    role: 'tool',
+    tool_call_id: 'a',
+    content: JSON.stringify([{ id: 'one', name: 'Build', status: 'running', createdAt: created }]),
+  });
+  assert.deepEqual(messages[4], {
+    role: 'tool',
+    tool_call_id: 'b',
+    content: JSON.stringify([{ id: 'one', name: 'Build', status: 'completed', createdAt: created }]),
+  });
+});
+
+test('missing, unverified, mismatched and foreign details look identical, unlike connection failures', async t => {
+  const requests: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const id = url.split('/').at(-1)!;
+    requests.push(id);
+    if (id === 'missing' || id === 'offline') return new Response('secret', { status: id === 'missing' ? 404 : 503 });
+    return Response.json({
+      run: {
+        ...record,
+        run_id: id === 'wrong' ? 'one' : id,
+        work_dir: id === 'foreign' ? root + '2' : id === 'unverified' ? checkout : root,
+      },
+    });
+  });
+  const results: string[] = [];
+  const ids = ['missing', 'unverified', 'foreign', 'wrong', '../path', 'offline'];
+  await runAgentTurn('检查这些运行', {
+    tools: [getWorkflowRun(local, noEvidence)],
+    async *stream(messages) {
+      if (messages.length === 1)
+        for (const id of ids)
+          yield { type: 'tool', name: 'get_workflow_run', id, arguments: JSON.stringify({ run_id: id }) };
+      else yield { type: 'text', text: 'ok' };
+      yield { type: 'done' };
+    },
+    signal: new AbortController().signal,
+    current: () => true,
+    emit: event => {
+      if (event.type === 'tool' && event.result) results.push(event.result);
+    },
+  });
+  assert.deepEqual(results, ['[]', '[]', '[]', '[]', '[]', 'failed']);
+  assert.deepEqual(requests, ['missing', 'unverified', 'foreign', 'wrong', 'offline']);
 });

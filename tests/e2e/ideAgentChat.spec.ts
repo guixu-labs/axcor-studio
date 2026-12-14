@@ -13,6 +13,8 @@ test('Agent opens settings, streams replies and tool progress, recovers from int
     created_at: '2026-12-01T00:00:00Z',
     work_dir: workspace,
   };
+  const newer = { ...run, run_id: 'build-2', created_at: '2026-12-02T00:00:00Z' };
+  const outside = { ...run, run_id: 'other', work_dir: workspace + '-other' };
   let scenario = 'normal';
   let release = () => {};
   const server = createServer(async (req, res) => {
@@ -23,12 +25,14 @@ test('Agent opens settings, streams replies and tool progress, recovers from int
       }
       const data =
         req.url === '/api/v1/runs'
-          ? { runs: [run, { ...run, run_id: 'other', work_dir: workspace + '-other' }] }
-          : req.url === '/api/v1/runs/build-1'
-            ? { run, sessions: [] }
-            : req.url?.includes('events')
-              ? { events: [], next_cursor: 0 }
-              : [];
+          ? { runs: scenario === 'normal' ? [run, newer, outside] : [newer, outside] }
+          : req.url === '/api/v1/runs/other'
+            ? { run: outside, sessions: [] }
+            : req.url === '/api/v1/runs/build-1'
+              ? { run, sessions: [] }
+              : req.url?.includes('events')
+                ? { events: [], next_cursor: 0 }
+                : [];
       res.end(JSON.stringify(data));
       return;
     }
@@ -39,6 +43,25 @@ test('Agent opens settings, streams replies and tool progress, recovers from int
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     const send = (delta: unknown, finish_reason: string | null = null) =>
       res.write('data: ' + JSON.stringify({ choices: [{ delta, finish_reason }] }) + '\n\n');
+    if (scenario === 'second' || scenario === 'foreign' || scenario === 'ambiguous') {
+      const run_id = scenario === 'second' ? '#2' : scenario === 'foreign' ? 'other' : '?';
+      if (last.role === 'tool') send({ content: '查询结束' }, 'stop');
+      else
+        send(
+          {
+            tool_calls: [
+              {
+                index: 0,
+                id: scenario,
+                function: { name: 'get_workflow_run', arguments: JSON.stringify({ run_id }) },
+              },
+            ],
+          },
+          'tool_calls',
+        );
+      res.end('data: [DONE]\n\n');
+      return;
+    }
     if (scenario === 'offline' && last.role === 'tool') {
       send({ content: '请求失败' }, 'stop');
       res.end('data: [DONE]\n\n');
@@ -107,8 +130,8 @@ test('Agent opens settings, streams replies and tool progress, recovers from int
     await button('测试并保存').click();
     await expect(page.getByText('连接成功，已保存。')).toBeVisible();
     await page.locator('.modal-close').click();
-    async function ask() {
-      await page.getByLabel('询问 Agent').fill('最近有哪些运行？');
+    async function ask(question = '最近有哪些运行？') {
+      await page.getByLabel('询问 Agent').fill(question);
       await button('发送').click();
     }
     await ask();
@@ -120,8 +143,19 @@ test('Agent opens settings, streams replies and tool progress, recovers from int
     const log = page.getByRole('log', { name: 'Agent' });
     await expect(log).not.toContainText('other');
     await expect(log).toContainText('2026-12-01T00:00:00Z');
-    await log.getByRole('button', { name: /Build.*build-1.*running/ }).click();
+    scenario = 'second';
+    run.status = 'completed';
+    await ask('第二个现在怎么样？');
+    await expect(log).toContainText('查询结束');
+    await log.getByRole('button', { name: /Build.*build-1.*completed/ }).click({ timeout: 4000 });
     await expect(page.locator('.run-detail')).toContainText('build-1');
+    scenario = 'foreign';
+    await ask('查询 other');
+    await expect(log).toContainText('当前工作空间未找到该运行');
+    await expect(log.getByRole('button', { name: /other/ })).toHaveCount(0);
+    scenario = 'ambiguous';
+    await ask('那个 Build 呢？');
+    await expect(log).toContainText('请选择运行序号或提供运行 ID');
     scenario = 'offline';
     await ask();
     await expect(page.locator('#workbench-error-message')).toContainText('Axcor 连接');
