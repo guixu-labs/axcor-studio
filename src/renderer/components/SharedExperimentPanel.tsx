@@ -1,3 +1,4 @@
+import { ExperimentScore, scoreLabel } from './ExperimentScore';
 import { ExperimentNotes, localRunTime } from './ExperimentNotes';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ExperimentSharePreview, SharedExperiment } from '../../shared/sharedExperiment';
@@ -497,8 +498,9 @@ export function SharedExperimentDetails({
         />
       </div>
       <p>
-        {messages.catalog.local} · {messages.catalog.scoreMissing} · {messages.catalog.teamRun}
+        {remote} · {scoreLabel(record.report.scoreSnapshot, messages)} · {messages.catalog.teamRun}
       </p>
+      <ExperimentScore snapshot={record.report.scoreSnapshot} messages={messages} />
       <ExperimentContents
         key={record.tip}
         record={record}

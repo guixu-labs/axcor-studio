@@ -1,4 +1,4 @@
-import { readWorkflowScore } from '../observability/workflowScore';
+import { readWorkflowScore, snapshotWorkflowScore } from '../observability/workflowScore';
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import path from 'node:path';
 import type { RemoteEvidence } from './remoteEvidence';
@@ -330,7 +330,7 @@ export function registerExecutionBackendIpc(
   );
   type ImportTask = ReturnType<typeof importWorkflow>;
   const imports = new WeakMap<AbortSignal, Map<string, ImportTask>>();
-  ipcMain.handle('execution:workflow-score', async (event, root: string, id: string, createdAt: string) => {
+  async function scoreRun(event: IpcMainInvokeEvent, root: string, id: string, createdAt: string, replace: boolean) {
     guard(event);
     const signal = executionWorkspaceSignal();
     const target = insightTarget();
@@ -339,8 +339,33 @@ export function registerExecutionBackendIpc(
     const binding = await task;
     if (!binding.complete || !(await stillImported(binding, target.url, signal)))
       throw new Error('评测证据不完整，请重新导入。');
-    return readWorkflowScore(target.url, id, binding.members.length, signal);
-  });
+    const score = await readWorkflowScore(target.url, id, binding.members.length, signal);
+    const snapshot = snapshotWorkflowScore(score, binding.run);
+    signal.throwIfAborted();
+    if (snapshot) {
+      if (isRemoteBackend()) await remoteEvidence().saveScore(snapshot, replace);
+      else {
+        const directory = localWorkspaceRoot();
+        if (!directory) throw new Error('The active workspace changed.');
+        await evidence.saveScore(directory, snapshot, replace);
+      }
+    }
+    signal.throwIfAborted();
+    return { score, snapshot };
+  }
+  ipcMain.handle(
+    'execution:workflow-score',
+    async (event, workspaceId: string, id: string, createdAt: string) =>
+      (await scoreRun(event, workspaceId, id, createdAt, false)).score,
+  );
+  ipcMain.handle(
+    'execution:update-experiment-score',
+    async (event, workspaceId: string, id: string, createdAt: string) => {
+      const { snapshot } = await scoreRun(event, workspaceId, id, createdAt, true);
+      if (!snapshot) throw new Error('Insight 未提供有效总分，已保留原快照。');
+      return snapshot;
+    },
+  );
   ipcMain.handle('execution:import-workflow', async (event, root: string, id: string, createdAt: string) => {
     guard(event);
     if (!root || root !== localWorkspaceRoot() || isRemoteBackend()) throw new Error('The active workspace changed.');

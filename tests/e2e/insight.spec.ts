@@ -41,6 +41,7 @@ function startFixtureBackend(
   isReady = () => true,
   isTranscriptReady = () => true,
   graph?: {
+    workspace?: string;
     mismatch?: boolean;
     reviewed?: boolean;
     missing?: boolean;
@@ -50,7 +51,9 @@ function startFixtureBackend(
     reviewError?: boolean;
   },
 ): Promise<{ url: string; close: () => void }> {
-  const record = graph ? { ...runRecord, format: 'graph-yaml@1', member_count: 2 } : runRecord;
+  const record = graph
+    ? { ...runRecord, work_dir: graph.workspace ?? runRecord.work_dir, format: 'graph-yaml@1', member_count: 2 }
+    : runRecord;
   const sessions = graph
     ? [{ ...sessionRecord, role: 'tester', session_id: 'test' }, sessionRecord]
     : [sessionRecord];
@@ -157,7 +160,7 @@ with zipfile.ZipFile(sys.stdout.buffer,'w') as z:
           scorecard: {
             ...card,
             subject: { kind: 'run', id: 'run-a' },
-            framework: { ...card.framework, totalScore: graph.reviewed ? 0.84 : 0.35 },
+            framework: { ...card.framework, totalScore: graph.reviewed ? 0.84 : graph.workspace ? 0.78 : 0.35 },
             review: graph.reviewed ? { reviewer: 'llm', completedAt: card.computedAt, outcome: 'completed' } : null,
           },
         });
@@ -654,6 +657,53 @@ test('imports both Graph members and opens the full Insight run', async () => {
     await expect(summary).toContainText('规则评分 35');
     await summary.getByRole('button', { name: '会话证据 s_test' }).click();
     await expect.poll(() => insightLoaded(app, backend.url + '/run/run-a?tab=turns&member=native-test')).toBe(true);
+  } finally {
+    await app.close();
+    backend.close();
+  }
+});
+
+test('experiment keeps 78 after review until a successful explicit update', async () => {
+  const workspace = test.info().outputPath('workspace');
+  await mkdir(workspace, { recursive: true });
+  const graph = { workspace, reviewed: false, reviewError: false };
+  const backend = await startFixtureBackend(undefined, undefined, graph);
+  const app = await launchWorkbench({
+    workspace,
+    executionUrl: backend.url,
+    insightPort: Number(new URL(backend.url).port),
+    args: ['--no-sandbox', '--user-data-dir=' + test.info().outputPath('profile')],
+  });
+  try {
+    const page = await workbenchPage(app);
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    await button('运行').click();
+    await page.getByRole('option', { name: /workflow\.md/ }).click();
+    await button('保存实验').click();
+    await button('工作流评测').click();
+    await expect.poll(() => insightLoaded(app, backend.url + '/run/run-a?tab=score')).toBe(true);
+    graph.reviewed = true;
+    await page.getByRole('tab', { name: 'workflow.md', exact: true }).click();
+    await expect(page.getByRole('region', { name: '评分摘要' })).toContainText('总分 84');
+    await button('实验').click();
+    const row = page.locator('.version-experiment-row');
+    await expect(row).toContainText('规则评分 78');
+    await row.click();
+    const report = page.locator('.experiment-report:visible');
+    await expect(report).toContainText('规则评分 78');
+    await button('查看当前评分卡').click();
+    await expect(page.locator('.insight-pane')).toBeVisible();
+    await row.click();
+    graph.reviewError = true;
+    await button('更新评分快照').click();
+    const error = page.getByRole('dialog');
+    await expect(error).toContainText('Model review failed');
+    await error.getByRole('button').click();
+    await expect(report).toContainText('规则评分 78');
+    graph.reviewError = false;
+    await button('更新评分快照').click();
+    await expect(report).toContainText('总分 84');
+    await expect(row).toContainText('总分 84');
   } finally {
     await app.close();
     backend.close();

@@ -3234,3 +3234,13 @@ h3.settings-field-title {
   padding: 4px;
   border-radius: 4px;
 }
+
+.experiment-score {
+  overflow-wrap: anywhere;
+}
+.experiment-score-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}

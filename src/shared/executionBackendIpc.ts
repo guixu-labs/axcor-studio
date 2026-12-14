@@ -1,4 +1,4 @@
-import type { WorkflowScore } from './workflowScore';
+import type { WorkflowScore, ScoreSnapshot } from './workflowScore';
 import type {
   ExperimentInsightDetails,
   ExperimentInsightOpenResult,
@@ -77,6 +77,7 @@ export interface WorkflowProgress {
 }
 
 export interface ExecutionBackendBridge {
+  updateExperimentScore(workspaceId: string, id: string, createdAt: string): Promise<ScoreSnapshot>;
   readWorkflowScore(root: string, runId: string, createdAt: string): Promise<WorkflowScore>;
   importWorkflow(
     root: string,

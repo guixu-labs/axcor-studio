@@ -135,6 +135,21 @@ export default function App(): JSX.Element {
     if (tab.kind === 'file') setFile(tab.resource);
     if (tab.kind === 'run') setSelectedRunId(tab.resource);
   };
+  const [scoreRevision, setScoreRevision] = useState(0);
+  const refreshSnapshots = async () => {
+    setScoreRevision(r => r + 1);
+    if (!contentTabs.some(tab => tab.kind === 'localExperiment')) return;
+    const scope = generation.current;
+    const records = await window.executionBackend.listLocalExperiments();
+    if (scope !== generation.current || changingWorkspace.current) return;
+    setContentTabs(previous =>
+      previous.map(tab => {
+        if (tab.kind !== 'localExperiment' || tab.workspaceId !== workspace?.id) return tab;
+        const record = records.find(item => item.experimentId === tab.record.experimentId);
+        return record ? { ...tab, record } : tab;
+      }),
+    );
+  };
   const openContentTab = (tab: ContentTab): void => {
     setContentTabs(previous => {
       const existing = previous.find(item => tabKey(item) === tabKey(tab));
@@ -1061,6 +1076,7 @@ export default function App(): JSX.Element {
     experiments: {
       body: (
         <ExperimentCatalog
+          scoreRevision={scoreRevision}
           key={workspace?.id}
           workspace={workspace}
           messages={t}
@@ -1395,6 +1411,8 @@ export default function App(): JSX.Element {
                                 run.id,
                                 run.createdAt,
                               );
+                              if (scope !== generation.current || changingWorkspace.current) return;
+                              await refreshSnapshots();
                               if (scope === generation.current && !changingWorkspace.current)
                                 return { score, members: imported?.members };
                             } catch (error) {
@@ -1490,6 +1508,33 @@ export default function App(): JSX.Element {
                   aria-label={tab.record.executionEnvironment ? t.catalog.remote : t.catalog.personal}
                 >
                   <LocalExperimentDetails
+                    scoreAction={
+                      original?.graphRun && workspace && !disconnected
+                        ? async update => {
+                            const scope = generation.current;
+                            const imported = await window.executionBackend.importWorkflow(
+                              workspace.root,
+                              runId,
+                              runCreatedAt,
+                              () => {},
+                            );
+                            if (scope !== generation.current || changingWorkspace.current) return;
+                            if (!imported.complete) throw new Error(t.workflowScore.incompleteHelp);
+                            if (update) {
+                              await window.executionBackend.updateExperimentScore(
+                                workspace.root,
+                                runId,
+                                runCreatedAt,
+                              );
+                              if (scope === generation.current && !changingWorkspace.current)
+                                await refreshSnapshots();
+                            } else {
+                              setInsightPath('/run/' + encodeURIComponent(runId) + '?tab=score');
+                              openContentTab(insightTab);
+                            }
+                          }
+                        : undefined
+                    }
                     workspaceId={tab.workspaceId}
                     onCheckout={checkoutExperiment}
                     messages={t}

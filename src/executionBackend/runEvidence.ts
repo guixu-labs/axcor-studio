@@ -332,11 +332,11 @@ export class RunEvidenceCollector {
 
   async read(root: string, runId: string, createdAt: string) {
     const key = this.key(await fs.realpath(root), runId, createdAt);
-    const report = await this.readReport(key);
+    const report = await this.readReport(key, root);
     return report && this.withScore(key, report);
   }
 
-  private async readReport(key: string): Promise<RunEvidence | undefined> {
+  private async readReport(key: string, root: string): Promise<RunEvidence | undefined> {
     if (this.active.has(key)) return this.active.get(key);
     try {
       const evidence = JSON.parse(await fs.readFile(path.join(this.reports, key + '.json'), 'utf8')) as RunEvidence;

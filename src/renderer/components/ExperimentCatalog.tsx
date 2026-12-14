@@ -1,3 +1,4 @@
+import { ExperimentScore, scoreLabel } from './ExperimentScore';
 import { ExperimentFilters } from './ExperimentFilters';
 import { ExperimentNotes, experimentNotes, useNotesRevision, localRunTime } from './ExperimentNotes';
 import { useEffect, useState } from 'react';
@@ -57,10 +58,12 @@ async function loadCatalog(workspace: Workspace, refresh: boolean, reportError: 
 }
 
 export function ExperimentCatalog({
+  scoreRevision,
   workspace,
   messages,
   open,
 }: {
+  scoreRevision: number;
   workspace?: Workspace;
   messages: Messages;
   open: (entry: CatalogEntry) => void;
@@ -87,7 +90,7 @@ export function ExperimentCatalog({
     return () => {
       current = false;
     };
-  }, [workspace, refresh, reportError]);
+  }, [scoreRevision, workspace, refresh, reportError]);
   if (!workspace) return <p className="sidebar-notice">{messages.noWorkspace}</p>;
   const environment = workspace.kind === 'local' ? labels.local : workspace.config.container ? 'Docker' : 'SSH';
   const source = workspace.kind === 'local' ? labels.privateSource : environment;
@@ -123,12 +126,16 @@ export function ExperimentCatalog({
               workflow: record.workflowPath || labels.missing,
               source: 'local' in entry ? source : entry.remote,
               acceptance: record.test ? acceptanceStatus(record.test, messages.evidence) : labels.missing,
-              evaluation: labels.unscored,
+              evaluation: record.scoreSnapshot
+                ? record.scoreSnapshot.review === 'none'
+                  ? messages.workflowScore.rule
+                  : messages.workflowScore.review + ' · ' + messages.workflowScore[record.scoreSnapshot.review]
+                : labels.unscored,
             };
           })}
         >
           {({ entry, name, tags, snapshot, key }) => {
-            const { runCreatedAt, test, sourceCommit, standaloneLogs } = metadata(entry);
+            const { scoreSnapshot, runCreatedAt, test, sourceCommit, standaloneLogs } = metadata(entry);
             const local = 'local' in entry;
             const changes = local ? entry.local.changes : entry.record.changes;
             return (
@@ -162,8 +169,14 @@ export function ExperimentCatalog({
                     {messages.sharedExperiment.snapshot} · {snapshot.slice(0, 12)}
                   </small>
                 )}
+                {scoreSnapshot && (
+                  <small title={scoreSnapshot.scoredAt}>
+                    {localRunTime(scoreSnapshot.scoredAt)} · {messages.workflowScore.review}{' '}
+                    {messages.workflowScore[scoreSnapshot.review]}
+                  </small>
+                )}
                 <small className="experiment-row-status">
-                  <span>{labels.scoreMissing}</span>
+                  <span>{scoreLabel(scoreSnapshot, messages)}</span>
                   <span>
                     {labels.artifacts} · {changes ? changes.length + (standaloneLogs?.length ?? 0) : labels.missing}
                   </span>
@@ -189,14 +202,28 @@ export function LocalExperimentDetails({
   workspaceId,
   messages,
   openRun,
+  scoreAction,
   onCheckout,
 }: {
   workspaceId: string;
   record: LocalExperiment;
   messages: Messages;
   onCheckout: (runId: string, createdAt: string) => Promise<void>;
+  scoreAction?: (update: boolean) => Promise<void>;
   openRun?: () => void;
 }): JSX.Element {
+  const [busy, setBusy] = useState(false);
+  const reportError = useReportError();
+  const action = async (update: boolean) => {
+    setBusy(true);
+    try {
+      await scoreAction?.(update);
+    } catch (error) {
+      reportError(error);
+    } finally {
+      setBusy(false);
+    }
+  };
   const labels = messages.sharedExperiment;
   const copyLabel = messages.versionPage.copyCommit;
   const { experiment, workflowPath, sourceCommit, runId, runCreatedAt } = record;
@@ -207,7 +234,7 @@ export function LocalExperimentDetails({
         <div>
           <span>
             {record.executionEnvironment ? messages.catalog.remote : messages.catalog.personal} ·{' '}
-            {messages.catalog.scoreMissing}
+            {scoreLabel(record.scoreSnapshot, messages)}
           </span>
           <ExperimentNotes workspaceId={workspaceId} record={record} messages={messages} />
         </div>
@@ -217,6 +244,18 @@ export function LocalExperimentDetails({
           </button>
         )}
       </header>
+      <ExperimentScore snapshot={record.scoreSnapshot} messages={messages} />
+      {scoreAction && (
+        <div className="experiment-score-actions">
+          <button className="secondary-button" disabled={busy} onClick={() => void action(false)}>
+            {messages.workflowScore.current}
+          </button>
+          <button className="secondary-button" disabled={busy} onClick={() => void action(true)}>
+            {messages.workflowScore.update}
+          </button>
+          {busy && <span role="status">{messages.workflowProgress.score}</span>}
+        </div>
+      )}
       {!openRun && <p>{messages.catalog.noRun}</p>}
       <dl className="shared-experiment-metadata">
         <dt>{labels.run}</dt>

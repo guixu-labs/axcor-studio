@@ -228,6 +228,7 @@ export async function importWorkflow(
       available.length === members.length;
     return {
       runId,
+      run,
       sourceDir: dir,
       complete,
       members: available.map(({ memberId, sessionId }) => ({ memberId, sessionId })),

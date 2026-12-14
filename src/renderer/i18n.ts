@@ -215,6 +215,13 @@ export interface Messages {
     incompleteHelp: string;
     member: string;
     names: string[];
+    snapshot: string;
+    settings: string;
+    defaultProfile: string;
+    weights: string;
+    resources: string;
+    update: string;
+    current: string;
     summary: string;
     total: string;
     rule: string;
@@ -860,6 +867,13 @@ export const messages: Record<LocaleId, Messages> = {
       incomplete: '评测证据不完整',
       incompleteHelp: '评测证据不完整。请检查运行包和成员转录，补齐后再次点击「工作流评测」。已有会话证据仍可查看。',
       member: '会话证据',
+      snapshot: '评分快照',
+      settings: '评分配置',
+      defaultProfile: '默认配置',
+      weights: '实际权重',
+      resources: '整次运行（Insight 成员合计，Controller 创建至结束）',
+      update: '更新评分快照',
+      current: '查看当前评分卡',
       summary: '评分摘要',
       total: '总分',
       rule: '规则评分',
@@ -1363,6 +1377,13 @@ export const messages: Record<LocaleId, Messages> = {
       incomplete: 'Incomplete evaluation evidence',
       incompleteHelp: 'Incomplete evaluation evidence. Check the export and restore missing transcripts, then retry.',
       member: 'Session evidence',
+      snapshot: 'Score snapshot',
+      settings: 'Scoring settings',
+      defaultProfile: 'Default profile',
+      weights: 'Weights used',
+      resources: 'Whole run (Insight member total, Controller creation to finish)',
+      update: 'Update score snapshot',
+      current: 'Open current scorecard',
       summary: 'Score summary',
       total: 'Total',
       rule: 'Rule score',
