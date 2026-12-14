@@ -151,6 +151,8 @@ contextBridge.exposeInMainWorld('insight', {
 
 const ideAgent: Window['ideAgent'] = {
   read: () => ipcRenderer.invoke('ide-agent:read'),
+  decide: (id, token, approved) => ipcRenderer.invoke('ide-agent:decide', id, token, approved),
+  invalidate: id => ipcRenderer.invoke('ide-agent:invalidate', id),
   send: request => ipcRenderer.invoke('ide-agent:send', request),
   stop: id => ipcRenderer.invoke('ide-agent:stop', id),
   subscribe(listener) {

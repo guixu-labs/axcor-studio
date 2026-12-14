@@ -1,6 +1,7 @@
+import { workflowStart } from './ideAgentStart';
 import { ipcMain, type WebContents, type IpcMainInvokeEvent } from 'electron';
 import type { Workspace } from '../shared/workspace';
-import { isAgentWorkflow, type AgentRequest, type TurnStatus } from '../shared/ideAgent';
+import { isAgentWorkflow, type AgentEvent, type AgentRequest, type TurnStatus } from '../shared/ideAgent';
 import { agentModel } from './ideAgentModel';
 import { runAgentTurn, type AgentTool } from './ideAgentTurn';
 
@@ -18,7 +19,7 @@ function toolsFor(workspace: Workspace | undefined): AgentTool[] {
   ];
 }
 export function registerAgent(sender: () => WebContents | undefined, workspace: () => Workspace | undefined) {
-  let active: { id: string; controller: AbortController } | undefined;
+  let active: { id: string; controller: AbortController; start: ReturnType<typeof workflowStart> } | undefined;
   const histories = new Map<string, unknown[][]>();
   function authorize(event: IpcMainInvokeEvent) {
     if (event.sender !== sender() || event.senderFrame !== event.sender.mainFrame) throw Error('Forbidden');
@@ -35,6 +36,14 @@ export function registerAgent(sender: () => WebContents | undefined, workspace: 
       histories.clear();
     }
     return saved;
+  });
+  ipcMain.handle('ide-agent:decide', (event, id, token, approved) => {
+    authorize(event);
+    if (active && active.id === id) active.start.decide(token, approved);
+  });
+  ipcMain.handle('ide-agent:invalidate', (event, id) => {
+    authorize(event);
+    if (active && active.id === id) active.start.invalidate();
   });
   ipcMain.handle('ide-agent:stop', (event, id) => {
     authorize(event);
@@ -58,10 +67,15 @@ export function registerAgent(sender: () => WebContents | undefined, workspace: 
     if (active) return 'busy';
     const controller = new AbortController();
     const { id, prompt } = request;
-    active = { id, controller };
+
     const cancel = () => controller.abort();
     const owner = event.sender;
     const current = () => owner === sender() && target === workspace() && !controller.signal.aborted;
+    const emit = (chunk: AgentEvent) => {
+      if (current()) owner.send('ide-agent:event', id, chunk);
+    };
+    const start = workflowStart(target, request, emit, undefined, current);
+    active = { id, controller, start };
     owner.once('destroyed', cancel);
     owner.once('did-start-loading', cancel);
     try {
@@ -76,9 +90,8 @@ export function registerAgent(sender: () => WebContents | undefined, workspace: 
         current,
         tools: toolsFor(target),
         stream: agentModel.stream,
-        emit: chunk => {
-          if (current()) owner.send('ide-agent:event', id, chunk);
-        },
+        emit,
+        start: start.tool,
       });
       if (!current()) return 'cancelled';
       histories.set(target.id, next);

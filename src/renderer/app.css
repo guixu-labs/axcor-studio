@@ -3212,3 +3212,11 @@ h3.settings-field-title {
   align-items: center;
   justify-content: space-between;
 }
+
+.agent-sidebar .start-review {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  margin-top: 8px;
+  background: var(--surface-0);
+}

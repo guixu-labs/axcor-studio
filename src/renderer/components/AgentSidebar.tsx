@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { isAgentWorkflow, type AgentEvent, type TurnStatus } from '../../shared/ideAgent';
+import {
+  isAgentWorkflow,
+  type AgentEvent,
+  type StartOptions,
+  type StartReview,
+  type TurnStatus,
+} from '../../shared/ideAgent';
 import { remoteWorkspaceLabel, type Workspace } from '../../shared/workspace';
 import { agentLabels } from './AgentSettingsPanel';
 import type { LocaleId } from '../i18n';
 
-type Line = AgentEvent | { type: 'user'; text: string } | { type: 'stopped'; name: string };
+type Line =
+  | Exclude<AgentEvent, StartReview | { type: 'blocked' }>
+  | { type: 'user'; text: string }
+  | { type: 'stopped'; name: string };
 function finishTools(previous: Line[]): Line[] {
   return previous.map(line =>
     line.type === 'tool' && line.state === 'running' ? { type: 'stopped', name: line.name } : line,
@@ -15,6 +24,9 @@ export function useAgentChat(
   editor: string | undefined,
   locale: LocaleId,
   report: (message: string) => void,
+  source: string,
+  options: Omit<StartOptions, 'digest'>,
+  runtime: string,
 ) {
   const english = locale === 'en-US';
   const workspaceId = workspace?.id;
@@ -32,11 +44,30 @@ export function useAgentChat(
   const [draft, setDraft] = useState('');
   const [status, setStatus] = useState<TurnStatus | 'working' | 'idle'>('idle');
   const active = useRef('');
+  const [review, setReview] = useState<StartReview>();
+  const invalidated = useRef(false);
+  const configuration = JSON.stringify(options);
   useLayoutEffect(() => {
+    if (!active.current) return;
+    invalidated.current = true;
+    setReview(undefined);
+    void window.ideAgent.invalidate(active.current);
+  }, [workflow, source, configuration, runtime]);
+  useLayoutEffect(() => {
+    setReview(undefined);
     setStatus('idle');
     setDraft('');
     const unsubscribe = window.ideAgent.subscribe((id, event) => {
       if (id !== active.current) return;
+      if (event.type === 'blocked') {
+        setReview(undefined);
+        report(event.message);
+        return;
+      }
+      if (event.type === 'review') {
+        if (!invalidated.current) setReview(event);
+        return;
+      }
       setLines(previous => {
         const last = previous.at(-1);
         if (last?.type === 'text' && event.type === 'text')
@@ -54,19 +85,31 @@ export function useAgentChat(
       }
       active.current = '';
     };
-  }, [setLines, remoteConnected]);
+  }, [setLines, remoteConnected, report]);
   async function send() {
     if (!workspaceId || active.current || !draft.trim()) return;
     const id = crypto.randomUUID();
     active.current = id;
+    invalidated.current = false;
     setLines(previous => [...previous.slice(-159), { type: 'user', text: draft.trim() }]);
     setStatus('working');
     setDraft('');
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
+    if (active.current !== id) return;
+    const digest = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
     const result = await window.ideAgent
-      .send({ id, prompt: draft.trim(), workspaceId, workflow })
+      .send({
+        id,
+        prompt: draft.trim(),
+        workspaceId,
+        workflow,
+        english,
+        start: { ...options, digest, dirty: options.dirty || invalidated.current },
+      })
       .catch(() => 'network' as const);
     if (active.current !== id) return;
     active.current = '';
+    setReview(undefined);
     setStatus(result);
     setLines(finishTools);
     const errors = {
@@ -83,6 +126,14 @@ export function useAgentChat(
   }
   return {
     lines,
+    review,
+    decide(approved: boolean) {
+      if (!review) return;
+      setReview(undefined);
+      void window.ideAgent
+        .decide(active.current, review.token, approved)
+        .catch(() => report(agentLabels[locale].network));
+    },
     workflow,
     draft,
     setDraft,
@@ -121,7 +172,7 @@ export function AgentSidebar({
   }, [settingsOpen]);
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [chat.lines]);
+  }, [chat.lines, chat.review]);
   const working = chat.status === 'working';
   const status = english
     ? { working: 'Thinking…', done: 'Complete', cancelled: 'Cancelled', idle: '', failed: 'Failed' }
@@ -185,6 +236,25 @@ export function AgentSidebar({
             </p>
           ),
         )}
+        {chat.review && (
+          <section className="start-review">
+            <strong>{english ? 'Local · isolated Git worktree' : '本地 · 隔离 Git 工作树'}</strong>
+            <div>{chat.review.root}</div>
+            <b>{chat.review.workflow}</b>
+            <div>SHA · {chat.review.commit}</div>
+            <div>{english ? 'Run parameters' : '运行参数'}</div>
+            <code>{chat.review.parameters}</code>
+            <p>
+              {english ? 'Acceptance command' : '验收命令'} · {chat.review.command || '—'}
+            </p>
+            <footer>
+              <button onClick={() => chat.decide(false)}>{english ? 'Decline' : '拒绝'}</button>
+              <button className="primary-button" onClick={() => chat.decide(true)}>
+                {english ? 'Confirm run' : '确认启动'}
+              </button>
+            </footer>
+          </section>
+        )}
       </div>
       <textarea
         rows={3}
@@ -197,12 +267,16 @@ export function AgentSidebar({
       />
       <footer>
         <span role="status">
-          {chat.status === 'working' ||
-          chat.status === 'idle' ||
-          chat.status === 'done' ||
-          chat.status === 'cancelled'
-            ? status[chat.status]
-            : status.failed}
+          {chat.review
+            ? english
+              ? 'Awaiting approval'
+              : '等待确认'
+            : chat.status === 'working' ||
+                chat.status === 'idle' ||
+                chat.status === 'done' ||
+                chat.status === 'cancelled'
+              ? status[chat.status]
+              : status.failed}
         </span>
         {working ? (
           <button onClick={chat.stop}>{english ? 'Stop' : '停止'}</button>

@@ -217,7 +217,7 @@ export default function App(): JSX.Element {
   const english = locale === 'en-US';
   const editor =
     activeTab?.kind === 'file' && Object.hasOwn(contents, activeTab.resource) ? activeTab.resource : undefined;
-  const chat = useAgentChat(workspace, editor, locale, reportError);
+
   const remoteCopy = remoteWorkspaceCopy(english);
   const remote = workspace?.kind === 'ssh';
   const disconnected = remote && !workspace.connected;
@@ -226,6 +226,33 @@ export default function App(): JSX.Element {
     modelRuntime === loadedModelRuntime && Array.isArray(sessionModels) ? sessionModels : [];
   const selectedModel = sessionModelOptions.find(
     option => option.model === (runtime === 'workflow' ? graphModel : sessionModel),
+  );
+  const variables = Object.fromEntries(
+    graphVariables.filter(row => row.key.trim()).map(row => [row.key.trim(), row.value]),
+  );
+  const params: GraphRunParams = { ...graphOptions };
+  if (Object.keys(variables).length) params.variables = JSON.stringify(variables);
+  if (runPrompt.trim()) params.starting_prompt = runPrompt.trim();
+  if (runtime === 'workflow' && graphOptions.runtime && selectedModel) {
+    params.model = selectedModel.model;
+    params.provider_index = selectedModel.providerIndex;
+  }
+  const parsedMaxParallel = Number.parseInt(maxParallel, 10);
+
+  const chat = useAgentChat(
+    workspace,
+    editor,
+    locale,
+    reportError,
+    editor ? contents[editor] : '',
+    {
+      dirty: Object.keys(contents).some(isFileDirty) || checkingOut,
+      params,
+      label: runLabel.trim() || (editor ? fileName(editor) : ''),
+      testCommand: exclusiveRun ? testCommand : '',
+      maxParallel: parsedMaxParallel >= 1 ? parsedMaxParallel : undefined,
+    },
+    runtime,
   );
   const reviewerModel = Array.isArray(reviewerModels)
     ? reviewerModels.find(option => option.providerIndex === sessionOptions.reviewer_provider_index)
@@ -906,17 +933,6 @@ export default function App(): JSX.Element {
           ? programPath.slice(workspace.root.length + 1)
           : programPath;
         if (!isolated && relativeProgram) await saveFile(relativeProgram);
-        const variables = Object.fromEntries(
-          graphVariables.filter(row => row.key.trim()).map(row => [row.key.trim(), row.value]),
-        );
-        const params: GraphRunParams = { ...graphOptions };
-        if (Object.keys(variables).length) params.variables = JSON.stringify(variables);
-        if (runPrompt.trim()) params.starting_prompt = runPrompt.trim();
-        if (graphOptions.runtime && selectedModel) {
-          params.model = selectedModel.model;
-          params.provider_index = selectedModel.providerIndex;
-        }
-        const parsedMaxParallel = Number.parseInt(maxParallel, 10);
         submitted = true;
         created = await client.createRun({
           workflowId: file,

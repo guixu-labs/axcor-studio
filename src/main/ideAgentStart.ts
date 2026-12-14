@@ -1,0 +1,140 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { readFile, realpath } from 'node:fs/promises';
+import { join } from 'node:path';
+import { git, assertCleanWorkspace } from '../workflowCheckout';
+import { isAgentWorkflow, type AgentRequest, type AgentEvent } from '../shared/ideAgent';
+import { GRAPH_WORKFLOW_FORMAT, type CreateRunInput } from '../shared/protocol';
+import type { Workspace } from '../shared/workspace';
+import type { AgentTool } from './ideAgentTurn';
+
+type Submit = (input: CreateRunInput, commit: string, signal: AbortSignal) => Promise<string>;
+
+function display(value: string) {
+  const sensitive = /secret|password|passwd|token|credential|authorization|bearer|api[-_ ]?key|sk-|private.key/i;
+  return sensitive.test(value) || /https?:\/\/|[A-Za-z0-9_+-]{32}/i.test(value) ? '••••' : value;
+}
+
+async function snapshot(root: string, workflow: string, digest: string) {
+  const commit = await git(root, ['rev-parse', '--verify', 'HEAD^{commit}']).catch(() => '');
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit)) return 'missing';
+  const entry = await git(root, ['ls-tree', '-z', commit, '--', ':(literal)' + workflow]);
+  if (!/^100(?:644|755) blob /.test(entry)) return 'untracked';
+  await assertCleanWorkspace(root);
+  const file = join(await realpath(root), workflow);
+  if (
+    (await realpath(file)) !== file ||
+    createHash('sha256')
+      .update(await readFile(file))
+      .digest('hex') !== digest
+  )
+    return 'changed';
+  return commit;
+}
+
+export function workflowStart(
+  workspace: Workspace,
+  request: AgentRequest,
+  emit: (event: AgentEvent) => void,
+  submit?: Submit,
+  current: () => boolean = () => true,
+) {
+  const { workflow, start, english } = request;
+  const token = randomUUID();
+  let consumed = false;
+  let stale = false;
+  let answer: ((approved: boolean) => void) | undefined;
+  function decide(key: string, approved: boolean) {
+    if (key !== token || !answer) return;
+    answer(approved === true);
+    answer = undefined;
+  }
+  function block(zh: string, en: string) {
+    const message = english ? en : zh;
+    emit({ type: 'blocked', message });
+    return message;
+  }
+  const expired = () =>
+    block(
+      '启动确认已失效，请检查文件、提交和参数后重新请求。',
+      'Approval expired. Check files, commit and options and ask again.',
+    );
+  const tool: AgentTool = {
+    name: 'start_current_workflow',
+    description:
+      'Request Studio approval for an isolated local run of the active workflow. Only on explicit request.',
+    parameters: {},
+    effect: 'confirm',
+    async execute(_, signal) {
+      if (consumed) return 'denied';
+      consumed = true;
+      if (workspace.kind !== 'local')
+        return block(
+          '仅支持本地 Git 隔离启动。远程工作空间可查询运行。',
+          'Open a local Git workspace to start. Remote queries remain available.',
+        );
+      if (!isAgentWorkflow(workflow) || !start || !/\.ya?ml$/i.test(workflow))
+        return block('请在工作台打开 YAML 工作流文件。', 'Open a YAML workflow in Workbench.');
+      if (start.dirty !== false) return block('请先保存所有未保存的文件。', 'Save all edited files first.');
+      if (stale) return expired();
+      const { root } = workspace;
+      const check = () => snapshot(root, workflow, start.digest).catch(() => 'dirty');
+      const commit = await check();
+      if (signal.aborted || !current()) return 'cancelled';
+      if (stale || commit === 'changed') return expired();
+      if (commit === 'missing')
+        return block('请初始化 Git 仓库并创建首次提交。', 'Initialize Git and create an initial commit.');
+      if (commit === 'untracked')
+        return block('请将工作流入口作为普通文件加入 Git 并提交。', 'Add and commit the workflow as a regular file.');
+      if (commit === 'dirty')
+        return block(
+          '请提交或暂存到 Git stash，并检查工作空间是否干净。',
+          'Commit or stash changes and check the working tree.',
+        );
+      const { label, params, maxParallel } = start;
+      const command = start.testCommand.trim();
+      const input: CreateRunInput = {
+        workflowId: workflow,
+        workspacePath: root,
+        workspaceId: workspace.id,
+        runtime: 'workflow',
+        programPath: workflow,
+        format: GRAPH_WORKFLOW_FORMAT,
+        label,
+        params,
+        maxParallel,
+        evidence: { testCommand: command },
+      };
+      const visible = Object.entries({ label, maxParallel, ...params }).map(([key, value]) => {
+        if (key === 'variables' && value)
+          return [
+            key,
+            Object.fromEntries(Object.keys(JSON.parse(String(value))).map(name => [display(name), '••••'])),
+          ];
+        if (typeof value === 'string') return [key, /prompt|goal/.test(key) ? '••••' : display(value)];
+        return [key, value];
+      });
+      const parameters = JSON.stringify(Object.fromEntries(visible), null, 2);
+      const approved = await new Promise<boolean>(resolve => {
+        answer = resolve;
+        signal.addEventListener('abort', () => decide(token, false), { once: true });
+        emit({ type: 'review', token, root, workflow, commit, parameters, command: display(command) });
+      });
+      if (signal.aborted || !current()) return 'cancelled';
+      if (stale) return expired();
+      if (!approved) return 'declined';
+      const verified = await check();
+      if (signal.aborted || !current()) return 'cancelled';
+      if (stale || verified !== commit) return expired();
+      if (!submit) return block('当前版本仅支持启动预览，未提交运行。', 'Preview only. No run submitted.');
+      return submit(input, commit, signal);
+    },
+  };
+  return {
+    tool,
+    decide,
+    invalidate() {
+      stale = true;
+      decide(token, false);
+    },
+  };
+}
