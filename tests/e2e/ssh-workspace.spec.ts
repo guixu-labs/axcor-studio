@@ -606,6 +606,9 @@ net.createServer(socket => {
     await page.getByRole('dialog', { name: '停止工作流？' }).getByRole('button', { name: '停止' }).click();
     await expect.poll(() => stopped).toBe(true);
 
+    const config = page.getByRole('button', { name: '运行配置', exact: true });
+    await expect(config).toHaveAttribute('aria-expanded', 'false');
+    await config.click();
     await page.getByLabel('运行时', { exact: true }).selectOption('session');
     await page.getByLabel('提示词', { exact: true }).fill('Run on the server');
     await page.getByLabel('模型', { exact: true }).selectOption('fixture-model');
