@@ -1,5 +1,15 @@
 import { DEFAULT_EXECUTION_BACKEND_URL } from '../../shared/executionBackendConfig';
-import { defaultFont, defaultTheme, fonts, themes } from '../settings';
+import {
+  defaultFont,
+  defaultTheme,
+  fonts,
+  themes,
+  defaultTypography,
+  interfaceSizes,
+  editorSizes,
+  resolveFont,
+  type Typography,
+} from '../settings';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { localeOptions, type LocaleId, type Messages } from '../i18n';
 import { loadWorkbenchState, saveWorkbenchState } from '../workbench/storage';
@@ -7,13 +17,12 @@ import type { ProviderKey } from '../../shared/executionBackendIpc';
 import { errorMessage, useReportError } from './WorkbenchErrorDialog';
 
 export type ThemeId = string;
-export type FontId = string;
 
 interface SettingsModalProps {
   theme: ThemeId;
-  font: FontId;
+  typography: Typography;
   onThemeChange: (theme: ThemeId) => void;
-  onFontChange: (font: FontId) => void;
+  onTypographyChange: (value: Typography) => void;
   locale: LocaleId;
   onLocaleChange: (locale: LocaleId) => void;
   backgroundImage: string;
@@ -648,10 +657,10 @@ const themeOptions = ['dark', 'light'].flatMap(group => themes.filter(theme => t
 
 export function SettingsModal({
   theme,
-  font,
+  typography,
   locale,
   onThemeChange,
-  onFontChange,
+  onTypographyChange,
   onLocaleChange,
   backgroundImage,
   backgroundFit,
@@ -718,16 +727,65 @@ export function SettingsModal({
                   defaultBadge={messages.defaultBadge}
                   onSelect={onThemeChange}
                 />
-                <SelectField
-                  title={messages.editorFont}
-                  description={messages.editorFontDescription}
-                  icon="Aa"
-                  items={fonts}
-                  selected={font}
-                  defaultId={defaultFont.id}
-                  defaultBadge={messages.defaultBadge}
-                  onSelect={onFontChange}
-                />
+                <div className="settings-field">
+                  <span className="settings-field-icon" aria-hidden="true">
+                    Aa
+                  </span>
+                  <div className="settings-field-main">
+                    <div className="font-heading">
+                      <span className="settings-field-title">{messages.fonts}</span>
+                      <button type="button" onClick={() => onTypographyChange(defaultTypography)}>
+                        {messages.resetFonts}
+                      </button>
+                    </div>
+                    <p className="settings-field-description">{messages.fontDescription}</p>
+                    {(['interfaceFont', 'editorFont'] as const).map(key => {
+                      const editor = key === 'editorFont';
+                      const sizeKey = editor ? 'editorSize' : 'interfaceSize';
+                      const sizeLabel = messages[sizeKey];
+                      return (
+                        <div className="font-row" key={key}>
+                          <div>
+                            <div>{messages[key]}</div>
+                            <CustomSelect
+                              title={messages[key]}
+                              items={fonts}
+                              selected={typography[key]}
+                              defaultId={defaultFont.id}
+                              defaultBadge={messages.defaultBadge}
+                              onSelect={id => onTypographyChange({ ...typography, [key]: id })}
+                            />
+                          </div>
+                          <label>
+                            {sizeLabel}
+                            <select
+                              aria-label={sizeLabel}
+                              value={typography[sizeKey]}
+                              onChange={event =>
+                                onTypographyChange({ ...typography, [sizeKey]: Number(event.target.value) })
+                              }
+                            >
+                              {(editor ? editorSizes : interfaceSizes).map(size => (
+                                <option value={size} key={size}>
+                                  {size} px
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <div
+                            className="font-sample"
+                            style={{
+                              fontFamily: resolveFont(typography[key]).family,
+                              fontSize: editor ? typography.editorSize : undefined,
+                            }}
+                          >
+                            {editor ? 'workflow: build_01' : messages.interfaceSample}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
                 <BackgroundImageField
                   title={messages.backgroundImage}
                   description={messages.backgroundImageDescription}

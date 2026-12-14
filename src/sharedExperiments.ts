@@ -20,6 +20,41 @@ const reportFile = 'report.json';
 const insightFile = 'insight.json';
 const sha = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const experimentId = /^[a-f0-9]{64}$/;
+const shortIdLength = 12;
+const shortExperimentId = new RegExp('^[a-f0-9]{' + shortIdLength + '}$');
+
+function experimentBranches(id: string): string[] {
+  requireReport(experimentId.test(id));
+  return [branchPrefix + id, branchPrefix + id.slice(0, shortIdLength)];
+}
+
+function fetchedExperiment(refs: Awaited<ReturnType<typeof listFetchedProjectGitRefs>>, id: string) {
+  for (const name of experimentBranches(id)) {
+    const match = refs.find(item => item.kind === 'remote-branch' && item.name === name);
+    if (match) return match;
+  }
+  return undefined;
+}
+
+async function advertisedExperiment(root: string, remote: string, id: string) {
+  const names = experimentBranches(id);
+  const refs = names.map(name => 'refs/heads/' + name);
+  const raw = await gitNetwork(root, ['ls-remote', '--refs', '--', remote, ...refs]);
+  if (!raw) return undefined;
+  const tips = new Map<string, string>();
+  for (const line of raw.split('\n')) {
+    const [tip, ref] = line.split('\t');
+    requireReport(refs.includes(ref) && sha.test(tip) && !tips.has(ref));
+    tips.set(ref, tip);
+  }
+  // Prefer a pre-existing full-length branch when both names are present.
+  for (const name of names) {
+    const tip = tips.get('refs/heads/' + name);
+    if (tip) return { name, tip };
+  }
+  return undefined;
+}
+
 export const experimentLogLimit = 64 * 1024;
 const reportLimit = 512 * 1024;
 
@@ -46,9 +81,11 @@ function requireReport(valid: unknown): asserts valid {
 
 const testStartupCode = /(?:^| )(EACCES|EAGAIN|EINVAL|EIO|EISDIR|EMFILE|ENFILE|ENOENT|ENOMEM|ENOTDIR|EPERM)$/;
 
-function readReport(raw: string, id: string): SharedExperimentReport {
+function readReport(raw: string, expectedId: string): SharedExperimentReport {
   const data = JSON.parse(raw) as SharedExperimentReport;
-  requireReport(data?.schemaVersion === 1 && data.id === id);
+  requireReport(data?.schemaVersion === 1 && typeof data.id === 'string' && experimentId.test(data.id));
+  const id = data.id;
+  requireReport(id === expectedId || id.slice(0, shortIdLength) === expectedId);
   const { snapshotCommit, sourceCommit, workflowPath, runId, runCreatedAt, outcome, test, standaloneLogs } = data;
   requireReport(typeof snapshotCommit === 'string' && sha.test(snapshotCommit));
   requireReport(typeof sourceCommit === 'string' && sha.test(sourceCommit));
@@ -165,7 +202,7 @@ async function experimentContents(root: string, report: SharedExperimentReport) 
 }
 
 export async function readSharedExperiment(root: string, id: string, tip: string): Promise<SharedExperiment> {
-  requireReport(experimentId.test(id) && sha.test(tip));
+  requireReport((experimentId.test(id) || shortExperimentId.test(id)) && sha.test(tip));
   const tree = await git(root, ['--no-replace-objects', 'ls-tree', '--full-tree', '-z', tip]);
   const entries = tree.split('\0').filter(Boolean);
   const reportEntry = entries.find(entry => entry.slice(entry.indexOf('\t') + 1) === reportFile);
@@ -227,10 +264,9 @@ export async function assertLiveSharedExperiment(
   signal: AbortSignal,
 ): Promise<void> {
   if ((await sharingDestination(root, remote)) !== destination) throw new Error(insightConflict);
-  const ref = 'refs/heads/' + branchPrefix + expected.report.id;
-  const advertised = await gitNetwork(root, ['ls-remote', '--refs', '--', remote, ref]);
+  const advertised = await advertisedExperiment(root, remote, expected.report.id);
   signal.throwIfAborted();
-  if (advertised !== expected.tip + '\t' + ref || (await sharingDestination(root, remote)) !== destination) {
+  if (advertised?.tip !== expected.tip || (await sharingDestination(root, remote)) !== destination) {
     throw new Error(insightConflict);
   }
 }
@@ -263,7 +299,6 @@ export async function updateSharedExperimentInsight(
   const insight = readInsightReference(reference);
   if (!insight) throw new Error('Invalid experiment Insight reference.');
   const { id, snapshotCommit } = expected.report;
-  const ref = 'refs/heads/' + branchPrefix + id;
   const destination = confirmedDestination ?? (await sharingDestination(root, remote));
   const originalReport = await regularBlob(root, expected.tip, reportFile);
   const latest = async () => {
@@ -271,9 +306,9 @@ export async function updateSharedExperimentInsight(
     await fetchProjectGitRemote(root, remote);
     signal.throwIfAborted();
     const refs = await listFetchedProjectGitRefs(root, remote);
-    const remoteTip = refs.find(item => item.kind === 'remote-branch' && item.name === branchPrefix + id)?.commit;
-    if (!remoteTip) throw new Error(insightConflict);
-    const record = await readSharedExperiment(root, id, remoteTip);
+    const branch = fetchedExperiment(refs, id);
+    if (!branch) throw new Error(insightConflict);
+    const record = await readSharedExperiment(root, id, branch.commit);
     const report = await regularBlob(root, record.tip, reportFile);
     if (!report || report !== originalReport || record.report.snapshotCommit !== snapshotCommit) {
       throw new Error(insightConflict);
@@ -283,9 +318,9 @@ export async function updateSharedExperimentInsight(
     } else if (record.insightUnreadable || record.tip !== expected.tip) {
       throw new Error(insightConflict);
     }
-    return { record, report };
+    return { record, report, ref: 'refs/heads/' + branch.name };
   };
-  const { record, report } = await latest();
+  const { record, report, ref } = await latest();
   if (record.insight) return record;
   const blob = await git(root, ['hash-object', '-w', '--stdin'], process.env, JSON.stringify(insight));
   const entries = `100644 blob ${report}\t${reportFile}\n100644 blob ${blob}\t${insightFile}\n`;
@@ -307,12 +342,14 @@ export async function listSharedExperiments(root: string, remote: string) {
   const refs = await listFetchedProjectGitRefs(root, remote);
   const records: SharedExperiment[] = [];
   const unreadable: string[] = [];
+  const names = new Set(refs.filter(ref => ref.kind === 'remote-branch').map(ref => ref.name));
   for (const ref of refs) {
     if (ref.kind !== 'remote-branch' || !ref.name.startsWith(branchPrefix)) continue;
     const id = ref.name.slice(branchPrefix.length);
-    if (!experimentId.test(id)) continue;
+    if (!experimentId.test(id) && !shortExperimentId.test(id)) continue;
     try {
-      records.push(await readSharedExperiment(root, id, ref.commit));
+      const record = await readSharedExperiment(root, id, ref.commit);
+      if (id === record.report.id || !names.has(branchPrefix + record.report.id)) records.push(record);
     } catch {
       unreadable.push(id);
     }
@@ -323,7 +360,7 @@ export async function listSharedExperiments(root: string, remote: string) {
 export async function getFetchedSharedExperiment(root: string, remote: string, id: string, tip: string) {
   await assertProjectGitRemote(root, remote);
   const refs = await listFetchedProjectGitRefs(root, remote);
-  if (!refs.some(ref => ref.kind === 'remote-branch' && ref.name === branchPrefix + id && ref.commit === tip)) {
+  if (fetchedExperiment(refs, id)?.commit !== tip) {
     throw new Error('The shared experiment changed. Refresh remote updates and open it again.');
   }
   return readSharedExperiment(root, id, tip);
@@ -414,7 +451,7 @@ export async function previewSharedExperiment(
   if (!confirmation) {
     await fetchProjectGitRemote(root, remote);
     const refs = await listFetchedProjectGitRefs(root, remote);
-    if (!refs.some(ref => ref.kind === 'remote-branch' && ref.name === branchPrefix + id)) {
+    if (!fetchedExperiment(refs, id)) {
       await assertSourcePublished(root, refs, sourceCommit);
     }
   }
@@ -444,28 +481,23 @@ export async function publishSharedExperiment(
   const standaloneLogs = preview.optionalLogs.filter(log => confirmation.logs.includes(log.path));
   if (standaloneLogs.length !== confirmation.logs.length) throw new Error('Invalid selection of standalone logs.');
   const report = readReport(JSON.stringify({ ...preview.report, standaloneLogs }), preview.report.id);
-  const ref = 'refs/heads/' + branchPrefix + report.id;
+  const ref = 'refs/heads/' + branchPrefix + report.id.slice(0, shortIdLength);
   const reconcile = async (): Promise<boolean> => {
     let tip: string;
+    let branchId: string;
     try {
-      const refs = await gitNetwork(root, ['ls-remote', '--refs', '--', remote, ref]);
-      if (!refs) return false;
-      const [advertisedTip, advertisedRef] = refs.split('\t');
-      requireReport(advertisedRef === ref && sha.test(advertisedTip));
-      tip = advertisedTip;
+      const advertised = await advertisedExperiment(root, remote, report.id);
+      if (!advertised) return false;
+      tip = advertised.tip;
+      branchId = advertised.name.slice(branchPrefix.length);
       await fetchProjectGitRemote(root, remote);
-      const fetched = await listFetchedProjectGitRefs(root, remote);
-      if (
-        !fetched.some(
-          branch =>
-            branch.kind === 'remote-branch' && branch.name === branchPrefix + report.id && branch.commit === tip,
-        )
-      )
+      const fetched = fetchedExperiment(await listFetchedProjectGitRefs(root, remote), report.id);
+      if (fetched?.name !== advertised.name || fetched.commit !== tip)
         throw new Error('The remote experiment changed during verification.');
     } catch (error) {
       throw new Error('AXCOR_EXPERIMENT_UNVERIFIED: ' + (error as Error).message);
     }
-    const existing = await readSharedExperiment(root, report.id, tip).catch(() => {
+    const existing = await readSharedExperiment(root, branchId, tip).catch(() => {
       throw new Error('AXCOR_EXPERIMENT_UNREADABLE: The remote experiment report could not be verified.');
     });
     if (JSON.stringify(existing.report) !== JSON.stringify(report)) {

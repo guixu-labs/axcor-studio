@@ -592,8 +592,11 @@ test.describe('run configuration', () => {
           }
 
           const [ref] = git(bare, 'for-each-ref', '--format=%(refname)', 'refs/heads/experiments/').split('\n');
-          expect(ref).toMatch(/^refs\/heads\/experiments\/[a-f0-9]{64}$/);
+          expect(ref).toMatch(/^refs\/heads\/experiments\/[a-f0-9]{12}$/);
           const tip = git(bare, 'rev-parse', ref);
+          const reportId = JSON.parse(git(bare, 'show', tip + ':report.json')).id;
+          expect(reportId).toMatch(/^[a-f0-9]{64}$/);
+          expect(ref).toBe('refs/heads/experiments/' + reportId.slice(0, 12));
           const localBranch = await panel.getByText(/^experiments\/run-params-1-/).innerText();
           const localSnapshot = git(workspaceDir, 'rev-parse', localBranch);
           git(bare, 'update-ref', '-d', 'refs/heads/candidate');
@@ -625,20 +628,39 @@ test.describe('run configuration', () => {
         });
         const page = await workbenchPage(reviewer);
         await page.getByRole('button', { name: '版本', exact: true }).click();
+        await page.getByRole('button', { name: '团队实验', exact: true }).click();
         await expect(page.getByText('此远端没有已获取的团队实验。')).toBeVisible();
         if (acceptance === 'passed') {
           const missingRemote = path.join(fixture, 'missing-project.git');
           git(clone, 'remote', 'set-url', 'origin', missingRemote);
-          await page.getByRole('button', { name: '刷新版本' }).click();
+          await page.getByRole('button', { name: '获取远端更新' }).click();
           const error = page.getByRole('dialog', { name: '获取失败。' });
           await expect(error).toContainText(missingRemote);
           await error.getByRole('button', { name: '关闭' }).click();
           await expect(error).toBeHidden();
           git(clone, 'remote', 'set-url', 'origin', bare);
         }
-        await page.getByRole('button', { name: '刷新版本' }).click();
-        await page.getByRole('button', { name: 'run-params-1', exact: true }).click();
-        const report = page.getByRole('dialog', { name: '共享实验' });
+        await page.getByRole('button', { name: '获取远端更新' }).click();
+        const openReview = async (): Promise<void> => {
+          await page.getByRole('button', { name: 'run-params-1', exact: true }).click();
+          await page.getByRole('button', { name: '查看详情', exact: true }).click();
+        };
+        await openReview();
+        const report = page.getByRole('tabpanel', { name: '共享实验' });
+        await expect(page.getByRole('tab', { name: '实验 · run-params-1' })).toHaveAttribute('aria-selected', 'true');
+        const row = page.locator('.version-experiment-row').filter({ hasText: 'run-params-1' });
+        await expect(row.locator('strong')).toHaveCSS('font-size', '12px');
+        await expect(row.locator('.experiment-row-status')).toHaveCSS('font-size', '11px');
+        await expect(row).toContainText(acceptance === 'passed' ? '验收测试 · 成功' : '验收测试 · 失败');
+        await expect(report.locator('dt')).toHaveText([
+          '运行 ID',
+          '运行创建时间',
+          '工作流文件',
+          '运行时的工作流版本',
+          '实验快照',
+        ]);
+        await expect(report.locator('.experiment-sha')).toHaveCount(2);
+        await expect(report.locator('.experiment-overview')).toBeInViewport();
         await expect(report).toContainText(acceptance === 'passed' ? '成功' : '失败');
         await expect(report).toContainText('acceptance-output');
         await expect(report).toContainText('added.txt');
@@ -651,7 +673,7 @@ test.describe('run configuration', () => {
           await expect(report.getByText('standalone.log', { exact: true })).toHaveCount(0);
           await expect(report.getByText('尚未上传', { exact: true })).toBeVisible();
           await expect(report.getByRole('button', { name: '补传 Insight 会话' })).toHaveCount(0);
-          await report.getByRole('button', { name: '完成', exact: true }).click();
+          await page.getByRole('button', { name: '关闭 实验 · run-params-1', exact: true }).click();
 
           const ref = git(bare, 'for-each-ref', '--format=%(refname)', 'refs/heads/experiments');
           const reportBlob = git(bare, 'rev-parse', ref + ':report.json');
@@ -659,25 +681,28 @@ test.describe('run configuration', () => {
           await share.getByRole('button', { name: '完成', exact: true }).click();
           await window.getByRole('button', { name: '版本', exact: true }).click();
           await window.getByRole('button', { name: '获取远端更新' }).click();
+          await window.getByRole('button', { name: '团队实验', exact: true }).click();
           await window.getByRole('button', { name: 'run-params-1', exact: true }).click();
-          await share.getByRole('button', { name: '补传 Insight 会话' }).click();
-          await expect(share.getByText('sess-exec', { exact: true })).toBeVisible();
-          await expect(share.getByRole('textbox', { name: '提交人' })).toHaveValue('Fixture');
-          const upload = share.getByRole('button', { name: '确认上传会话' });
+          await window.getByRole('button', { name: '查看详情', exact: true }).click();
+          const authorReport = window.getByRole('tabpanel', { name: '共享实验' });
+          await authorReport.getByRole('button', { name: '补传 Insight 会话' }).click();
+          await expect(authorReport.getByText('sess-exec', { exact: true })).toBeVisible();
+          await expect(authorReport.getByRole('textbox', { name: '提交人' })).toHaveValue('Fixture');
+          const upload = authorReport.getByRole('button', { name: '确认上传会话' });
           const unlinkedTip = git(bare, 'rev-parse', ref);
           git(bare, 'update-ref', '-d', ref);
           await upload.click();
-          await expect(share.getByRole('alert')).toContainText('远端实验的报告、快照或会话引用已变更');
+          await expect(authorReport.getByRole('alert')).toContainText('远端实验的报告、快照或会话引用已变更');
           expect(uploadedSession).toBeUndefined();
           git(bare, 'update-ref', ref, unlinkedTip);
           await upload.click();
-          await expect(share.getByText('可打开', { exact: true })).toBeVisible();
+          await expect(authorReport.getByText('可打开', { exact: true })).toBeVisible();
           expect(uploadedSession).toBe('portable-session');
           expect(git(bare, 'rev-parse', ref + ':report.json')).toBe(reportBlob);
           expect(git(bare, 'rev-parse', ref + '^')).toBe(snapshot);
 
           await page.getByRole('button', { name: '获取远端更新' }).click();
-          await page.getByRole('button', { name: 'run-params-1', exact: true }).click();
+          await openReview();
           await expect(report.getByRole('button', { name: '在 Insight 中打开' })).toBeVisible();
           lakeReadDenied = true;
           await report.getByRole('button', { name: '在 Insight 中打开' }).click();
@@ -700,7 +725,7 @@ test.describe('run configuration', () => {
               ),
             )
             .toBe(true);
-          await page.getByRole('button', { name: 'run-params-1', exact: true }).click();
+          await openReview();
         }
         await report.getByRole('button', { name: '打开实验快照' }).click();
         await expect(page.getByRole('button', { name: '工作台', exact: true })).toHaveAttribute(
@@ -722,9 +747,10 @@ test.describe('run configuration', () => {
           await fs.writeFile(path.join(root!, 'added.txt'), 'reviewer changes');
           git(workspaceDir, 'push', 'sharing', ':' + ref);
           await page.getByRole('button', { name: '版本', exact: true }).click();
+          await page.getByRole('button', { name: '团队实验', exact: true }).click();
           const experiment = page.getByRole('button', { name: 'run-params-1', exact: true });
           await expect(experiment).toBeVisible();
-          await page.getByRole('button', { name: '刷新版本' }).click();
+          await page.getByRole('button', { name: '获取远端更新' }).click();
           await expect(experiment).toHaveCount(0);
           await expect(page.getByText('此远端没有已获取的团队实验。')).toBeVisible();
           expect(git(root!, 'rev-parse', 'HEAD')).toBe(snapshot);

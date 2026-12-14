@@ -230,3 +230,36 @@ export const fonts: FontDefinition[] = [
 
 export const defaultTheme = themes.find(theme => theme.id === 'github-dark') ?? themes[0];
 export const defaultFont = fonts.find(font => font.id === 'system') ?? fonts[0];
+
+export const interfaceSizes = Array.from({ length: 9 }, (_, index) => index + 10);
+export const editorSizes = Array.from({ length: 15 }, (_, index) => index + 10);
+export const defaultTypography = {
+  interfaceFont: defaultFont.id,
+  interfaceSize: 12,
+  editorFont: defaultFont.id,
+  editorSize: 13,
+};
+export type Typography = typeof defaultTypography;
+
+export function resolveFont(id: string) {
+  return fonts.find(item => item.id === id) ?? defaultFont;
+}
+
+export function normalizeTypography(
+  value: (Partial<Typography> & { scale?: number }) | null,
+  legacyFont: string,
+): Typography {
+  const scale = value?.scale;
+  const interfaceSize =
+    value?.interfaceSize ??
+    (scale && [90, 100, 110, 120].includes(scale)
+      ? Math.round((defaultTypography.interfaceSize * scale) / 100)
+      : defaultTypography.interfaceSize);
+  return {
+    interfaceFont: resolveFont(value?.interfaceFont ?? legacyFont).id,
+    editorFont: resolveFont(value?.editorFont ?? legacyFont).id,
+    interfaceSize: interfaceSizes.includes(interfaceSize) ? interfaceSize : defaultTypography.interfaceSize,
+    editorSize:
+      value?.editorSize && editorSizes.includes(value.editorSize) ? value.editorSize : defaultTypography.editorSize,
+  };
+}

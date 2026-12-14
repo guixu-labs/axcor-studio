@@ -34,6 +34,7 @@ export interface Messages {
   sharedExperiment: {
     title: string;
     team: string;
+    experiment: string;
     remote: string;
     noRemote: string;
     noExperiments: string;
@@ -49,6 +50,8 @@ export interface Messages {
     shareUnverified: string;
     shareUnreadable: string;
     run: string;
+    runCreated: string;
+    workflowFile: string;
     version: string;
     snapshot: string;
     snapshotLogs: string;
@@ -60,6 +63,16 @@ export interface Messages {
     noChanges: string;
   };
   versionPage: {
+    views: string;
+    history: string;
+    changes: string;
+    viewDetails: string;
+    versionDetails: string;
+    more: string;
+    currentMarker: string;
+    source: string;
+    copyCommit: string;
+    localExperiments: string;
     versionBranch: string;
     currentVersion: string;
     detachedHead: string;
@@ -137,7 +150,13 @@ export interface Messages {
   done: string;
   selected: string;
   themeDescription: string;
-  editorFontDescription: string;
+  fonts: string;
+  resetFonts: string;
+  fontDescription: string;
+  interfaceFont: string;
+  interfaceSize: string;
+  editorSize: string;
+  interfaceSample: string;
   languageDescription: string;
   defaultBadge: string;
   selectRun: string;
@@ -256,7 +275,7 @@ export interface Messages {
     truncated: string;
     fileChange: { added: string; modified: string; deleted: string };
     omitted: { binary: string; limit: string };
-    testStatus: { passed: string; failed: string; interrupted: string; 'not-run': string };
+    testStatus: { unconfigured: string; passed: string; failed: string; interrupted: string; 'not-run': string };
     testReason: {
       unconfigured: string;
       'run-not-completed': string;
@@ -383,6 +402,7 @@ export const messages: Record<LocaleId, Messages> = {
     sharedExperiment: {
       title: '共享实验',
       team: '团队实验',
+      experiment: '实验',
       remote: '项目远端',
       noRemote: '请先为项目配置 Git 远端。',
       noExperiments: '此远端没有已获取的团队实验。',
@@ -397,8 +417,10 @@ export const messages: Record<LocaleId, Messages> = {
       shareConflict: '共享冲突。同一实验 ID 的远端快照或报告与本地不同，双方记录均已保留。',
       shareUnverified: '暂时无法核对远端实验。再次确认可重新核对同一实验。',
       shareUnreadable: '远端已有同一实验 ID，但无法读取其报告。双方记录均已保留。',
-      run: '来源运行',
-      version: '来源工作流版本',
+      run: '运行 ID',
+      runCreated: '运行创建时间',
+      workflowFile: '工作流文件',
+      version: '运行时的工作流版本',
       snapshot: '实验快照',
       snapshotLogs: '快照内日志（随快照发布）',
       optionalLogs: '独立日志（勾选后共享）',
@@ -475,6 +497,7 @@ export const messages: Record<LocaleId, Messages> = {
         failed: '失败',
         interrupted: '中断',
         'not-run': '未执行',
+        unconfigured: '未配置',
       },
       testReason: {
         unconfigured: '未填写验收测试命令。',
@@ -580,6 +603,16 @@ export const messages: Record<LocaleId, Messages> = {
     workbench: '工作台',
     versions: '版本',
     versionPage: {
+      views: '版本视图',
+      history: '版本历史',
+      changes: '变更',
+      viewDetails: '查看详情',
+      versionDetails: '版本详情',
+      more: '更多操作',
+      currentMarker: '当前',
+      source: '来源',
+      copyCommit: '复制 SHA',
+      localExperiments: '本地实验',
       versionBranch: '版本分支',
       currentVersion: '当前版本',
       detachedHead: '游离 HEAD',
@@ -622,7 +655,7 @@ export const messages: Record<LocaleId, Messages> = {
       commitMessageRequired: '请填写提交说明。',
       commitBranch: '新分支名称',
       commitBranchRequired: '请填写新分支名称。',
-      createTag: '创建版本',
+      createTag: '同时打标签',
       tagName: '版本名称',
       tagNameRequired: '请填写版本名称。',
       tagFailed: '提交成功，但创建版本失败。',
@@ -657,7 +690,13 @@ export const messages: Record<LocaleId, Messages> = {
     done: '完成',
     selected: '已选择',
     themeDescription: '选择工作台使用的颜色主题，界面、编辑器和面板会同步切换。',
-    editorFontDescription: '设置编辑器正文使用的字体，影响所有 Markdown 编辑区域。',
+    fonts: '字体',
+    resetFonts: '恢复默认字体',
+    fontDescription: '更改即时生效。未安装的字体将使用系统替代字体。',
+    interfaceFont: '界面字体',
+    interfaceSize: '界面字号',
+    editorSize: '编辑器字号',
+    interfaceSample: '工作台 · 版本历史 Aa 123',
     languageDescription: '设置工作台界面语言，更改后会立即生效。',
     defaultBadge: '默认',
     selectRun: '未选择运行',
@@ -769,6 +808,7 @@ export const messages: Record<LocaleId, Messages> = {
     sharedExperiment: {
       title: 'Shared experiment',
       team: 'Team experiments',
+      experiment: 'Experiment',
       remote: 'Project remote',
       noRemote: 'Configure a Git remote for this project first.',
       noExperiments: 'No team experiments have been fetched from this remote.',
@@ -785,8 +825,10 @@ export const messages: Record<LocaleId, Messages> = {
       shareUnverified: 'The remote experiment could not be verified. Confirm again to check the same experiment.',
       shareUnreadable:
         'The report on the remote could not be read for this experiment ID. Both records remain intact.',
-      run: 'Source run',
-      version: 'Source workflow version',
+      run: 'Run ID',
+      runCreated: 'Run created',
+      workflowFile: 'Workflow file',
+      version: 'Workflow version at run time',
       snapshot: 'Experiment snapshot',
       snapshotLogs: 'Logs included in the snapshot',
       optionalLogs: 'Standalone logs (select to share)',
@@ -870,6 +912,7 @@ export const messages: Record<LocaleId, Messages> = {
         failed: 'Failed',
         interrupted: 'Interrupted',
         'not-run': 'Not run',
+        unconfigured: 'Not configured',
       },
       testReason: {
         unconfigured: 'No acceptance test command was configured.',
@@ -976,6 +1019,16 @@ export const messages: Record<LocaleId, Messages> = {
     workbench: 'Workbench',
     versions: 'Versions',
     versionPage: {
+      views: 'Version views',
+      history: 'History',
+      changes: 'Changes',
+      viewDetails: 'View details',
+      versionDetails: 'Version details',
+      more: 'More actions',
+      currentMarker: 'Current',
+      source: 'Source',
+      copyCommit: 'Copy SHA',
+      localExperiments: 'Local experiments',
       versionBranch: 'Version branch',
       currentVersion: 'Current version',
       detachedHead: 'Detached HEAD',
@@ -1053,7 +1106,13 @@ export const messages: Record<LocaleId, Messages> = {
     done: 'Done',
     selected: 'Selected',
     themeDescription: 'Choose the color theme used by the workbench, editors and panels.',
-    editorFontDescription: 'Set the font family used for Markdown editor content.',
+    fonts: 'Fonts',
+    resetFonts: 'Reset fonts',
+    fontDescription: 'Changes apply immediately. Missing fonts use a system fallback.',
+    interfaceFont: 'Interface font',
+    interfaceSize: 'Interface size',
+    editorSize: 'Editor size',
+    interfaceSample: 'Workbench · History Aa 123',
     languageDescription: 'Set the display language of the workbench. Changes apply immediately.',
     defaultBadge: 'Default',
     selectRun: 'No run selected',

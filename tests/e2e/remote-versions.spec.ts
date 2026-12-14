@@ -45,9 +45,11 @@ test('publishes versions in one Studio clone and fetches and reopens them in ano
     const page = await workbenchPage(authorApp);
     await authorApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 640));
     await versions(page).click();
+    await page.getByText('更多操作', { exact: true }).click();
     const push = page.getByRole('button', { name: '推送所选版本' });
     await expect(push).toBeDisabled();
     await pickVersion(page, 'candidate').check();
+    await expect(page.getByRole('button', { name: '检出到编辑区' })).toHaveCount(0);
     await push.click();
     await expect(page.getByText('已推送所选版本。')).toBeVisible();
     expect(git(remote, 'rev-parse', 'refs/heads/candidate')).toBe(commit);
@@ -57,6 +59,10 @@ test('publishes versions in one Studio clone and fetches and reopens them in ano
     await push.click();
     await expect(page.getByText('已推送所选版本。')).toBeVisible();
     expect(git(remote, 'rev-parse', 'refs/tags/v2^{commit}')).toBe(commit);
+    await page.getByRole('button', { name: '获取远端更新' }).click();
+    await expect(page.getByText('已获取远端更新。')).toBeVisible();
+    await expect(pickVersion(page, 'v2')).toBeVisible();
+    await expect(pickVersion(page, 'origin/v2')).toHaveCount(0);
 
     const hook = path.join(remote, 'hooks', 'pre-receive');
     const rejection =
@@ -66,19 +72,20 @@ test('publishes versions in one Studio clone and fetches and reopens them in ano
     await fs.writeFile(hook, `#!/bin/sh\nprintf '%s\\n' '${rejection}' >&2\nexit 1\n`, { mode: 0o700 });
     await pickVersion(page, 'protected').check();
     await push.click();
-    const alert = page.getByRole('alert');
-    await expect(alert).toContainText('推送失败。');
+    const alert = page.getByRole('dialog', { name: '推送失败。' });
+    await expect(alert).toBeVisible();
     await expect(alert).toContainText(rejection);
-    expect(await alert.evaluate(element => element.scrollWidth)).toBe(
-      await alert.evaluate(element => element.clientWidth),
-    );
+    expect(await alert.locator('p').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await alert.getByRole('button', { name: '关闭' }).click();
     expect(git(remote, 'branch', '--list', 'protected')).toBe('');
 
     await fs.unlink(hook);
     git(author, 'push', 'origin', 'candidate:refs/heads/main');
     await pickVersion(page, 'main').check();
+    await expect(page.getByRole('button', { name: '检出到编辑区' })).toBeVisible();
     await push.click();
     await expect(alert).toContainText('non-fast-forward');
+    await alert.getByRole('button', { name: '关闭' }).click();
     expect(git(remote, 'rev-parse', 'refs/heads/main')).toBe(commit);
   } finally {
     await authorApp.close();
@@ -105,7 +112,7 @@ test('publishes versions in one Studio clone and fetches and reopens them in ano
 
     async function checkout(name: string): Promise<string> {
       await pickVersion(page, name).check();
-      await expect(page.getByText(commit, { exact: true })).toBeVisible();
+      await expect(page.locator('.version-footer code')).toHaveAttribute('title', commit);
       await page.getByRole('button', { name: '检出到编辑区' }).click();
       await expect(page.getByRole('button', { name: '工作台', exact: true })).toHaveAttribute('aria-current', 'page');
       const root = await page.evaluate(async () => (await window.workbench.getWorkspace())?.root);
@@ -121,9 +128,22 @@ test('publishes versions in one Studio clone and fetches and reopens them in ano
     await page.keyboard.insertText('workflow: unsaved');
     await expect(page.locator('.view-lines')).toContainText('workflow: unsaved');
     await versions(page).click();
+    const editor = page.getByRole('tab', { name: 'workflow.yaml', exact: true });
     await pickVersion(page, 'origin/candidate').check();
+    await expect(editor).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('button', { name: '检出到编辑区' })).toBeInViewport();
+    await page.getByRole('button', { name: '获取远端更新' }).click();
+    await expect(page.getByText('已获取远端更新。')).toBeVisible();
+    await expect(editor).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('button', { name: '查看详情', exact: true }).click();
+    await expect(page.getByRole('tabpanel', { name: '版本详情' })).toContainText(commit);
+    await page.getByRole('button', { name: '关闭 origin/candidate' }).click();
+    await expect(editor).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('.view-lines')).toContainText('workflow: unsaved');
     await page.getByRole('button', { name: '检出到编辑区' }).click();
-    await expect(page.getByRole('alert').filter({ hasText: '请先保存或关闭有未保存改动的编辑器。' })).toBeVisible();
+    const checkoutError = page.getByRole('dialog', { name: '操作失败' });
+    await expect(checkoutError).toContainText('请先保存或关闭有未保存改动的编辑器。');
+    await checkoutError.getByRole('button', { name: '关闭' }).click();
     expect(await fs.readFile(workflow, 'utf8')).toBe('workflow: unstaged\n');
 
     await workbench.click();
@@ -140,6 +160,7 @@ test('publishes versions in one Studio clone and fetches and reopens them in ano
     await versions(page).click();
     expect(await checkout(commit.slice(0, 12) + ' Candidate workflow')).toBe(branchRoot);
     await versions(page).click();
+    await page.getByText('更多操作', { exact: true }).click();
     const sha = page.getByRole('textbox', { name: '所选远端的完整提交 SHA' });
     const checkoutBySha = page.getByRole('button', { name: '按 SHA 检出' });
     await sha.fill(commit.slice(0, 12));

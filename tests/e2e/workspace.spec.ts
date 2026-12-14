@@ -44,6 +44,31 @@ test.describe('workspace tree', () => {
     if (app) await app.close();
   });
 
+  test('applies font settings to both editor panes without replacing the open file', async () => {
+    await window.evaluate(() => {
+      localStorage.removeItem('workbench.typography');
+      localStorage.setItem('workbench.font', JSON.stringify('arial'));
+    });
+    await window.reload();
+    await window.locator('.file-entry', { hasText: 'workflow.md' }).click();
+    await window.getByRole('button', { name: '左右拆分编辑器' }).click();
+    const panes = window.locator('.monaco-editor .view-lines');
+    await expect(panes).toHaveCount(2);
+    await window.locator('.rail-settings').click();
+    await expect(window.getByLabel('界面字体')).toContainText('Arial');
+    await expect(window.getByLabel('编辑器字体')).toContainText('Arial');
+    await window.getByLabel('编辑器字体').click();
+    await window.getByRole('option', { name: 'JetBrains Mono' }).click();
+    await window.getByLabel('编辑器字号').selectOption('24');
+    await expect(panes).toHaveCount(2);
+    for (const pane of await panes.all()) {
+      await expect(pane).toHaveCSS('font-size', '24px');
+      await expect(pane).toHaveCSS('font-family', /JetBrains Mono/);
+      await expect(pane).toContainText('E2E workflow');
+    }
+    await expect(window.getByLabel('界面字体')).toContainText('Arial');
+  });
+
   test('shows the selected workspace tree and opens non-markdown files', async () => {
     await expect(window.getByRole('button', { name: '工作台', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(window.getByRole('heading', { name: '工作区', exact: true })).toBeVisible();
@@ -163,7 +188,7 @@ test('initializes a plain workspace and creates its first version from the versi
     expect(git('rev-list', '--all', '--count')).toBe('0');
     await description.fill('first version');
     await expect(error).toBeHidden();
-    const tag = panel.getByRole('checkbox', { name: '创建版本', exact: true });
+    const tag = panel.getByRole('checkbox', { name: '同时打标签', exact: true });
     await expect(tag).not.toBeChecked();
     await tag.check();
     await submit.click();
@@ -193,15 +218,16 @@ test('initializes a plain workspace and creates its first version from the versi
     expect(git('rev-parse', 'refs/tags/v1.0.0')).toBe(commit);
     expect(git('show', 'HEAD:workflow.yaml')).toBe('workflow: first');
     await expect(currentVersion).toHaveAttribute('title', commit);
+    await expect(panel.getByText('工作区没有改动。')).toBeVisible();
+    await expect(submit).toHaveCount(0);
+    await panel.getByRole('button', { name: '版本历史', exact: true }).click();
     const checkoutGroup = panel.getByRole('group', { name: '检出版本', exact: true });
     const checkout = checkoutGroup.getByRole('button', { name: '检出到编辑区' });
     const releases = checkoutGroup.getByRole('group', { name: '版本', exact: true });
     const recent = checkoutGroup.getByRole('group', { name: '最近提交', exact: true });
     await expect(releases.getByRole('radio', { name: 'v1.0.0', exact: true })).toBeVisible();
     await expect(recent.getByRole('radio', { name: /v1\.0\.0.*first/ })).toBeVisible();
-    const recentBox = (await recent.boundingBox())!;
-    const checkoutBox = (await checkout.boundingBox())!;
-    expect(checkoutBox.y).toBeGreaterThanOrEqual(recentBox.y + recentBox.height);
+    await expect(checkout).toBeInViewport();
     await expect(checkout).toBeDisabled();
     await recent.getByRole('radio', { name: /v1\.0\.0.*first/ }).check();
     await expect(checkout).toBeEnabled();

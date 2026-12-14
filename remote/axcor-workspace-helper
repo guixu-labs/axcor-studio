@@ -335,7 +335,7 @@ def workspace_versions(root_path):
             raise
         refs = ''
     ref_objects = {ref: revision for revision, ref in (line.split(' ', 1) for line in refs.splitlines())}
-    commits = checkout_git(root_path, 'log', '-n', '100', '--all', '--format=%H%x00%s', *([commit] if commit else []))
+    commits = checkout_git(root_path, 'log', '-n', '100', '--all', '--format=%H%x00%cI%x00%s', *([commit] if commit else []))
     status = checkout_git(root_path, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames')
     prefix = checkout_git(root_path, 'rev-parse', '--show-prefix')
     return {
@@ -347,13 +347,14 @@ def workspace_versions(root_path):
             for entry in status.split('\0') if entry
         ],
         'refs': [
-            {'kind': 'branch', 'name': ref[11:]} if ref.startswith('refs/heads/')
+            {'kind': 'branch', 'name': ref[11:], 'commit': revision} if ref.startswith('refs/heads/')
             else {'kind': 'tag', 'name': ref[10:], 'commit': ref_objects.get(ref + '^{}', revision)}
             for ref, revision in ref_objects.items() if not ref.endswith('^{}')
         ],
         'commits': [
-            {'commit': line.split('\0', 1)[0], 'subject': line.split('\0', 1)[1]}
+            {'commit': sha, 'committedAt': date, 'subject': subject}
             for line in commits.split('\n') if line
+            for sha, date, subject in [line.split('\0', 2)]
         ],
     }
 

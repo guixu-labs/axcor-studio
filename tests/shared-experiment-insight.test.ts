@@ -6,6 +6,8 @@ import { test } from 'node:test';
 import {
   assertLiveSharedExperiment,
   listSharedExperiments,
+  publishSharedExperiment,
+  getFetchedSharedExperiment,
   sharingDestination,
   updateSharedExperimentInsight,
   writeSharedExperimentTip,
@@ -50,6 +52,10 @@ test('adds an Insight reference to the same experiment without replacing its rep
     await fetchProjectGitRemote(reader, 'origin');
     const before = (await listSharedExperiments(reader, 'origin')).records[0];
     assert.equal(before.insight, undefined);
+    const preview = { ...before, fingerprint: 'confirmed', optionalLogs: [] };
+    const confirmation = { fingerprint: preview.fingerprint, logs: [] };
+    assert.equal(await publishSharedExperiment(author, 'origin', preview, confirmation), 'already-shared');
+    assert.equal(await git(bare, ['for-each-ref', '--format=%(refname)', 'refs/heads/experiments/']), ref);
     assert.deepEqual(before.report.test, { status: 'not-run', reason: 'start-failed', detail: 'ENOENT' });
     const pointer = {
       schemaVersion: 1 as const,
@@ -96,6 +102,27 @@ test('adds an Insight reference to the same experiment without replacing its rep
       tip: after.tip,
       insight: pointer,
     });
+    const shortRef = 'refs/heads/experiments/' + id.slice(0, 12);
+    await git(bare, ['update-ref', shortRef, after.tip]);
+    await fetchProjectGitRemote(reader, 'origin');
+    assert.equal((await listSharedExperiments(reader, 'origin')).records.length, 1);
+    await git(bare, ['update-ref', '-d', ref]);
+    await fetchProjectGitRemote(reader, 'origin');
+    const [short] = (await listSharedExperiments(reader, 'origin')).records;
+    assert.equal(short.report.id, id);
+    await assertLiveSharedExperiment(reader, 'origin', short, destination, signal);
+    const collision = id.slice(0, 12) + 'b'.repeat(52);
+    await assert.rejects(getFetchedSharedExperiment(reader, 'origin', collision, after.tip));
+    await assert.rejects(
+      publishSharedExperiment(
+        author,
+        'origin',
+        { ...preview, report: { ...preview.report, id: collision } },
+        confirmation,
+      ),
+      /AXCOR_EXPERIMENT_CONFLICT/,
+    );
+    assert.equal(await git(bare, ['rev-parse', shortRef]), after.tip);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

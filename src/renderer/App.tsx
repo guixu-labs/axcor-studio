@@ -11,6 +11,7 @@ import {
 } from '../shared/protocol';
 import { isTerminalRun, runEventKey } from '../shared/run';
 import { EVIDENCE_DIRTY_WORKSPACE } from '../shared/runEvidence';
+import type { SharedExperiment } from '../shared/sharedExperiment';
 import type { WorkspaceNode } from '../workspaceFiles';
 import {
   remoteWorkspaceLabel,
@@ -29,7 +30,8 @@ import {
   type SidebarId,
   type SidebarViews,
 } from './workbench/navigation';
-import { WorkspaceVersionsPanel } from './components/WorkspaceVersionsPanel';
+import { SharedExperimentDetails, experimentTabTitle } from './components/SharedExperimentPanel';
+import { WorkspaceVersionsPanel, type VersionSummary } from './components/WorkspaceVersionsPanel';
 import { WorkspaceExplorer } from './components/WorkspaceExplorer';
 import { MonacoEditor } from './components/MonacoEditor';
 import { RunDetail } from './components/RunDetail';
@@ -47,13 +49,30 @@ import { createWorkbenchLayout, toggleWorkbenchPart } from './workbench/layoutSe
 import { loadWorkbenchState, saveWorkbenchState } from './workbench/storage';
 import { createWorkbenchServices, WorkbenchCommandService } from './workbench/services';
 import { SettingsModal } from './components/SettingsModal';
-import type { FontId, ThemeId } from './components/SettingsModal';
-import { defaultFont, defaultTheme, fonts, migrateLegacyThemeId, themes } from './settings';
+import type { ThemeId } from './components/SettingsModal';
+import {
+  defaultFont,
+  defaultTheme,
+  normalizeTypography,
+  resolveFont,
+  migrateLegacyThemeId,
+  themes,
+} from './settings';
 import { messages, type LocaleId } from './i18n';
 
 const client = new WorkbenchExecutionClient();
 const parentDirectory = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
-type ContentTab = { kind: 'file' | 'run' | 'insight'; resource: string };
+type ContentTab =
+  | { kind: 'file' | 'run' | 'insight'; resource: string }
+  | { kind: 'version'; resource: string; version: VersionSummary; returnTo?: string }
+  | {
+      kind: 'experiment';
+      resource: string;
+      workspaceId: string;
+      remote: string;
+      record: SharedExperiment;
+      returnTo?: string;
+    };
 
 const insightTab: ContentTab = { kind: 'insight', resource: '' };
 const tabKey = ({ kind, resource }: ContentTab): string => kind + ':' + resource;
@@ -93,7 +112,6 @@ export default function App(): JSX.Element {
   const [selectedRunId, setSelectedRunId] = useState<string>();
   const [eventsByRun, setEventsByRun] = useState<Record<string, RunEvent[]>>({});
   const [activeNavigation, setActiveNavigation] = useState<SidebarId>('workbench');
-  const [versionRefresh, setVersionRefresh] = useState(0);
   const [insightFromRail, setInsightFromRail] = useState(false);
   const [contentTabs, setContentTabs] = useState<ContentTab[]>([]);
   const [activeTabKey, setActiveTabKey] = useState<string>();
@@ -111,7 +129,13 @@ export default function App(): JSX.Element {
     if (tab.kind === 'run') setSelectedRunId(tab.resource);
   };
   const openContentTab = (tab: ContentTab): void => {
-    setContentTabs(previous => (previous.some(item => tabKey(item) === tabKey(tab)) ? previous : [...previous, tab]));
+    setContentTabs(previous => {
+      const existing = previous.find(item => tabKey(item) === tabKey(tab));
+      if (!existing) return [...previous, tab];
+      if (tab.kind !== 'version' && tab.kind !== 'experiment') return previous;
+      const returnTo = activeTabKey === tabKey(tab) && 'returnTo' in existing ? existing.returnTo : tab.returnTo;
+      return previous.map(item => (item === existing ? { ...tab, returnTo } : item));
+    });
     activateTab(tab);
   };
   const closeContentTab = (tab: ContentTab): void => {
@@ -127,7 +151,8 @@ export default function App(): JSX.Element {
     }
     if (activeTabKey !== key) return;
     if (tab.kind === 'insight') setInsightFromRail(false);
-    const neighbor = remaining[index] ?? remaining.at(-1);
+    const returnTo = 'returnTo' in tab ? remaining.find(item => tabKey(item) === tab.returnTo) : undefined;
+    const neighbor = returnTo ?? remaining[index] ?? remaining.at(-1);
     if (neighbor) activateTab(neighbor);
     else setActiveTabKey(undefined);
   };
@@ -145,7 +170,12 @@ export default function App(): JSX.Element {
   const [theme, setTheme] = useState<ThemeId>(() =>
     migrateLegacyThemeId(loadWorkbenchState('workbench.theme', defaultTheme.id)),
   );
-  const [font, setFont] = useState<FontId>(() => loadWorkbenchState('workbench.font', defaultFont.id));
+  const [typography, setTypography] = useState(() =>
+    normalizeTypography(
+      loadWorkbenchState('workbench.typography', null),
+      loadWorkbenchState('workbench.font', defaultFont.id),
+    ),
+  );
   const [locale, setLocale] = useState<LocaleId>(() => loadWorkbenchState('workbench.locale', 'zh-CN'));
   const [backgroundImage, setBackgroundImage] = useState(() => loadWorkbenchState('workbench.backgroundImage', ''));
   const [backgroundFit, setBackgroundFit] = useState<'cover' | 'contain'>(() =>
@@ -203,14 +233,15 @@ export default function App(): JSX.Element {
           ? t.sessionSelectModel
           : t.sessionModelsEmpty;
   const selectedTheme = themes.find(item => item.id === theme) ?? defaultTheme;
-  const selectedFont = fonts.find(item => item.id === font) ?? defaultFont;
+  const selectedFont = resolveFont(typography.interfaceFont);
+  const editorFont = resolveFont(typography.editorFont);
   const services = useRef(createWorkbenchServices()).current;
   const commands = services.get(WorkbenchCommandService);
   const editorLayout = layout.editorLayout;
   const splitDirection = editorLayout.groups.length > 1 ? editorLayout.orientation : 'none';
   useEffect(() => saveWorkbenchState('workbench.layout', layout), [layout]);
   useEffect(() => saveWorkbenchState('workbench.theme', theme), [theme]);
-  useEffect(() => saveWorkbenchState('workbench.font', font), [font]);
+  useEffect(() => saveWorkbenchState('workbench.typography', typography), [typography]);
   useEffect(() => saveWorkbenchState('workbench.locale', locale), [locale]);
   const loadWorkspaceDirectory = useCallback(
     async (target: Workspace, scope: number, path: string): Promise<WorkspaceNode[] | undefined> => {
@@ -456,6 +487,8 @@ export default function App(): JSX.Element {
     Object.entries(selectedTheme.tokens).forEach(([name, value]) =>
       document.documentElement.style.setProperty('--theme-' + name, value),
     );
+    // Workbench body text is 0.75rem. Keep headings and captions proportional.
+    document.documentElement.style.fontSize = typography.interfaceSize / 0.75 + 'px';
     document.documentElement.style.setProperty('--app-font', selectedFont.family);
     document.documentElement.style.setProperty('color-scheme', selectedTheme.colorScheme);
     document.documentElement.style.setProperty(
@@ -463,7 +496,7 @@ export default function App(): JSX.Element {
       backgroundImage ? `url("${backgroundImage}")` : 'none',
     );
     document.documentElement.style.setProperty('--empty-background-size', backgroundFit);
-  }, [backgroundFit, backgroundImage, selectedFont, selectedTheme]);
+  }, [backgroundFit, backgroundImage, selectedFont, selectedTheme, typography.interfaceSize]);
   useEffect(() => window.setNativeColorScheme(selectedTheme.colorScheme), [selectedTheme.colorScheme]);
   useEffect(() => saveWorkbenchState('workbench.backgroundImage', backgroundImage), [backgroundImage]);
   useEffect(() => saveWorkbenchState('workbench.backgroundFit', backgroundFit), [backgroundFit]);
@@ -662,7 +695,7 @@ export default function App(): JSX.Element {
       setContents({});
       setSavedContents({});
       setTree([]);
-      setContentTabs(previous => previous.filter(tab => tab.kind !== 'file'));
+      setContentTabs(previous => previous.filter(tab => tab.kind === 'run' || tab.kind === 'insight'));
       setActiveTabKey(undefined);
       setFile('');
       setRunProgramPath('');
@@ -996,24 +1029,31 @@ export default function App(): JSX.Element {
       ),
     },
     versions: {
-      actions: (
-        <SidebarAction
-          label={t.versionPage.refresh}
-          icon={'\ueb37'}
-          disabled={!workspace || disconnected || checkingOut}
-          onClick={() => setVersionRefresh(value => value + 1)}
-        />
-      ),
       body: (
         <WorkspaceVersionsPanel
           key={workspace?.id}
           workspace={workspace}
-          refreshRequest={versionRefresh}
+          checkingOut={checkingOut}
           messages={t.versionPage}
           experimentMessages={t}
-          openInsight={path => {
-            setInsightPath(path);
-            openContentTab(insightTab);
+          openVersion={version => {
+            openContentTab({
+              kind: 'version',
+              resource: JSON.stringify([version.kind, version.label, version.commit]),
+              version,
+              returnTo: activeTabKey,
+            });
+          }}
+          openExperiment={(remote, record) => {
+            if (!workspace) return;
+            openContentTab({
+              kind: 'experiment',
+              resource: JSON.stringify([workspace.id, remote, record.report.id]),
+              workspaceId: workspace.id,
+              remote,
+              record,
+              returnTo: activeTabKey,
+            });
           }}
           checkout={checkoutToEditor}
           stage={() => withSavedWorkspace(target => window.workbench.stageWorkspaceChanges(target.id))}
@@ -1174,7 +1214,11 @@ export default function App(): JSX.Element {
                   ? fileName(tab.resource)
                   : tab.kind === 'run'
                     ? (run?.workflowId ?? tab.resource)
-                    : t.insight;
+                    : tab.kind === 'version'
+                      ? tab.version.label
+                      : tab.kind === 'experiment'
+                        ? experimentTabTitle(tab.record, t)
+                        : t.insight;
               const title = tab.kind === 'file' ? tab.resource : run ? `${label} · ${run.id}` : label;
               const selected = key === activeTabKey;
               const dirty = tab.kind === 'file' && isFileDirty(tab.resource);
@@ -1190,7 +1234,7 @@ export default function App(): JSX.Element {
                     onClick={() => activateTab(tab)}
                   >
                     <span className={`content-tab-icon icon-${tab.kind}`} aria-hidden="true">
-                      {tab.kind === 'file' ? '≡' : tab.kind === 'run' ? '▶' : '◉'}
+                      {tab.kind === 'file' ? '≡' : tab.kind === 'run' ? '▶' : tab.kind === 'insight' ? '◉' : '◇'}
                     </span>
                     <span className="content-tab-name">{label}</span>
                   </button>
@@ -1226,7 +1270,8 @@ export default function App(): JSX.Element {
                   onSplit={splitEditor}
                   colorScheme={selectedTheme.colorScheme}
                   tokens={selectedTheme.tokens}
-                  fontFamily={selectedFont.family}
+                  fontFamily={editorFont.family}
+                  fontSize={typography.editorSize}
                   messages={t}
                 />
                 {splitDirection !== 'none' && (
@@ -1240,7 +1285,8 @@ export default function App(): JSX.Element {
                     showSplitActions={false}
                     colorScheme={selectedTheme.colorScheme}
                     tokens={selectedTheme.tokens}
-                    fontFamily={selectedFont.family}
+                    fontFamily={editorFont.family}
+                    fontSize={typography.editorSize}
                     messages={t}
                   />
                 )}
@@ -1290,6 +1336,87 @@ export default function App(): JSX.Element {
                 </section>
               );
             })}
+          {contentTabs.map(tab => {
+            if (tab.kind === 'version') {
+              const { version } = tab;
+              return (
+                <section
+                  key={tabKey(tab)}
+                  hidden={activeTabKey !== tabKey(tab)}
+                  className="version-detail-pane"
+                  role="tabpanel"
+                  aria-label={t.versionPage.versionDetails}
+                >
+                  <article className="version-detail">
+                    <header className="version-detail-heading">
+                      <div>
+                        <span>{t.versionPage.versionDetails}</span>
+                        <h2>{version.label}</h2>
+                      </div>
+                      {version.commit && (
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={() => {
+                            if (version.commit) void navigator.clipboard.writeText(version.commit).catch(reportError);
+                          }}
+                        >
+                          {t.versionPage.copyCommit}
+                        </button>
+                      )}
+                    </header>
+                    <dl className="version-detail-metadata">
+                      <dt>{t.versionPage.source}</dt>
+                      <dd>{version.source}</dd>
+                      {version.commit && (
+                        <>
+                          <dt>{t.versionPage.selectedCommit}</dt>
+                          <dd>
+                            <code>{version.commit}</code>
+                          </dd>
+                        </>
+                      )}
+                      {version.subject && version.subject !== version.label && (
+                        <>
+                          <dt>{t.versionPage.commitMessage}</dt>
+                          <dd>{version.subject}</dd>
+                        </>
+                      )}
+                    </dl>
+                  </article>
+                </section>
+              );
+            }
+            if (tab.kind !== 'experiment') return null;
+            return (
+              <section
+                key={tabKey(tab)}
+                hidden={activeTabKey !== tabKey(tab)}
+                className="version-detail-pane"
+                role="tabpanel"
+                aria-label={t.sharedExperiment.title}
+              >
+                <SharedExperimentDetails
+                  workspaceId={tab.workspaceId}
+                  remote={tab.remote}
+                  record={tab.record}
+                  messages={t}
+                  checkout={(id, tip) => checkoutToEditor('shared-experiment', id, tab.remote, tip)}
+                  openInsight={path => {
+                    setInsightPath(path);
+                    openContentTab(insightTab);
+                  }}
+                  onUpdate={record => {
+                    setContentTabs(previous =>
+                      previous.map(item =>
+                        item.kind === 'experiment' && tabKey(item) === tabKey(tab) ? { ...item, record } : item,
+                      ),
+                    );
+                  }}
+                />
+              </section>
+            );
+          })}
           {activeTab?.kind === 'insight' && (
             <section ref={appContent} role="tabpanel" aria-label={t.insight} className="insight-pane">
               <span className="empty-icon">◉</span>
@@ -1393,14 +1520,14 @@ export default function App(): JSX.Element {
       {settingsOpen && (
         <SettingsModal
           theme={theme}
-          font={font}
+          typography={typography}
           locale={locale}
           backgroundImage={backgroundImage}
           backgroundFit={backgroundFit}
           onBackgroundImageChange={setBackgroundImage}
           onBackgroundFitChange={setBackgroundFit}
           onThemeChange={setTheme}
-          onFontChange={setFont}
+          onTypographyChange={setTypography}
           onLocaleChange={setLocale}
           onClose={() => setSettingsOpen(false)}
           messages={t}

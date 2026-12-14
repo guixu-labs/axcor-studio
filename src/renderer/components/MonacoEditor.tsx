@@ -22,6 +22,7 @@ interface MonacoEditorProps {
   colorScheme: 'light' | 'dark';
   tokens: Record<string, string>;
   fontFamily: string;
+  fontSize: number;
   messages: MonacoEditorMessages;
 }
 
@@ -87,6 +88,7 @@ export function MonacoEditor({
   colorScheme,
   tokens,
   fontFamily,
+  fontSize,
   messages,
 }: MonacoEditorProps): JSX.Element {
   const host = useRef<HTMLDivElement>(null);
@@ -101,8 +103,7 @@ export function MonacoEditor({
     if (!host.current) return;
     editor.current = monaco.editor.create(host.current, {
       automaticLayout: true,
-      fontSize: 13,
-      lineHeight: 23,
+      lineHeight: 1.75,
       wordWrap: 'on',
       minimap: { enabled: false },
       scrollBeyondLastLine: false,
@@ -134,8 +135,8 @@ export function MonacoEditor({
   }, [colorScheme, tokens]);
 
   useEffect(() => {
-    editor.current?.updateOptions({ fontFamily, readOnly });
-  }, [fontFamily, readOnly]);
+    editor.current?.updateOptions({ fontFamily, fontSize, readOnly });
+  }, [fontFamily, fontSize, readOnly]);
 
   return (
     <section className="editor-pane">

@@ -3,11 +3,17 @@ import type { Messages } from '../i18n';
 
 type Labels = Messages['evidence'];
 
+export function acceptanceStatus(test: EvidenceTest, labels: Labels): string {
+  return labels.testStatus[
+    test.status === 'not-run' && test.reason === 'unconfigured' ? 'unconfigured' : test.status
+  ];
+}
+
 export function EvidenceTests({ test, labels }: { test: EvidenceTest; labels: Labels }): JSX.Element {
   return (
     <div className="evidence-tests">
       <h3>
-        {labels.tests} · {labels.testStatus[test.status]}
+        {labels.tests} · {acceptanceStatus(test, labels)}
       </h3>
       {test.status === 'not-run' ? (
         <p>

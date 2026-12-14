@@ -171,7 +171,9 @@ test('lists an unborn branch and retains versions on other refs', async t => {
   );
   const versions = await listWorkspaceVersions(repo);
   assert.ok(versions);
-  assert.deepEqual(versions.commits, [{ commit, subject: 'first' }]);
+  assert.deepEqual(versions.commits, [
+    { commit, subject: 'first', committedAt: git(repo, 'log', '-1', '--format=%cI') },
+  ]);
   assert.deepEqual(
     versions.refs.find(ref => ref.kind === 'tag'),
     { kind: 'tag', name: 'release-v1', commit },
@@ -183,7 +185,7 @@ test('lists an unborn branch and retains versions on other refs', async t => {
     commit: null,
     branch: 'draft',
     refs: [{ kind: 'branch', name: 'main', commit }],
-    commits: [{ commit, subject: 'first' }],
+    commits: versions.commits,
     changes: [],
   });
 });

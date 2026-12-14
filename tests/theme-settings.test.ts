@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { migrateLegacyThemeId, themes } from '../src/renderer/settings';
+import { migrateLegacyThemeId, themes, normalizeTypography } from '../src/renderer/settings';
 
 const REQUIRED_TOKENS = [
   'surface-0',
@@ -54,4 +54,24 @@ test('theme ids are unique and the default theme exists', () => {
 test('legacy one-dark ids migrate to one-dark-pro', () => {
   assert.equal(migrateLegacyThemeId('one-dark'), 'one-dark-pro');
   assert.equal(migrateLegacyThemeId('github-dark'), 'github-dark');
+});
+
+test('migrates old workbench scales to whole pixels without changing editor preferences', () => {
+  for (const [scale, size] of [
+    [90, 11],
+    [100, 12],
+    [110, 13],
+    [120, 14],
+  ]) {
+    assert.deepEqual(normalizeTypography({ scale, editorSize: 17, editorFont: 'arial' }, 'system'), {
+      interfaceFont: 'system',
+      interfaceSize: size,
+      editorFont: 'arial',
+      editorSize: 17,
+    });
+  }
+  assert.equal(normalizeTypography({ interfaceSize: 15, scale: 120 }, 'system').interfaceSize, 15);
+  for (const interfaceSize of [9, 12.5, 19]) {
+    assert.equal(normalizeTypography({ interfaceSize }, 'system').interfaceSize, 12);
+  }
 });
