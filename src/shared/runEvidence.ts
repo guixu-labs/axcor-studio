@@ -48,3 +48,8 @@ export interface RunEvidence {
   workflowPath?: string;
   standaloneLogs?: ExperimentLog[];
 }
+
+export interface LocalExperiment extends RunEvidence {
+  experimentId: string;
+  sourceCommit?: string;
+}

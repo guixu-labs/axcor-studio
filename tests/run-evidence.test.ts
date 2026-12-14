@@ -192,6 +192,10 @@ test('captures isolated changes and distinguishes test results for each run', as
   const saved = await restarted.commitExperiment(source, 'pass', created, 'Experiment baseline check');
   const experiment = saved.experiment;
   assert.equal(experiment?.state, 'committed');
+  const records = await restarted.listExperiments(source);
+  assert.equal(records.find(record => record.runId === 'pass')?.sourceCommit, commit);
+  assert.equal(records.find(record => record.runId === 'fail')?.test?.status, 'failed');
+  assert.deepEqual(await restarted.listExperiments(root), []);
   assert.equal(git(source, 'rev-parse', experiment.branch + '^'), commit);
   assert.equal(git(source, 'show', experiment.branch + ':workflow.yaml'), 'pass');
   assert.equal(git(source, 'show', experiment.branch + ':acceptance.txt'), 'verified');

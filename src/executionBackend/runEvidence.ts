@@ -16,7 +16,12 @@ import {
   RUN_EVIDENCE_WORKTREES,
   type GitWorktree,
 } from '../workflowCheckout';
-import { EVIDENCE_DIRTY_WORKSPACE, type EvidenceTest, type RunEvidence } from '../shared/runEvidence';
+import {
+  EVIDENCE_DIRTY_WORKSPACE,
+  type EvidenceTest,
+  type LocalExperiment,
+  type RunEvidence,
+} from '../shared/runEvidence';
 import {
   ExecutionBackendApiError,
   mapRun,
@@ -287,6 +292,41 @@ export class RunEvidenceCollector {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
       throw error;
     }
+  }
+
+  async listExperiments(root: string): Promise<LocalExperiment[]> {
+    const canonical = await fs.realpath(root);
+    const files = await fs.readdir(this.reports).catch(error => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    });
+    const records: LocalExperiment[] = [];
+    for (const file of files) {
+      if (!/^[a-f0-9]{64}\.json$/.test(file)) continue;
+      const raw = await fs.readFile(path.join(this.reports, file), 'utf8');
+      let record: RunEvidence;
+      try {
+        record = JSON.parse(raw);
+      } catch {
+        continue;
+      }
+      if (record?.workspaceRoot !== canonical || !['ready', 'incomplete'].includes(record.state)) continue;
+      const experimentId = this.key(canonical, record.runId, record.runCreatedAt);
+      if (file !== experimentId + '.json') continue;
+      const { experiment } = record;
+      const entry: LocalExperiment = { ...record, experimentId };
+      if (experiment?.state === 'ready') entry.sourceCommit ??= experiment.baseCommit;
+      if (!entry.sourceCommit && experiment?.state === 'committed' && /^[a-f0-9]{40,64}$/.test(experiment.commit)) {
+        entry.sourceCommit = await git(canonical, [
+          '--no-replace-objects',
+          'rev-parse',
+          '--verify',
+          experiment.commit + '^',
+        ]).catch(() => undefined);
+      }
+      records.push(entry);
+    }
+    return records;
   }
 
   async commitExperiment(root: string, runId: string, createdAt: string, message: string): Promise<RunEvidence> {

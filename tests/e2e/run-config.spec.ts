@@ -440,6 +440,10 @@ test.describe('run configuration', () => {
   });
 
   test('shows exclusive changes and acceptance output for the submitted run', async () => {
+    const experiments = window.getByRole('button', { name: '实验', exact: true });
+    await experiments.click();
+    await expect(window.getByText(/暂无实验/)).toBeVisible();
+    await window.getByRole('button', { name: '工作台', exact: true }).click();
     await window
       .locator('.file-list')
       .getByRole('button', { name: /workflow\.yaml/ })
@@ -563,6 +567,18 @@ test.describe('run configuration', () => {
     await expect(window.getByRole('log')).toBeInViewport();
     await window.getByText('运行产物', { exact: true }).click();
     await expect(panel).toBeHidden();
+    await experiments.click();
+    const local = window.getByRole('button', { name: /workflow.yaml.*本地.*评分 · 未记录/ });
+    await expect(local).toBeInViewport();
+    await local.click();
+    const details = window.getByRole('tabpanel', { name: '本地实验' });
+    await expect(details).toContainText('acceptance output');
+    await expect(details).toContainText(commit.slice(0, 12));
+    await details.getByRole('button', { name: /notes.md/ }).click();
+    await expect(preview).toContainText('# Workflow output');
+    await window.keyboard.press('Escape');
+    await details.getByRole('button', { name: '打开原运行' }).click();
+    await expect(overview).toBeVisible();
   });
 
   for (const acceptance of ['passed', 'failed'] as const) {
@@ -719,6 +735,12 @@ test.describe('run configuration', () => {
           git(clone, 'remote', 'set-url', 'origin', bare);
         }
         await page.getByRole('button', { name: '获取远端更新' }).click();
+        await expect(page.getByRole('button', { name: 'run-params-1', exact: true })).toBeVisible();
+        await page.getByRole('button', { name: '实验', exact: true }).click();
+        await page.getByRole('button', { name: /origin.*评分 · 未记录/ }).click();
+        await expect(page.getByRole('tabpanel', { name: '共享实验' })).toContainText('acceptance-output');
+        await page.getByRole('button', { name: '版本', exact: true }).click();
+        await page.getByRole('button', { name: '团队实验', exact: true }).click();
         const openReview = async (): Promise<void> => {
           await page.getByRole('button', { name: 'run-params-1', exact: true }).click();
           await page.getByRole('button', { name: '查看详情', exact: true }).click();
@@ -844,6 +866,66 @@ test.describe('run configuration', () => {
       }
     });
   }
+
+  test('browses historical team reports by time in a compact window', async () => {
+    const project = await fs.mkdtemp(path.join(os.tmpdir(), 'history-'));
+    const git = (...args: string[]) => execFileSync('git', ['-C', project, ...args], { encoding: 'utf8' }).trim();
+    const workflowPath = 'long-workflow-'.repeat(12) + '.yaml';
+    git('init', '-q');
+    git('config', 'user.name', 'Fixture');
+    git('config', 'user.email', 'fixture@example.test');
+    await fs.writeFile(path.join(project, workflowPath), 'workflow: long');
+    git('add', '.');
+    git('commit', '-qm', 'source');
+    const sourceCommit = git('rev-parse', 'HEAD');
+    git('rm', workflowPath);
+    git('commit', '-qm', 'snapshot');
+    const snapshotCommit = git('rev-parse', 'HEAD');
+    for (const [key, year] of [
+      ['a', '2020'],
+      ['b', '2021'],
+    ]) {
+      const id = key.repeat(64);
+      git('switch', '-q', '-c', 'experiments/' + id, snapshotCommit);
+      await fs.writeFile(
+        path.join(project, 'report.json'),
+        JSON.stringify({
+          schemaVersion: 1,
+          id,
+          sourceCommit,
+          snapshotCommit,
+          workflowPath: key === 'b' ? workflowPath : undefined,
+          runId: 'old-' + key,
+          runCreatedAt: year + '-01-01T00:00:00Z',
+          outcome: 'completed',
+          test: { status: 'not-run', reason: 'unconfigured' },
+          standaloneLogs: [],
+        }),
+      );
+      git('add', 'report.json');
+      git('commit', '-qm', 'report');
+    }
+    const remote = (...args: string[]) => execFileSync('git', ['-C', workspaceDir, 'remote', ...args]);
+    remote('add', 'archive', project);
+    try {
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 640));
+      await window.getByRole('button', { name: '实验', exact: true }).click();
+      await window.getByRole('button', { name: '刷新实验' }).click();
+      const rows = window.getByRole('button', { name: /archive.*评分 · 未记录/ });
+      await expect(rows).toHaveCount(2);
+      await expect(rows.first()).toContainText(workflowPath);
+      await expect(rows.first().getByRole('time')).toBeInViewport();
+      await rows.first().click();
+      const details = window.getByRole('tabpanel', { name: '共享实验' });
+      await expect(details).toContainText(workflowPath);
+      expect(await details.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await rows.last().click();
+      await expect(details).toContainText('此记录未保存该信息');
+    } finally {
+      remote('remove', 'archive');
+      await fs.rm(project, { recursive: true, force: true });
+    }
+  });
 
   async function checkoutVersion(name: string): Promise<string> {
     await window.getByRole('button', { name: '版本', exact: true }).click();

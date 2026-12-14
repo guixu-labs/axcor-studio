@@ -11,6 +11,8 @@ import {
 } from '../shared/protocol';
 import { isTerminalRun, runEventKey } from '../shared/run';
 import { EVIDENCE_DIRTY_WORKSPACE } from '../shared/runEvidence';
+import type { LocalExperiment } from '../shared/runEvidence';
+import { ExperimentCatalog, LocalExperimentDetails } from './components/ExperimentCatalog';
 import type { SharedExperiment } from '../shared/sharedExperiment';
 import type { WorkspaceNode } from '../workspaceFiles';
 import {
@@ -64,6 +66,7 @@ const client = new WorkbenchExecutionClient();
 const parentDirectory = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 type ContentTab =
   | { kind: 'file' | 'run' | 'insight'; resource: string }
+  | { kind: 'localExperiment'; resource: string; record: LocalExperiment; returnTo?: string }
   | { kind: 'version'; resource: string; version: VersionSummary; returnTo?: string }
   | {
       kind: 'experiment';
@@ -136,7 +139,7 @@ export default function App(): JSX.Element {
     setContentTabs(previous => {
       const existing = previous.find(item => tabKey(item) === tabKey(tab));
       if (!existing) return [...previous, tab];
-      if (tab.kind !== 'version' && tab.kind !== 'experiment') return previous;
+      if (tab.kind !== 'version' && tab.kind !== 'experiment' && tab.kind !== 'localExperiment') return previous;
       const returnTo = activeTabKey === tabKey(tab) && 'returnTo' in existing ? existing.returnTo : tab.returnTo;
       return previous.map(item => (item === existing ? { ...tab, returnTo } : item));
     });
@@ -1008,6 +1011,17 @@ export default function App(): JSX.Element {
         ? activeNavigation
         : undefined;
   const sidebarEntry = navigationSchema.find(entry => entry.id === activeNavigation);
+  const openTeamExperiment = (remote: string, record: SharedExperiment) => {
+    if (!workspace) return;
+    openContentTab({
+      kind: 'experiment',
+      resource: JSON.stringify([workspace.id, remote, record.report.id]),
+      workspaceId: workspace.id,
+      remote,
+      record,
+      returnTo: activeTabKey,
+    });
+  };
   const sidebarViews: SidebarViews = {
     workbench: {
       actions: remote && !disconnected && (
@@ -1032,6 +1046,25 @@ export default function App(): JSX.Element {
         />
       ),
     },
+    experiments: {
+      body: (
+        <ExperimentCatalog
+          key={workspace?.id}
+          workspace={workspace}
+          messages={t}
+          open={entry => {
+            if ('local' in entry)
+              openContentTab({
+                kind: 'localExperiment',
+                resource: entry.local.experimentId,
+                record: entry.local,
+                returnTo: activeTabKey,
+              });
+            else openTeamExperiment(entry.remote, entry.record);
+          }}
+        />
+      ),
+    },
     versions: {
       body: (
         <WorkspaceVersionsPanel
@@ -1048,17 +1081,7 @@ export default function App(): JSX.Element {
               returnTo: activeTabKey,
             });
           }}
-          openExperiment={(remote, record) => {
-            if (!workspace) return;
-            openContentTab({
-              kind: 'experiment',
-              resource: JSON.stringify([workspace.id, remote, record.report.id]),
-              workspaceId: workspace.id,
-              remote,
-              record,
-              returnTo: activeTabKey,
-            });
-          }}
+          openExperiment={openTeamExperiment}
           checkout={checkoutToEditor}
           stage={() => withSavedWorkspace(target => window.workbench.stageWorkspaceChanges(target.id))}
           commit={(message, branch, tag) =>
@@ -1224,7 +1247,9 @@ export default function App(): JSX.Element {
                       ? tab.version.label
                       : tab.kind === 'experiment'
                         ? experimentTabTitle(tab.record, t)
-                        : t.insight;
+                        : tab.kind === 'localExperiment'
+                          ? t.catalog.personal + ' · ' + tab.record.runId.slice(0, 12)
+                          : t.insight;
               const title = tab.kind === 'file' ? tab.resource : run ? `${label} · ${run.id}` : label;
               const selected = key === activeTabKey;
               const dirty = tab.kind === 'file' && isFileDirty(tab.resource);
@@ -1391,6 +1416,25 @@ export default function App(): JSX.Element {
                       )}
                     </dl>
                   </article>
+                </section>
+              );
+            }
+            if (tab.kind === 'localExperiment') {
+              const { runId, runCreatedAt } = tab.record;
+              const original = runs.find(run => run.id === runId && run.createdAt === runCreatedAt);
+              return (
+                <section
+                  key={tabKey(tab)}
+                  hidden={activeTabKey !== tabKey(tab)}
+                  className="version-detail-pane"
+                  role="tabpanel"
+                  aria-label={t.catalog.personal}
+                >
+                  <LocalExperimentDetails
+                    messages={t}
+                    record={tab.record}
+                    openRun={original ? () => openContentTab({ kind: 'run', resource: runId }) : undefined}
+                  />
                 </section>
               );
             }

@@ -84,6 +84,7 @@ const executionBackend: ExecutionBackendBridge = {
   startRun: input => ipcRenderer.invoke('execution:start-run', input),
   listRuns: () => ipcRenderer.invoke('execution:list-runs'),
   getRun: runId => ipcRenderer.invoke('execution:get-run', runId),
+  listLocalExperiments: () => ipcRenderer.invoke('execution:list-local-experiments'),
   getRunEvidence: (runId, createdAt) => ipcRenderer.invoke('execution:get-run-evidence', runId, createdAt),
   listExperimentRemotes: () => ipcRenderer.invoke('execution:experiment-remotes'),
   previewExperiment: (runId, createdAt, remote) =>

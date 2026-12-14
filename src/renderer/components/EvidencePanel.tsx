@@ -108,14 +108,14 @@ function ExperimentCommit({
   );
 }
 
-function EvidenceReport({
+export function EvidenceReport({
   evidence,
   messages,
   onCommit,
 }: {
   evidence: RunEvidence;
   messages: Messages;
-  onCommit: (message: string) => Promise<void>;
+  onCommit?: (message: string) => Promise<void>;
 }): JSX.Element {
   const labels = messages.evidence;
   const [limit, setLimit] = useState(100);
@@ -141,7 +141,7 @@ function EvidenceReport({
           {labels.incomplete} {evidence.error}
         </p>
       )}
-      <ExperimentCommit evidence={evidence} messages={messages} onCommit={onCommit} />
+      {onCommit && <ExperimentCommit evidence={evidence} messages={messages} onCommit={onCommit} />}
       {evidence.test && <EvidenceTests test={evidence.test} labels={labels} />}
       {changes && (
         <div>
