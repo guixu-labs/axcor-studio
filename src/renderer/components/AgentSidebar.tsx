@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { isAgentWorkflow, type AgentEvent, type TurnStatus } from '../../shared/ideAgent';
+import { isAgentWorkflow, type AgentEvent, type AgentRun, type TurnStatus } from '../../shared/ideAgent';
 import { remoteWorkspaceLabel, type Workspace } from '../../shared/workspace';
 import { agentLabels } from './AgentSettingsPanel';
 import type { LocaleId } from '../i18n';
@@ -37,6 +37,12 @@ export function useAgentChat(
     setDraft('');
     const unsubscribe = window.ideAgent.subscribe((id, event) => {
       if (id !== active.current) return;
+      if (event.type === 'tool' && event.name === 'list_workflow_runs' && event.result === 'failed')
+        report(
+          english
+            ? 'Could not load workflow runs. Check the Axcor connection and retry.'
+            : '无法加载工作流运行记录，请检查 Axcor 连接后重试。',
+        );
       setLines(previous => {
         const last = previous.at(-1);
         if (last?.type === 'text' && event.type === 'text')
@@ -54,7 +60,7 @@ export function useAgentChat(
       }
       active.current = '';
     };
-  }, [setLines, remoteConnected]);
+  }, [setLines, remoteConnected, english, report]);
   async function send() {
     if (!workspaceId || active.current || !draft.trim()) return;
     const id = crypto.randomUUID();
@@ -93,11 +99,13 @@ export function useAgentChat(
 }
 export function AgentSidebar({
   chat,
+  openRun,
   workspace,
   english,
   settingsOpen,
   configure,
 }: {
+  openRun: (id: string) => void;
   chat: ReturnType<typeof useAgentChat>;
   workspace?: Workspace;
   english: boolean;
@@ -151,8 +159,8 @@ export function AgentSidebar({
           <p>
             {model
               ? english
-                ? 'Ask about your workspace environment.'
-                : '试着问「当前工作空间是什么环境？」'
+                ? 'Ask “What are my recent workflow runs?”'
+                : '试着问「最近有哪些运行？」'
               : english
                 ? 'Configure a model to start chatting.'
                 : '先配置模型，再向 Agent 提问。'}
@@ -163,6 +171,8 @@ export function AgentSidebar({
             <small key={index}>
               {line.name} · {english ? 'Stopped' : '已停止'}
             </small>
+          ) : line.type === 'tool' && line.name === 'list_workflow_runs' && line.state === 'done' ? (
+            <WorkflowRuns key={index} runs={JSON.parse(line.result!)} english={english} openRun={openRun} />
           ) : line.type === 'tool' ? (
             <small key={index}>
               {line.name} ·{' '}
@@ -212,6 +222,35 @@ export function AgentSidebar({
           </button>
         )}
       </footer>
+    </div>
+  );
+}
+
+function WorkflowRuns({
+  runs,
+  english,
+  openRun,
+}: {
+  runs: AgentRun[];
+  english: boolean;
+  openRun: (id: string) => void;
+}) {
+  return (
+    <div>
+      <small>list_workflow_runs · {runs.length}</small>
+      {!runs.length && (english ? 'No workflow runs in this workspace.' : '当前工作空间没有可见的工作流运行。')}
+      {runs.map((run, index) => (
+        <button className="agent-run" key={run.id} onClick={() => openRun(run.id)}>
+          <strong>
+            {index + 1}. {run.name}
+          </strong>
+          <span>
+            {run.id} · {run.status}
+          </span>
+          <span>{run.createdAt}</span>
+          <span>{english ? 'Open details' : '打开详情'} →</span>
+        </button>
+      ))}
     </div>
   );
 }

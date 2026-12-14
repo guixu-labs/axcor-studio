@@ -159,10 +159,6 @@ function createWorkbench(sender: WebContents): void {
 }
 
 app.whenReady().then(() => {
-  registerAgent(
-    () => workbenchWindow?.webContents,
-    () => workspaces.workspace,
-  );
   ipcMain.on('appearance:color-scheme', (event, scheme: unknown) => {
     if (event.sender !== workbenchWindow?.webContents || event.senderFrame !== event.sender.mainFrame) return;
     if (scheme === 'light' || scheme === 'dark') nativeTheme.themeSource = scheme;
@@ -233,13 +229,18 @@ app.whenReady().then(() => {
     splashWindow.destroy();
   });
   workspaces.register(sender => sender === workbenchWindow?.webContents, isRemoteChooser);
-  registerExecutionBackendIpc(
+  const evidence = registerExecutionBackendIpc(
     sender => sender === workbenchWindow?.webContents,
     input => workspaces.prepareRun(input),
     () => workspaces.insightTarget(),
     () => (workspaces.workspace?.kind === 'local' ? workspaces.workspace.root : undefined),
     () => workspaces.workflowVersionLookup(),
     (workDir, programRef, version) => workspaces.rememberWorkflowVersion(workDir, programRef, version),
+  );
+  registerAgent(
+    () => workbenchWindow?.webContents,
+    () => workspaces.workspace,
+    evidence,
   );
   ipcMain.handle('insight:show', (_event, path: string, bounds: InsightBounds, isDark: boolean) => {
     return showInsight(path, bounds, isDark, workspaces.insightTarget());

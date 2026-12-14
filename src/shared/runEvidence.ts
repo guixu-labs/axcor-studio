@@ -36,6 +36,7 @@ export interface RunEvidence {
   runId: string;
   runCreatedAt: string;
   workspaceRoot: string;
+  executionDirectory?: string;
   baselineAt: string;
   capturedAt?: string;
   outcome?: EvidenceRunOutcome;

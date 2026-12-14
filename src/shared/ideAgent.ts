@@ -22,3 +22,5 @@ export function isAgentWorkflow(value: unknown): value is string {
     value.split('/').every(part => part && part !== '.' && part !== '..')
   );
 }
+
+export type AgentRun = { id: string; name: string; status: string; createdAt: string };

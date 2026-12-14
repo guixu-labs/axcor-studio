@@ -1018,6 +1018,7 @@ export default function App(): JSX.Element {
       body: (
         <AgentSidebar
           chat={chat}
+          openRun={id => openContentTab({ kind: 'run', resource: id })}
           workspace={workspace}
           english={english}
           settingsOpen={settingsOpen}

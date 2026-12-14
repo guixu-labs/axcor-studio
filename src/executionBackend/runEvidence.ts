@@ -375,6 +375,7 @@ export class RunEvidenceCollector {
         runId: run.id,
         runCreatedAt: run.createdAt,
         workspaceRoot: capture.root,
+        executionDirectory: capture.directory,
         baselineAt: capture.baselineAt,
         state: 'collecting',
       };
