@@ -1,5 +1,6 @@
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import path from 'node:path';
+import type { RemoteEvidence } from './remoteEvidence';
 import { RunEvidenceCollector } from './runEvidence';
 import type { ExperimentShareConfirmation } from '../shared/sharedExperiment';
 import { git, listProjectGitRemotes } from '../workflowCheckout';
@@ -16,7 +17,7 @@ import {
 } from '../observability/experimentInsight';
 import type { ProviderKeyInput } from '../shared/executionBackendIpc';
 import { ExecutionBackendApiError } from './api';
-import type { CreateRunInput, WorkflowVersion } from '../shared/protocol';
+import type { CreateRunInput, Run, WorkflowVersion } from '../shared/protocol';
 import { importWorkflow } from '../observability/workflowImport';
 import { probeInsight } from '../observability/insightService';
 import type { InsightTarget } from '../observability/insightView';
@@ -66,6 +67,7 @@ export function registerExecutionBackendIpc(
   localWorkspaceRoot: () => string | undefined,
   workflowVersionLookup: () => NonNullable<Parameters<typeof getRun>[1]>,
   rememberWorkflowVersion: (workDir: string, programRef: string, version: WorkflowVersion) => Promise<void>,
+  remoteEvidence: () => RemoteEvidence,
 ): void {
   const evidence = new RunEvidenceCollector(path.join(app.getPath('userData'), 'run-evidence'), async id =>
     isRemoteBackend() ? undefined : getWorkflowRunDetails(id),
@@ -78,24 +80,33 @@ export function registerExecutionBackendIpc(
   };
   ipcMain.handle('execution:list-local-experiments', event => {
     guard(event);
+    if (isRemoteBackend()) return remoteEvidence().list();
     const root = localWorkspaceRoot();
-    return root && !isRemoteBackend() ? evidence.listExperiments(root) : [];
+    return root ? evidence.listExperiments(root) : [];
   });
   ipcMain.handle('execution:get-run-evidence', (event, runId: string, createdAt: string) => {
     guard(event);
+    if (isRemoteBackend()) return remoteEvidence().read(runId, createdAt);
     const root = localWorkspaceRoot();
     return root ? evidence.read(root, runId, createdAt) : undefined;
   });
+  ipcMain.handle('execution:save-experiment', (event, runId: string, createdAt: string) => {
+    guard(event);
+    if (isRemoteBackend()) return remoteEvidence().save(runId, createdAt);
+    throw new Error('No remote workspace is connected.');
+  });
   ipcMain.handle('execution:retry-experiment', (event, runId: string, createdAt: string) => {
     guard(event);
+    if (isRemoteBackend()) return remoteEvidence().retry(runId, createdAt);
     const root = localWorkspaceRoot();
-    if (!root || isRemoteBackend()) throw new Error('Experiment recovery requires a local workspace.');
+    if (!root) throw new Error('Experiment recovery requires a local workspace.');
     return evidence.retryExperiment(root, runId, createdAt);
   });
   ipcMain.handle('execution:commit-experiment', (event, runId: string, createdAt: string, message: string) => {
     guard(event);
+    if (isRemoteBackend()) return remoteEvidence().commit(runId, createdAt, message);
     const root = localWorkspaceRoot();
-    if (!root || isRemoteBackend()) throw new Error('Experiment commits require a local workspace.');
+    if (!root) throw new Error('Experiment commits require a local workspace.');
     return evidence.commitExperiment(root, runId, createdAt, message);
   });
   function experimentWorkspace(): string {
@@ -232,6 +243,7 @@ export function registerExecutionBackendIpc(
   ipcMain.handle('execution:start-run', async (_event, input: CreateRunInput) => {
     const prepared = await prepareRun(input);
     const remote = isRemoteBackend();
+    if (remote && prepared.evidence) return remoteEvidence().start(prepared, rememberWorkflowVersion);
     try {
       if (prepared.evidence) {
         const sameLocalWorkspace = (): boolean =>
@@ -261,10 +273,16 @@ export function registerExecutionBackendIpc(
       throw error;
     }
   });
-  ipcMain.handle('execution:list-runs', () => listRuns(workflowVersionLookup()));
+  ipcMain.handle('execution:list-runs', async () => {
+    const directories = isRemoteBackend() ? new Map<Run, string>() : undefined;
+    const runs = await listRuns(workflowVersionLookup(), directories);
+    if (directories) await remoteEvidence().recover(directories);
+    return runs;
+  });
   ipcMain.handle('execution:get-run', (_event, runId: string) => getRun(runId, workflowVersionLookup()));
   ipcMain.handle('execution:stop-run', async (_event, runId: string) => {
     const root = localWorkspaceRoot();
+    if (isRemoteBackend() && isSessionRun(runId) && (await remoteEvidence().endSession(runId))) return;
     if (root && !isRemoteBackend() && isSessionRun(runId)) {
       const session = await getSessionRunDetails(runId);
       if (

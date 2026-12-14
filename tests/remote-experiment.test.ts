@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+
+test(
+  'remote experiment survives helper restart and Git GC with acceptance output and pre-test diff',
+  { skip: process.platform === 'win32' },
+  async t => {
+    const root = await mkdtemp(path.join(await realpath(tmpdir()), 'studio-experiment-'));
+    const home = await mkdtemp(path.join(await realpath(tmpdir()), 'studio-home-'));
+    t.after(async () => {
+      for (const dir of [root, home]) await rm(dir, { recursive: true, force: true });
+    });
+    const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
+    git('init', '-q');
+    git('config', 'user.name', 'Test');
+    git('config', 'user.email', 'test@example.org');
+    await writeFile(path.join(root, 'workflow.yml'), 'name: test');
+    git('add', '.');
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'first');
+    const source = git('rev-parse', 'HEAD');
+    const run = { runId: 'same', runCreatedAt: '2026-10-01' };
+    const experiments = await readFile('remote/experiments.py', 'utf8');
+    const helper = (await readFile('remote/axcor-workspace-helper', 'utf8')).replace(
+      '# EXPERIMENTS',
+      () => experiments,
+    );
+    function request(action: string, fields = {}) {
+      const input = [
+        { action: 'open', root },
+        { action: 'experiment', operation: action, environment: 'ssh', scope: 'fixture', ...run, ...fields },
+      ];
+      const reply = JSON.parse(
+        execFileSync('python3', ['-c', helper, '--stdio'], {
+          input: input.map(row => JSON.stringify(row) + '\n').join(''),
+          env: { ...process.env, HOME: home },
+          encoding: 'utf8',
+        })
+          .trim()
+          .split('\n')[1],
+      );
+      assert.ok(!reply.error, reply.error);
+      return reply.value;
+    }
+    const manual = request('save', { environment: 'docker', status: 'completed' });
+    assert.equal(manual.executionEnvironment, 'docker');
+    assert.equal(manual.snapshotTree, undefined);
+    assert.equal(request('save', { environment: 'docker' }).experimentId, manual.experimentId);
+    const started = request('prepare', { path: 'workflow.yml', command: 'echo testing; echo test > accepted' });
+    await writeFile(path.join(started.directory, 'generated'), 'output');
+    request('recover', { runs: [{ ...run, directory: started.directory, runtime: 'workflow' }] });
+    assert.equal(request('read').state, 'collecting');
+    request('finish', { directory: started.directory, outcome: 'completed' });
+    let report = request('read');
+    for (let i = 0; i < 60 && report.state === 'collecting'; i++) {
+      await delay(100);
+      report = request('read');
+    }
+    assert.equal(report.state, 'ready', report.error);
+    assert.equal(report.test.output, 'testing\n');
+    assert.deepEqual(
+      report.changes.map((change: { path: string }) => change.path),
+      ['generated'],
+    );
+    assert.match(report.changes[0].diff, /\+output/);
+    assert.equal(report.sourceCommit, source);
+    assert.equal(request('list').length, 1);
+    assert.equal(request('read', { scope: 'another' }), null);
+    assert.equal(git('worktree', 'list', '--porcelain').includes(started.directory), false);
+    assert.equal(git('branch', '--list', 'experiments/*'), '');
+    const session = { runId: 'session' };
+    const sandbox = request('prepare', { command: 'echo once >> counter' });
+    request('register', { ...session, token: sandbox.token });
+    const sessionId = request('read', session).experimentId;
+    assert.equal(request('read', session).state, 'awaiting-end');
+    const blocked = path.join(root, '.git', 'refs', 'axcor', 'experiments', sessionId);
+    await writeFile(blocked, 'locked');
+    request('finish', { ...session, directory: sandbox.directory, outcome: 'completed' });
+    assert.equal(request('read', session).retryable, true);
+    assert.equal(await readFile(path.join(sandbox.directory, 'counter'), 'utf8'), 'once\n');
+    await rm(blocked);
+    request('retry', session);
+    const retried = request('read', session);
+    assert.equal(retried.experimentId, sessionId);
+    assert.equal(retried.sessionEnded, true);
+    assert.equal(git('show', retried.snapshotTree + ':counter'), 'once');
+    assert.equal(git('worktree', 'list').includes(sandbox.directory), false);
+    git('gc', '--prune=now');
+    const saved = request('commit', { message: 'restore' });
+    assert.equal(git('show', saved.experiment.commit + ':accepted'), 'test');
+    assert.equal(git('rev-parse', saved.experiment.commit + '^'), source);
+  },
+);

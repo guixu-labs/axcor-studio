@@ -846,7 +846,7 @@ export default function App(): JSX.Element {
   const startRun = async (): Promise<void> => {
     if (!workspace) return;
     if (changingWorkspace.current || runInFlight.current || disconnected || reviewRuns) return;
-    const isolated = exclusiveRun && workspace.kind === 'local';
+    const isolated = exclusiveRun;
     const programPath = runProgramPath.trim() || defaultProgramPath;
     if (runtime === 'workflow' && !programPath) {
       reportError(t.workflowFileRequired, t.runStartFailed);
@@ -1114,7 +1114,7 @@ export default function App(): JSX.Element {
           onRun={startRun}
           runDisabled={!workspace || disconnected || startingRun || reviewRuns || checkingOut}
           evidenceConfig={
-            workspace?.kind === 'local'
+            workspace
               ? {
                   enabled: exclusiveRun,
                   testCommand,
@@ -1357,7 +1357,8 @@ export default function App(): JSX.Element {
                     openingInsight={openingInsight}
                     run={run}
                     events={eventsByRun[run.id] ?? []}
-                    evidenceActive={workspace?.kind === 'local' ? activeTabKey === tabKey(tab) : undefined}
+                    allowSave={remote}
+                    evidenceActive={workspace && !disconnected ? activeTabKey === tabKey(tab) : undefined}
                     onEvaluate={
                       workspace?.kind === 'local'
                         ? async onProgress => {

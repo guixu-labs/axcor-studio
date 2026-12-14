@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { stopAllExecutionPolls } from './executionBackend/events';
-import { setRemoteBackend } from './executionBackend/http';
+import { RemoteEvidence } from './executionBackend/remoteEvidence';
+import { executionWorkspaceSignal, setRemoteBackend } from './executionBackend/http';
 import type { CreateRunInput, WorkflowVersion } from './shared/protocol';
 import {
   DEFAULT_REMOTE_INSIGHT_PORT,
@@ -176,6 +177,28 @@ export class WorkspaceManager {
     });
   }
 
+  private collector?: { signal: AbortSignal; id: string; value: RemoteEvidence };
+
+  remoteEvidence(): RemoteEvidence {
+    const workspace = this.current;
+    if (workspace?.kind !== 'ssh') throw new Error('Open a remote workspace first.');
+    const { id, root, config } = workspace;
+    const signal = executionWorkspaceSignal();
+    if (this.collector?.signal === signal && this.collector.id === id) return this.collector.value;
+    const value = new RemoteEvidence(root, (operation, fields) => {
+      signal.throwIfAborted();
+      this.assertCurrent(id);
+      return this.remote(id, 'experiment', {
+        operation,
+        ...fields,
+        environment: config.container ? 'docker' : 'ssh',
+        scope: [config.host, config.sshPort, config.container?.id],
+      });
+    });
+    this.collector = { signal, id, value };
+    return value;
+  }
+
   private async remote<T>(id: string, action: string, fields?: Record<string, unknown>): Promise<T> {
     const session = this.ssh;
     if (!session?.connected) throw new Error('SSH workspace is disconnected. Reconnect and retry.');
@@ -214,8 +237,8 @@ export class WorkspaceManager {
     if (this.changing) throw new Error('Workspace connection is busy.');
     const workspace = input.workspaceId ? this.assertCurrent(input.workspaceId) : this.current;
     if (input.evidence) {
-      if (workspace?.kind !== 'local' || !input.workspaceId) {
-        throw new Error('Run evidence requires a local workspace.');
+      if (!workspace || !input.workspaceId) {
+        throw new Error('Run evidence requires a workspace.');
       }
       return { ...input, workspacePath: workspace.root };
     }
@@ -436,8 +459,7 @@ export class WorkspaceManager {
             throw new Error('Git remote sync requires a local project clone.');
           }
           if (kind === 'local-experiment') {
-            if (workspace.kind !== 'local' || !/^[a-f0-9]{40,64}$/.test(name))
-              throw new Error('Select a local experiment snapshot.');
+            if (!/^[a-f0-9]{40,64}$/.test(name)) throw new Error('Select a local experiment snapshot.');
             experimentCommit = name;
           }
           if (kind === 'shared-experiment') {

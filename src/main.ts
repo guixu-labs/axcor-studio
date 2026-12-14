@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, nativeTheme, screen, type WebContents } fr
 import path from 'node:path';
 import sshAskpass from '../remote/ssh-askpass.sh?raw';
 import dockerRelay from '../remote/docker-relay.py?raw';
+import experiments from '../remote/experiments.py?raw';
 import workspaceHelper from '../remote/axcor-workspace-helper?raw';
 import helperBootstrap from '../remote/workspace-helper-bootstrap.py?raw';
 import started from 'electron-squirrel-startup';
@@ -34,7 +35,7 @@ let selectedRemoteWorkspace: RemoteWorkspaceConfig | undefined;
 let workbenchWindow: BrowserWindow | undefined;
 let quitting = false;
 const workspaces = new WorkspaceManager(
-  { helper: workspaceHelper, helperBootstrap, dockerRelay, sshAskpass },
+  { helper: workspaceHelper.replace('# EXPERIMENTS', () => experiments), helperBootstrap, dockerRelay, sshAskpass },
   id => {
     if (workbenchWindow && !workbenchWindow.isDestroyed()) {
       workbenchWindow.webContents.send('workspace:disconnected', id);
@@ -235,6 +236,7 @@ app.whenReady().then(() => {
     () => (workspaces.workspace?.kind === 'local' ? workspaces.workspace.root : undefined),
     () => workspaces.workflowVersionLookup(),
     (workDir, programRef, version) => workspaces.rememberWorkflowVersion(workDir, programRef, version),
+    () => workspaces.remoteEvidence(),
   );
   ipcMain.handle('insight:show', (_event, path: string, bounds: InsightBounds, isDark: boolean) => {
     return showInsight(path, bounds, isDark, workspaces.insightTarget());

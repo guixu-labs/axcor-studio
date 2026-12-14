@@ -368,7 +368,7 @@ def checkout_workspace_version(root_path, kind, name):
     elif kind == 'tag':
         ref = 'refs/tags/' + name
         checkout_git(root_path, 'show-ref', '--verify', ref)
-    elif kind == 'commit' and re.fullmatch(r'(?:[a-f0-9]{40}|[a-f0-9]{64})', name):
+    elif kind in ('commit', 'local-experiment') and re.fullmatch(r'(?:[a-f0-9]{40}|[a-f0-9]{64})', name):
         ref = name
     else:
         raise ValueError('Invalid Git version.')
@@ -387,7 +387,9 @@ def checkout_workspace_version(root_path, kind, name):
 
     def workspace_at(directory):
         directory = os.path.realpath(directory)
-        if os.path.commonpath([directory, evidence_root]) == evidence_root:
+        captures = os.path.realpath(os.path.expanduser('~/.local/state/axcor-studio/experiments'))
+        if (os.path.commonpath([directory, evidence_root]) == evidence_root
+                or os.path.commonpath([directory, captures]) == captures):
             return None
         target = os.path.join(directory, prefix) if prefix else directory
         if not os.path.isdir(target) or os.path.realpath(target) != target:
@@ -404,6 +406,8 @@ def checkout_workspace_version(root_path, kind, name):
         return target
 
     def find_existing():
+        if kind == 'local-experiment':
+            return None
         candidates = []
         wanted = 'branch ' + ref if kind == 'branch' else 'HEAD ' + commit
         for entry in checkout_git(repo, 'worktree', 'list', '--porcelain', '-z').split('\0\0'):
@@ -493,8 +497,18 @@ def commit_workspace_version(root_path, message, branch, tag):
     return {}
 
 
+# EXPERIMENTS
+
+
 def dispatch(root, root_path, request):
     action = request['action']
+    if action == 'experiment':
+        try:
+            return experiment(root_path, request)
+        except subprocess.CalledProcessError as error:
+            raise ValueError(os.fsdecode(error.stderr[-4096:]).strip() or 'Experiment Git operation failed.')
+        except subprocess.TimeoutExpired:
+            raise ValueError('The experiment Git operation timed out.')
     if action in ('insight-start', 'insight-state', 'controller-start', 'controller-state'):
         return remote_service(action, request['port'])
     if action in ('open', 'root'):

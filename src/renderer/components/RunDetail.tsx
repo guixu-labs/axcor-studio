@@ -14,6 +14,7 @@ interface RunDetailProps {
   active: boolean;
   run: Run;
   events: RunEvent[];
+  allowSave?: boolean;
   onCheckout: (runId: string, createdAt: string) => Promise<void>;
   evidenceActive?: boolean;
   onStop: () => Promise<void>;
@@ -212,6 +213,7 @@ export function RunDetail({
   active,
   run,
   events,
+  allowSave,
   evidenceActive,
   onCheckout,
   onStop,
@@ -233,7 +235,7 @@ export function RunDetail({
   const [sessionActionPending, setSessionActionPending] = useState(false);
   const isSession = run.runtimeId === 'session';
   const isPaused = run.status === 'paused';
-  const { report, retryExperiment } = useRunEvidence(run, evidenceActive);
+  const { report, saveExperiment, canSave, saving, retryExperiment } = useRunEvidence(run, evidenceActive);
   const awaitingEnd = isSession && report?.state === 'awaiting-end';
   const stopLabel = awaitingEnd ? messages.evidence.endSession : labels.stop;
   const stopDisabled = (isTerminalRun(run) && !awaitingEnd) || report?.sessionEnded;
@@ -292,6 +294,16 @@ export function RunDetail({
               onClick={() => setOverview(value => !value)}
             >
               {labels.overview}
+            </button>
+          )}
+          {allowSave && canSave && (isSession || isTerminalRun(run)) && (
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={offline || saving}
+              onClick={() => void saveExperiment()}
+            >
+              {saving ? messages.evidence.experimentSaving : messages.evidence.saveExperiment}
             </button>
           )}
           {onEvaluate && run.graphRun && isTerminalRun(run) && (

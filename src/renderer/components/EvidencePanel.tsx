@@ -68,7 +68,9 @@ function ExperimentActions({
       >
         {messages.sharedExperiment.checkout}
       </button>
-      <ShareExperimentButton runId={evidence.runId} createdAt={evidence.runCreatedAt} messages={messages} />
+      {!evidence.executionEnvironment && (
+        <ShareExperimentButton runId={evidence.runId} createdAt={evidence.runCreatedAt} messages={messages} />
+      )}
     </div>
   );
 }
@@ -90,6 +92,7 @@ export function EvidenceReport({
   const { changes } = evidence;
   return (
     <>
+      {evidence.manual && <strong role="status">{labels.manualSaved}</strong>}
       {evidence.capturedAt && (
         <dl className="evidence-event-metadata">
           <div>
@@ -166,8 +169,11 @@ export function useRunEvidence(run: Run, active = false) {
   const [report, setReport] = useState<RunEvidence>();
   const reportError = useReportError();
   const { id, createdAt } = run;
+  const [loaded, setLoaded] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    setLoaded(false);
     if (!active) return;
     let cancelled = false;
     let lastReadError: string | undefined;
@@ -178,7 +184,13 @@ export function useRunEvidence(run: Run, active = false) {
         if (cancelled) return;
         lastReadError = undefined;
         setReport(evidence);
-        if (evidence?.retryable && evidence.error) reportError(evidence.error);
+        setLoaded(true);
+        if (
+          evidence?.state === 'incomplete' &&
+          evidence.error &&
+          (evidence.retryable || evidence.executionEnvironment)
+        )
+          reportError(evidence.error);
         if (evidence?.state === 'collecting' || evidence?.state === 'awaiting-end') {
           timer = setTimeout(() => void refresh(), 1000);
         }
@@ -199,6 +211,18 @@ export function useRunEvidence(run: Run, active = false) {
 
   return {
     report: report?.runId === id && report.runCreatedAt === createdAt ? report : undefined,
+    canSave: loaded && !report,
+    saving,
+    saveExperiment: async () => {
+      setSaving(true);
+      try {
+        setReport(await window.executionBackend.saveExperiment(id, createdAt));
+      } catch (error) {
+        reportError(error);
+      } finally {
+        setSaving(false);
+      }
+    },
     retryExperiment: async () => {
       const updated = await window.executionBackend.retryExperiment(id, createdAt);
       setReport(updated);
