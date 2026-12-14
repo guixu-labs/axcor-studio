@@ -682,11 +682,12 @@ export default function App(): JSX.Element {
   };
   const checkoutToEditor = (
     kind: WorkspaceVersionKind,
-    name: string,
+    version: string | (() => Promise<string>),
     remote?: string,
     expectedCommit?: string,
   ): Promise<void> =>
     withSavedWorkspace(async target => {
+      const name = typeof version === 'string' ? version : await version();
       const next = await window.workbench.checkoutVersion(target.id, kind, name, remote, expectedCommit);
       if (next.id === target.id) {
         setActiveNavigation('workbench');
@@ -716,6 +717,16 @@ export default function App(): JSX.Element {
         );
         if (exists) openContentTab({ kind: 'file', resource: file });
       }
+    });
+  const checkoutExperiment = (runId: string, createdAt: string) =>
+    checkoutToEditor('local-experiment', async () => {
+      const saved = await window.executionBackend.commitExperiment(
+        runId,
+        createdAt,
+        t.evidence.experimentDefaultMessage + ' ' + runId,
+      );
+      if (saved.experiment?.state !== 'committed') throw new Error(t.evidence.experimentUnavailable);
+      return saved.experiment.commit;
     });
   const expandWorkspaceDirectory = (path: string): void => {
     const target = currentWorkspace.current;
@@ -1338,6 +1349,7 @@ export default function App(): JSX.Element {
                   aria-label={run.workflowId}
                 >
                   <RunDetail
+                    onCheckout={checkoutExperiment}
                     active={activeTabKey === tabKey(tab)}
                     offline={disconnected}
                     openingInsight={openingInsight}
@@ -1468,6 +1480,7 @@ export default function App(): JSX.Element {
                   aria-label={t.catalog.personal}
                 >
                   <LocalExperimentDetails
+                    onCheckout={checkoutExperiment}
                     messages={t}
                     record={tab.record}
                     openRun={original ? () => openContentTab({ kind: 'run', resource: runId }) : undefined}

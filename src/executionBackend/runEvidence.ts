@@ -331,7 +331,13 @@ export class RunEvidenceCollector {
     return records;
   }
 
-  async commitExperiment(root: string, runId: string, createdAt: string, message: string): Promise<RunEvidence> {
+  async commitExperiment(
+    root: string,
+    runId: string,
+    createdAt: string,
+    message: string,
+    preview = false,
+  ): Promise<RunEvidence> {
     const key = this.key(await fs.realpath(root), runId, createdAt);
     if (this.savingExperiments.has(key)) throw new Error('The experiment commit is already in progress.');
     this.savingExperiments.add(key);
@@ -342,8 +348,9 @@ export class RunEvidenceCollector {
         throw new Error('This run does not have a saved Git tree to commit.');
       }
       const { repository, baseCommit } = evidence.experiment;
-      const committed = await createExperimentCommit(repository, key, baseCommit, runId, createdAt, message);
+      const committed = await createExperimentCommit(repository, key, baseCommit, runId, createdAt, message, preview);
       const updated: RunEvidence = { ...evidence, experiment: { state: 'committed', ...committed } };
+      if (preview) return updated;
       await this.save(key, updated);
       this.active.delete(key);
       await releaseExperimentTree(repository, key).catch(error => console.error('[evidence] cleanup failed', error));
@@ -372,10 +379,9 @@ export class RunEvidenceCollector {
     confirmation?: ExperimentShareConfirmation,
   ) {
     const canonical = await fs.realpath(root);
-    const evidence = await this.read(canonical, runId, createdAt);
-    if (!evidence || evidence.experiment?.state !== 'committed') {
-      throw new Error('Save the local experiment before sharing it.');
-    }
+    const message = 'Record experiment run ' + runId;
+    const evidence = await this.commitExperiment(canonical, runId, createdAt, message, true);
+    if (evidence.experiment?.state !== 'committed') throw new Error('Missing experiment snapshot.');
     const id = this.key(canonical, runId, createdAt);
     let workflowPath = evidence.workflowPath;
     if (!workflowPath && !evidence.sessionEnded) {
@@ -387,7 +393,13 @@ export class RunEvidenceCollector {
     }
     const preview = await previewSharedExperiment(canonical, remote, evidence, id, workflowPath, confirmation);
     if (!currentWorkspace()) throw new Error('The active workspace changed.');
-    return confirmation === undefined ? preview : publishSharedExperiment(canonical, remote, preview, confirmation);
+    if (confirmation === undefined) return preview;
+    if (confirmation.fingerprint !== preview.fingerprint) throw new Error('Review the updated sharing preview.');
+    const saved = await this.commitExperiment(canonical, runId, createdAt, message);
+    if (saved.experiment?.state !== 'committed' || saved.experiment.commit !== preview.report.snapshotCommit)
+      throw new Error('The experiment changed during sharing.');
+    if (!currentWorkspace()) throw new Error('The active workspace changed.');
+    return publishSharedExperiment(canonical, remote, preview, confirmation);
   }
 
   close(): void {

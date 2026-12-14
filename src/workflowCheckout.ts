@@ -118,6 +118,8 @@ export async function retainExperimentTree(worktree: GitWorktree, key: string, b
   return tree;
 }
 
+const previewRef = (key: string): string => 'refs/axcor/experiment-previews/' + key;
+
 export async function createExperimentCommit(
   repository: string,
   key: string,
@@ -125,6 +127,7 @@ export async function createExperimentCommit(
   runId: string,
   createdAt: string,
   message: string,
+  preview = false,
 ): Promise<{ branch: string; commit: string }> {
   if (
     typeof message !== 'string' ||
@@ -139,19 +142,22 @@ export async function createExperimentCommit(
   const ref = 'refs/heads/' + branch;
   const tree = await git(repository, ['rev-parse', '--verify', experimentRef(key) + '^{tree}']);
   const marker = 'Axcor-Experiment: ' + key;
-  const existing = await git(repository, ['rev-parse', '--verify', '--quiet', ref]).catch(
-    (error: { code?: number }) => {
-      if (error.code === 1) return undefined;
-      throw error;
-    },
-  );
-  if (existing) {
-    const record = await git(repository, ['show', '-s', '--format=%T%n%P%n%B', existing]);
-    const [existingTree, parent] = record.split('\n', 2);
-    if (existingTree !== tree || parent !== baseCommit || !record.trimEnd().endsWith('\n' + marker)) {
-      throw new Error('The experiment branch already points to a different commit.');
+  for (const candidate of [ref, previewRef(key)]) {
+    const existing = await git(repository, ['rev-parse', '--verify', '--quiet', candidate]).catch(
+      (error: { code?: number }) => {
+        if (error.code === 1) return undefined;
+        throw error;
+      },
+    );
+    if (existing) {
+      const record = await git(repository, ['--no-replace-objects', 'show', '-s', '--format=%T%n%P%n%B', existing]);
+      const [existingTree, parent] = record.split('\n', 2);
+      if (existingTree !== tree || parent !== baseCommit || !record.trimEnd().endsWith('\n' + marker)) {
+        throw new Error('The experiment branch already points to a different commit.');
+      }
+      if (!preview && candidate !== ref) await git(repository, ['update-ref', '--create-reflog', ref, existing, '']);
+      return { branch, commit: existing };
     }
-    return { branch, commit: existing };
   }
 
   const commit = await git(repository, [
@@ -164,11 +170,12 @@ export async function createExperimentCommit(
     '-m',
     `Run: ${JSON.stringify(runId)}\nRun created: ${JSON.stringify(createdAt)}\n${marker}`,
   ]);
-  await git(repository, ['update-ref', '--create-reflog', ref, commit, '']);
+  await git(repository, ['update-ref', '--create-reflog', preview ? previewRef(key) : ref, commit, '']);
   return { branch, commit };
 }
 
 export async function releaseExperimentTree(repository: string, key: string): Promise<void> {
+  await git(repository, ['update-ref', '-d', previewRef(key)]);
   await git(repository, ['update-ref', '-d', experimentRef(key)]);
   await git(repository, ['update-ref', '-d', 'refs/axcor/experiment-sources/' + key]);
 }
