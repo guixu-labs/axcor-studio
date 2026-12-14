@@ -88,7 +88,7 @@ export interface ExecutionBackendBridge {
   startRun(input: CreateRunInput): Promise<Run>;
   listRuns(): Promise<Run[]>;
   getRun(runId: string): Promise<Run>;
-  listLocalExperiments(): Promise<LocalExperiment[]>;
+  listLocalExperiments(summariesOnly?: boolean): Promise<LocalExperiment[]>;
   getRunEvidence(runId: string, createdAt: string): Promise<RunEvidence | undefined>;
   listExperimentRemotes(): Promise<string[]>;
   previewExperiment(

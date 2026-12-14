@@ -1,4 +1,6 @@
+import { ExperimentSummary } from './OfflineExperiments';
 import { ExperimentScore, scoreLabel } from './ExperimentScore';
+import { cacheSummaries, readSummaries } from '../workbench/experimentCache';
 import { ExperimentFilters } from './ExperimentFilters';
 import { ExperimentNotes, experimentNotes, useNotesRevision, localRunTime } from './ExperimentNotes';
 import { useEffect, useState } from 'react';
@@ -43,7 +45,7 @@ async function loadCatalog(workspace: Workspace, refresh: boolean, reportError: 
     return [];
   });
   for (const record of local) entries.push({ local: record });
-  if (workspace.kind === 'ssh') return { entries, unreadable };
+
   const { id } = workspace;
   const versions = await window.workbench.listVersions(id).catch(reportError);
   for (const { name } of versions?.remotes ?? []) {
@@ -72,18 +74,36 @@ export function ExperimentCatalog({
   const labels = messages.catalog;
   const reportError = useReportError();
   const [refresh, setRefresh] = useState(0);
-  const [result, setResult] = useState<Awaited<ReturnType<typeof loadCatalog>>>();
+  const [cache, setCache] = useState(() =>
+    workspace?.kind === 'ssh' ? readSummaries(localStorage, workspace.id) : undefined,
+  );
+  const [localResult, setResult] = useState<Awaited<ReturnType<typeof loadCatalog>>>();
+  const result =
+    workspace?.kind === 'ssh'
+      ? cache && { entries: cache.records.map((local): CatalogEntry => ({ local })), unreadable: [] as string[] }
+      : localResult;
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!workspace || (workspace.kind === 'ssh' && !workspace.connected)) return;
+    if (!workspace || (workspace.kind === 'ssh' && !workspace.connected)) {
+      setBusy(false);
+      return;
+    }
     let current = true;
     setBusy(true);
-    void loadCatalog(workspace, refresh > 0, error => {
+    const fail = (error: unknown) => {
       if (current) reportError(error);
-    })
-      .then(data => {
+    };
+    const load = async () => {
+      if (workspace.kind === 'ssh') {
+        const records = await window.executionBackend.listLocalExperiments(true);
+        if (current) setCache(cacheSummaries(localStorage, workspace, records));
+      } else {
+        const data = await loadCatalog(workspace, refresh > 0, fail);
         if (current) setResult(data);
-      })
+      }
+    };
+    void load()
+      .catch(fail)
       .finally(() => {
         if (current) setBusy(false);
       });
@@ -104,6 +124,12 @@ export function ExperimentCatalog({
       >
         {busy ? messages.sharedExperiment.loading : labels.refresh}
       </button>
+      {workspace.kind === 'ssh' && !workspace.connected && <p className="sidebar-notice">{labels.offline}</p>}
+      {cache && (
+        <p className="sidebar-notice">
+          {labels.synced} · <time dateTime={cache.syncedAt}>{localRunTime(cache.syncedAt)}</time>
+        </p>
+      )}
       {result && !result.entries.length && !result.unreadable.length && (
         <p className="sidebar-notice">{labels.empty}</p>
       )}
@@ -125,12 +151,17 @@ export function ExperimentCatalog({
               timestamp: Date.parse(record.runCreatedAt),
               workflow: record.workflowPath || labels.missing,
               source: 'local' in entry ? source : entry.remote,
-              acceptance: record.test ? acceptanceStatus(record.test, messages.evidence) : labels.missing,
               score: JSON.stringify(record.scoreSnapshot, (_, value) =>
                 value && typeof value === 'object' && !Array.isArray(value)
                   ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
                   : value,
               ),
+              acceptance:
+                'local' in entry && entry.local.summary?.status
+                  ? messages.evidence.testStatus[entry.local.summary.status]
+                  : record.test
+                    ? acceptanceStatus(record.test, messages.evidence)
+                    : labels.missing,
               evaluation: record.scoreSnapshot
                 ? record.scoreSnapshot.review === 'none'
                   ? messages.workflowScore.rule
@@ -139,8 +170,8 @@ export function ExperimentCatalog({
             };
           })}
         >
-          {({ entry, name, tags, snapshot, key }) => {
-            const { scoreSnapshot, runCreatedAt, test, sourceCommit, standaloneLogs } = metadata(entry);
+          {({ entry, name, tags, snapshot, key, acceptance }) => {
+            const { scoreSnapshot, runCreatedAt, sourceCommit, standaloneLogs } = metadata(entry);
             const local = 'local' in entry;
             const changes = local ? entry.local.changes : entry.record.changes;
             return (
@@ -165,7 +196,7 @@ export function ExperimentCatalog({
                 </small>
                 <small className="experiment-row-status">
                   <span>
-                    {messages.evidence.tests} · {test ? acceptanceStatus(test, messages.evidence) : labels.missing}
+                    {messages.evidence.tests} · {acceptance}
                   </span>
                   <code title={sourceCommit}>{sourceCommit?.slice(0, 8) || labels.missing}</code>
                 </small>
@@ -183,7 +214,12 @@ export function ExperimentCatalog({
                 <small className="experiment-row-status">
                   <span>{scoreLabel(scoreSnapshot, messages)}</span>
                   <span>
-                    {labels.artifacts} · {changes ? changes.length + (standaloneLogs?.length ?? 0) : labels.missing}
+                    {labels.artifacts} ·{' '}
+                    {changes
+                      ? changes.length + (standaloneLogs?.length ?? 0)
+                      : local && entry.local.summary?.artifacts !== undefined
+                        ? entry.local.summary.artifacts
+                        : labels.missing}
                   </span>
                 </small>
               </button>
@@ -202,7 +238,67 @@ export function ExperimentCatalog({
   );
 }
 
-export function LocalExperimentDetails({
+export function LocalExperimentDetails(
+  props: Parameters<typeof ExperimentDetail>[0] & { offline: boolean; active: boolean },
+) {
+  const { record, offline, active, messages } = props;
+  const [full, setFull] = useState<LocalExperiment>();
+  const [retry, setRetry] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const reportError = useReportError();
+  useEffect(() => {
+    if (!record.summary || offline || !active) {
+      setFull(undefined);
+      return;
+    }
+    let current = true;
+    setFailed(false);
+    setFull(undefined);
+    void window.executionBackend
+      .getRunEvidence(record.runId, record.runCreatedAt)
+      .then(data => {
+        if (!current) return;
+        if (
+          !data ||
+          data.experimentId !== record.experimentId ||
+          data.runId !== record.runId ||
+          data.runCreatedAt !== record.runCreatedAt
+        )
+          throw new Error(messages.catalog.missing);
+        setFull({ ...data, experimentId: record.experimentId });
+      })
+      .catch(error => {
+        if (current) {
+          setFailed(true);
+          reportError(error);
+        }
+      });
+    return () => {
+      current = false;
+    };
+  }, [active, offline, record, retry, reportError, messages.catalog.missing]);
+  if (!record.summary) return <ExperimentDetail {...props} />;
+  if (!offline && full) return <ExperimentDetail {...props} record={full} />;
+  return (
+    <article className="version-detail experiment-report">
+      <p>
+        {offline ? (
+          messages.catalog.offline
+        ) : failed ? (
+          <button className="secondary-button" onClick={() => setRetry(retry + 1)}>
+            {messages.catalog.refresh}
+          </button>
+        ) : (
+          messages.sharedExperiment.loading
+        )}
+      </p>
+      <ExperimentNotes workspaceId={props.workspaceId} record={record} messages={messages} />
+      <ExperimentSummary record={record} messages={messages} />
+    </article>
+  );
+}
+
+function ExperimentDetail({
   record,
   workspaceId,
   messages,

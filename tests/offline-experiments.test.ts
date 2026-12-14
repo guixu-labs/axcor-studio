@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { cacheSummaries, readSummaries } from '../src/renderer/workbench/experimentCache';
+import type { LocalExperiment } from '../src/shared/runEvidence';
+import type { Workspace } from '../src/shared/workspace';
+
+test('same-name projects and containers retain distinct offline summaries across reload', () => {
+  const store = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => store.set(key, value),
+  };
+  const workspace = (id: string, root: string): Extract<Workspace, { kind: 'ssh' }> => ({
+    id,
+    root,
+    kind: 'ssh',
+    connected: true,
+    config: { host: 'example', root, controllerPort: 1234 },
+  });
+  const first = workspace('a', '/first/project');
+  const second = workspace('b', '/second/project');
+  const record: LocalExperiment = {
+    experimentId: 'same',
+    runId: 'run',
+    runCreatedAt: '2026-10-01',
+    baselineAt: '2026-10-01',
+    executionEnvironment: 'ssh',
+    workspaceRoot: first.root,
+    state: 'ready',
+    summary: { artifacts: 2 },
+    scoreSnapshot: {
+      runId: 'run',
+      runCreatedAt: '2026-10-01',
+      scoredAt: '2026-10-02',
+      total: 78,
+      review: 'none',
+      dimensions: [{ id: 'D1', score: 78, status: 'ok' }],
+      config: { insightVersion: '1', scorerVersion: '1', weights: { D1: 1 } },
+    },
+  };
+  cacheSummaries(storage, first, [record, record]);
+  cacheSummaries(storage, second, [{ ...record, workspaceRoot: second.root, scoreSnapshot: undefined }]);
+  assert.deepEqual(readSummaries(storage, first.id)?.records, [record]);
+  assert.equal(readSummaries(storage, second.id)?.records[0].scoreSnapshot, undefined);
+  assert.equal(readSummaries(storage, 'another-container'), undefined);
+});

@@ -689,12 +689,42 @@ net.createServer(socket => {
     await startError.getByRole('button', { name: '关闭', exact: true }).click();
     expect(posts).toHaveLength(1);
     expect(await readFile(file, 'utf8')).toBe('name: external edit');
+    const experiments = page.getByRole('button', { name: '实验', exact: true });
+    await experiments.click();
+    const synced = page.getByText(/最近成功同步/);
+    await expect(synced).toBeVisible();
+    const refreshCatalog = page.getByRole('button', { name: '刷新实验' });
+    const beforeFailure = await synced.locator('time').getAttribute('datetime');
+    await rename(workspace, workspace + '-moved');
+    try {
+      await refreshCatalog.click();
+      const failedRefresh = page.getByRole('dialog', { name: '操作失败', exact: true });
+      await expect(failedRefresh).toBeVisible();
+      await failedRefresh.getByRole('button', { name: '关闭', exact: true }).click();
+      await expect(synced.locator('time')).toHaveAttribute('datetime', beforeFailure!);
+      await expect(page.locator('.version-experiment-row')).toHaveCount(1);
+    } finally {
+      await rename(workspace + '-moved', workspace);
+    }
+    await refreshCatalog.click();
+    await expect(synced.locator('time')).not.toHaveAttribute('datetime', beforeFailure!);
+    const syncTime = await synced.textContent();
+    await expect(page.locator('.version-experiment-row')).toHaveCount(1);
+    await page.getByRole('button', { name: '运行', exact: true }).click();
     process.kill(Number(await readFile(pidFile, 'utf8')));
     await expect(page.locator('.status-bar')).toContainText('SSH 已断开');
     const disconnected = page.getByRole('dialog', { name: 'SSH 已断开', exact: true });
     await expect(disconnected).toHaveAccessibleDescription(/重新连接/);
     await disconnected.getByRole('button', { name: '关闭', exact: true }).click();
     await expect(page.getByRole('button', { name: '运行工作流' })).toBeDisabled();
+    await experiments.click();
+    await expect(synced).toHaveText(syncTime!);
+    await expect(page.getByText(/离线，仅显示/)).toBeVisible();
+    const row = page.locator('.version-experiment-row');
+    await row.click();
+    const details = page.getByRole('tabpanel', { name: '远程实验' });
+    await expect(details).toContainText(head.slice(0, 8));
+    await expect(details).not.toContainText('generated.txt');
     const previousPolls = cursors.length;
     const reconnect = page.getByRole('button', { name: '重新连接' });
     if (docker) {
@@ -709,6 +739,10 @@ net.createServer(socket => {
     await expect(page.locator('.status-bar')).toContainText(
       docker ? 'SSH · fixture / dev-container:' : 'SSH · fixture',
     );
+    await expect(details).toContainText('generated.txt');
+    await expect(row).toHaveCount(1);
+    await page.getByRole('button', { name: '运行', exact: true }).click();
+    await page.getByRole('tab', { name: 'workflow.yaml' }).click();
     await expect(page.locator('.view-lines')).toHaveText('name: unsaved draft');
     await expect.poll(() => cursors.slice(previousPolls)).toContain('first-event');
 
@@ -761,9 +795,16 @@ net.createServer(socket => {
     ).toHaveCount(0);
     expect(await readFile(file, 'utf8')).toBe('name: external edit');
 
+    await experiments.click();
+    await expect(page.locator('.version-experiment-row').filter({ hasText: '规则评分 35' })).toBeVisible();
     await app.close();
     app = await launch();
     const restart = await app.firstWindow();
+    await restart.getByText('离线实验摘要', { exact: true }).click();
+    await expect(restart.getByText(/最近成功同步/)).toBeVisible();
+    await expect(restart.locator('body')).toContainText(head);
+    await expect(restart.getByText(/规则评分 35/)).toBeVisible();
+    await expect(restart.locator('body')).not.toContainText('generated.txt');
     const reopenedWindow = app.waitForEvent('window');
     await restart.getByRole('button', { name: '打开远程工作区' }).click();
     const reopenedForm = await reopenedWindow;

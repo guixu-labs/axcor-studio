@@ -81,9 +81,9 @@ export function registerExecutionBackendIpc(
       throw new Error('Invalid workspace caller.');
     }
   };
-  ipcMain.handle('execution:list-local-experiments', event => {
+  ipcMain.handle('execution:list-local-experiments', (event, summariesOnly = false) => {
     guard(event);
-    if (isRemoteBackend()) return remoteEvidence().list();
+    if (isRemoteBackend()) return remoteEvidence().list(summariesOnly);
     const root = localWorkspaceRoot();
     return root ? evidence.listExperiments(root) : [];
   });

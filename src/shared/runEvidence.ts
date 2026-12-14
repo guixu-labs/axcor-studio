@@ -59,5 +59,6 @@ export interface RunEvidence {
 }
 
 export interface LocalExperiment extends RunEvidence {
+  summary?: { artifacts?: number; status?: EvidenceTest['status'] | 'unconfigured' };
   experimentId: string;
 }

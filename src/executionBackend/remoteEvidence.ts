@@ -41,8 +41,8 @@ export class RemoteEvidence {
   saveScore(score: ScoreSnapshot, replace: boolean) {
     return this.request('score', { runId: score.runId, runCreatedAt: score.runCreatedAt, score, replace });
   }
-  list() {
-    return this.request<LocalExperiment[]>('list');
+  list(summariesOnly = false) {
+    return this.request<LocalExperiment[]>('list', { summariesOnly });
   }
   read(runId: string, runCreatedAt: string) {
     return this.request<RunEvidence | undefined>('read', { runId, runCreatedAt });
