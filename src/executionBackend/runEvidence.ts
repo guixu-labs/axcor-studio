@@ -110,6 +110,17 @@ interface Capture {
 }
 
 export class InvalidWorkDirectory extends Error {}
+export function parseExclusiveWorkflow(source: string) {
+  const config = parse(source, { schema: 'core', merge: true }) as {
+    work_dir?: unknown;
+    workflow?: unknown;
+    nodes?: unknown;
+  } | null;
+  if (config?.work_dir != null && config.work_dir !== '' && config.work_dir !== '.') {
+    throw new InvalidWorkDirectory('Exclusive evidence requires the workflow work_dir to be empty or ".".');
+  }
+  return config;
+}
 
 export class RunEvidenceCollector {
   private readonly stop = new AbortController();
@@ -202,12 +213,7 @@ export class RunEvidenceCollector {
     if ((await fs.stat(program)).size > 2 * 1024 * 1024) {
       throw new Error('The workflow file exceeds the 2 MiB evidence validation limit.');
     }
-    const config = parse(await fs.readFile(program, 'utf8'), { schema: 'core', merge: true }) as {
-      work_dir?: unknown;
-    } | null;
-    if (config?.work_dir != null && config.work_dir !== '' && config.work_dir !== '.') {
-      throw new InvalidWorkDirectory('Exclusive evidence requires the workflow work_dir to be empty or ".".');
-    }
+    parseExclusiveWorkflow(await fs.readFile(program, 'utf8'));
     return program;
   }
 

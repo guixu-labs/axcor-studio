@@ -1,4 +1,4 @@
-import type { AgentEvent } from '../shared/ideAgent';
+import type { AgentEvent, ToolValue, ToolOutcome, ToolError, ToolFailure } from '../shared/ideAgent';
 import type { AgentChunk } from './ideAgentModel';
 
 type Call = Extract<AgentChunk, { type: 'tool' }>;
@@ -7,7 +7,7 @@ export interface AgentTool {
   description: string;
   effect: 'read' | 'confirm';
   parameters: Record<string, { type: 'string' }>;
-  execute(input: Record<string, string>, signal: AbortSignal): Promise<string>;
+  execute(input: Record<string, string>, signal: AbortSignal): Promise<ToolValue | ToolError>;
 }
 interface Turn {
   context?: { workspace: string; environment: string; workflow?: string };
@@ -20,10 +20,10 @@ interface Turn {
   emit(event: AgentEvent): void;
   current(): boolean;
 }
-async function executeTool(call: Call, turn: Turn) {
+async function executeTool(call: Call, turn: Turn): Promise<ToolOutcome> {
   const { tools, current, signal } = turn;
   const tool = tools.find(item => item.name === call.name);
-  const failure = (result: string) => ({ state: 'failed' as const, result });
+  const failure = (error: ToolFailure) => ({ state: 'failed' as const, error });
   if (!tool) return failure('unknown');
   if ((tool.effect !== 'read' && turn.start !== tool) || !current()) return failure('denied');
   let input;
@@ -42,7 +42,9 @@ async function executeTool(call: Call, turn: Turn) {
   )
     return failure('invalid');
   try {
-    return { state: 'done' as const, result: await tool.execute(input, signal) };
+    const result = await tool.execute(input, signal);
+    if (typeof result === 'object' && 'state' in result) return result;
+    return { state: 'done', result };
   } catch {
     return failure('failed');
   }
@@ -148,10 +150,12 @@ async function loop(prompt: string, turn: Turn) {
     for (const call of calls) {
       const { id, name } = call;
       emit({ type: 'tool', id, name, state: 'running' });
-      const { state, result } = await executeTool(call, turn);
+      const outcome = await executeTool(call, turn);
+      const value = outcome.state === 'done' ? outcome.result : (outcome.message ?? outcome.error);
+      const result = typeof value === 'string' ? value : JSON.stringify(value);
       check();
       if (result.length > 8000) throw Error('limit');
-      emit({ type: 'tool', id, name, state, result });
+      emit({ type: 'tool', id, name, ...outcome });
       messages.push({ role: 'tool', tool_call_id: id, content: result });
     }
   }

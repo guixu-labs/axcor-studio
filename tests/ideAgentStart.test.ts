@@ -15,7 +15,9 @@ test('Studio consumes approval once for the displayed Git version without sendin
   const root = await mkdtemp(join(tmpdir(), 'start-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await git(root, ['init']);
-  await writeFile(join(root, 'a.yaml'), 'source');
+  const source = 'workflow: smoke\nnodes: [{ id: verify, task_type: bash, command: echo ok }]';
+  await writeFile(join(root, 'a.yaml'), source);
+  await writeFile(join(root, 'invalid.yaml'), 'name: other');
   await git(root, ['add', '.']);
   await git(root, ['-c', 'user.name=test', '-c', 'user.email=test@example.test', 'commit', '-m', 'init']);
   const sha = await git(root, ['rev-parse', 'HEAD']);
@@ -26,9 +28,9 @@ test('Studio consumes approval once for the displayed Git version without sendin
     workspaceId: 'abc',
     start: {
       dirty: false,
-      digest: createHash('sha256').update('source').digest('hex'),
+      digest: createHash('sha256').update(source).digest('hex'),
       label: 'demo',
-      testCommand: 'npm test',
+      testCommand: 'npm test https://example.com/health',
       params: { variables: JSON.stringify({ token: 'private', variables: 'private' }) },
       maxParallel: 3,
     },
@@ -86,6 +88,14 @@ test('Studio consumes approval once for the displayed Git version without sendin
   await git(root, ['init', fresh]);
   assert.match(await turn({ ...workspace, root: fresh }), /首次提交/);
   await rm(fresh, { recursive: true });
+  request.workflow = 'invalid.yaml';
+  request.start!.digest = createHash('sha256').update('name: other').digest('hex');
+  const invalid = await turn(workspace);
+  assert.match(invalid, /Graph/);
+  assert.match(invalid, /"state":"failed"/);
+  assert.equal(submitted.length, 0);
+  request.workflow = 'a.yaml';
+  request.start!.digest = createHash('sha256').update(source).digest('hex');
   assert.match(await turn(workspace, 'decline'), /declined/);
   assert.match(await turn(workspace, 'expire'), /已失效/);
   await turn(workspace, 'stop');
@@ -108,5 +118,5 @@ test('Studio consumes approval once for the displayed Git version without sendin
   assert.equal(submitted[0].input.programPath, 'a.yaml');
   assert.equal(submitted[0].input.params?.variables, options.params.variables);
   assert.doesNotMatch(events, /private/);
-  assert.match(events, /npm test/);
+  assert.ok(events.includes('npm test https://example.com/health'));
 });

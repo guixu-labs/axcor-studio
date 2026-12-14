@@ -16,12 +16,16 @@ const file = () => path.join(app.getPath('userData'), 'ide-agent.json');
 function read(): Stored {
   try {
     const { endpoint, model, encrypted } = JSON.parse(readFileSync(file(), 'utf8'));
-    if (typeof endpoint === 'string' && typeof model === 'string' && (!encrypted || typeof encrypted === 'string'))
+    if (
+      typeof endpoint === 'string' &&
+      typeof model === 'string' &&
+      (encrypted === undefined || typeof encrypted === 'string')
+    )
       return { endpoint, model, encrypted };
-  } catch {
-    /* No usable saved settings. */
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { endpoint: '', model: '' };
   }
-  return { endpoint: '', model: '' };
+  throw new ModelError('storage');
 }
 function summary({ endpoint, model, encrypted }: Stored): AgentSettings {
   return { endpoint, model, hasKey: !!encrypted };

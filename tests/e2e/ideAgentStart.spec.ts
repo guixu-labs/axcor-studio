@@ -12,7 +12,8 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
   const git = (...args: string[]) => execFileSync('git', ['-C', workspace, ...args]);
   git('init', '-b', 'main');
   for (const name of ['a.yaml', 'b.yaml']) await writeFile(workspace + '/' + name, 'private-source');
-  await writeFile(workspace + '/b.yaml', 'work_dir: /other');
+  const graph = 'workflow: smoke\nnodes: [{ id: verify, task_type: bash, command: echo ok }]';
+  await writeFile(workspace + '/b.yaml', graph + '\nwork_dir: /other');
   git('add', '.');
   git('-c', 'user.name=fixture', '-c', 'user.email=fixture@example.test', 'commit', '-m', 'Initial');
   git('branch', 'other');
@@ -47,6 +48,15 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
       }));
       if (offline && req.url === '/api/v1/runs') return res.writeHead(503).end();
       if (req.url === '/api/v1/runs') return res.end(JSON.stringify({ runs }));
+      if (req.url === '/api/v1/auth/status')
+        return res.end(
+          JSON.stringify({
+            providers: [
+              { index: 7, runtime: 'opencode', model: 'graph-demo', status: 'active', is_active: true },
+              { index: 1, runtime: 'claude_sdk', model: 'session-demo', status: 'unused' },
+            ],
+          }),
+        );
       if (req.url === '/api/v1/sessions') return res.end('[]');
       const run = runs.find(item => req.url === '/api/v1/runs/' + item.run_id);
       if (details && run) return res.end(JSON.stringify({ run, sessions: [] }));
@@ -108,7 +118,7 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await button('Agent').click();
     await page.locator('.monaco-editor').click();
     await page.keyboard.press('ControlOrMeta+a');
-    await page.keyboard.insertText('work_dir: .');
+    await page.keyboard.insertText(graph);
     await ask('run with unsaved changes');
     await expect(page.getByRole('dialog')).toContainText('请先保存');
     await page.getByRole('dialog').getByRole('button').click();
@@ -141,7 +151,7 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await button('b.yaml').click();
     await button('Agent').click();
     await ask('start invalid work directory');
-    await button('确认启动').click();
+    await expect(button('确认启动')).toHaveCount(0);
     await expect(page.getByRole('dialog')).toContainText('work_dir');
     await page.getByRole('dialog').getByRole('button').click();
     expect(posts).toHaveLength(0);
@@ -160,8 +170,13 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await button('运行').click();
     await page.getByRole('checkbox', { name: '隔离工作区运行' }).check();
     await page.getByRole('textbox', { name: /验收测试命令/ }).fill('git rev-parse HEAD');
+    await page.getByLabel('Agent 运行时', { exact: true }).selectOption('opencode');
+    await page.getByLabel('模型', { exact: true }).selectOption('graph-demo');
+    await page.getByLabel('运行时', { exact: true }).selectOption('session');
     await button('Agent').click();
     await ask('start now');
+    await expect(log).toContainText('graph-demo');
+    await expect(log).toContainText('"provider_index": 7');
     const approved = git('rev-parse', 'HEAD').toString().trim();
     await expect(log).toContainText('git rev-parse HEAD');
     await expect(log).toContainText(approved);
@@ -189,9 +204,9 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await button('Agent').click();
     await ask('start with interrupted response');
     await button('确认启动').click();
-    await expect(page.getByRole('dialog')).toContainText('启动结果不确定');
-    await page.getByRole('dialog').getByRole('button').click();
-    await expect(log.getByRole('button', { name: /核对运行列表/ })).toBeVisible();
+    await expect(log.getByRole('button', { name: /已受理.*lost-44/ })).toBeVisible();
+    await expect(log.getByRole('button', { name: /核对运行列表/ })).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect.poll(() => git('worktree', 'list').toString()).not.toContain('axcor-run-evidence');
     expect(posts).toHaveLength(2);
     async function checkout(name: string) {

@@ -150,7 +150,7 @@ function workflowBody(input: CreateRunInput) {
 
 export class SubmissionUnknown extends Error {}
 
-function validRunId(id: unknown): id is string {
+export function validRunId(id: unknown): id is string {
   return typeof id === 'string' && /^[\w-][\w.-]{0,255}$/.test(id);
 }
 
@@ -168,7 +168,6 @@ export async function submitLocalWorkflow(input: CreateRunInput, uncertain: () =
   } catch (error) {
     if (error instanceof ExecutionBackendApiError && error.status >= 400 && error.status < 500) throw error;
   }
-  uncertain();
   // Recover only a unique match for this freshly allocated worktree. Never repeat the POST.
   const list = await backendRequest<BackendRunListResponse>(
     'GET',
@@ -181,6 +180,7 @@ export async function submitLocalWorkflow(input: CreateRunInput, uncertain: () =
     const matches = list.runs.filter(run => run?.kind === 'workflow' && run.work_dir === input.workspacePath);
     if (matches.length === 1 && validRunId(matches[0].run_id)) return matches[0].run_id;
   }
+  uncertain();
   throw new SubmissionUnknown();
 }
 

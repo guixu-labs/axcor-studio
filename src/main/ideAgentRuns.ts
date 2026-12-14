@@ -1,3 +1,4 @@
+import { display } from './ideAgentDisplay';
 import type { AgentRun } from '../shared/ideAgent';
 import path from 'node:path';
 import { realpath } from 'node:fs/promises';
@@ -7,7 +8,7 @@ import {
   type BackendRun,
   type BackendRunListResponse,
 } from '../executionBackend/api';
-import { backendRequest, getWorkflowRunDetails, isRemoteBackend } from '../executionBackend/http';
+import { validRunId, backendRequest, getWorkflowRunDetails, isRemoteBackend } from '../executionBackend/http';
 import type { RunEvidenceCollector } from '../executionBackend/runEvidence';
 import type { Workspace } from '../shared/workspace';
 import { RUN_EVIDENCE_WORKTREES } from '../workflowCheckout';
@@ -15,7 +16,10 @@ import type { AgentTool } from './ideAgentTurn';
 
 type Evidence = Pick<RunEvidenceCollector, 'read'>;
 
-const validId = /^[\w-][\w.-]{0,255}$/;
+export function runQueries(workspace: Workspace, evidence: Evidence, previous: string[] = []) {
+  const displayed = Array.isArray(previous) ? previous.slice(0, 10) : [];
+  return [listWorkflowRuns(workspace, evidence, displayed), getWorkflowRun(workspace, evidence, displayed)];
+}
 function requireConnection(workspace: Workspace) {
   if (isRemoteBackend() !== (workspace.kind === 'ssh') || (workspace.kind === 'ssh' && !workspace.connected))
     throw Error('disconnected');
@@ -31,8 +35,7 @@ export async function workspaceRunFilter(workspace: Workspace, evidence: Evidenc
       run?.kind !== 'workflow' ||
       !run.work_dir ||
       typeof run.work_dir !== 'string' ||
-      typeof run.run_id !== 'string' ||
-      !validId.test(run.run_id) ||
+      !validRunId(run.run_id) ||
       typeof run.created_at !== 'string' ||
       !Number.isFinite(Date.parse(run.created_at))
     )
@@ -51,10 +54,10 @@ export async function workspaceRunFilter(workspace: Workspace, evidence: Evidenc
 
 export function summarizeRun(record: BackendRun): AgentRun {
   const { id, workflowId, status, createdAt } = mapRun(record);
-  return { id, name: path.win32.basename(workflowId).slice(0, 120), status, createdAt };
+  return { id, name: path.win32.basename(display(workflowId)).slice(0, 120), status, createdAt };
 }
 
-export function listWorkflowRuns(workspace: Workspace, evidence: Evidence): AgentTool {
+export function listWorkflowRuns(workspace: Workspace, evidence: Evidence, displayed: string[] = []): AgentTool {
   return {
     name: 'list_workflow_runs',
     description: 'List up to 10 most recent workflow runs in this workspace, newest first.',
@@ -70,7 +73,9 @@ export function listWorkflowRuns(workspace: Workspace, evidence: Evidence): Agen
         if (await belongs(run)) visible.push(run);
       }
       visible.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-      return JSON.stringify(visible.slice(0, 10).map(summarizeRun));
+      const runsToDisplay = visible.slice(0, 10).map(summarizeRun);
+      displayed.splice(0, displayed.length, ...runsToDisplay.map(run => run.id));
+      return runsToDisplay;
     },
   };
 }
@@ -92,17 +97,17 @@ export function getWorkflowRun(workspace: Workspace, evidence: Evidence, display
         id = displayedRunIds[Number(position[1]) - 1];
         if (typeof id !== 'string') return 'clarify';
       }
-      if (!validId.test(id)) return '[]';
+      if (!validRunId(id)) return [];
       requireConnection(workspace);
       let run: BackendRun;
       try {
         ({ run } = await getWorkflowRunDetails(id));
       } catch (error) {
-        if (error instanceof ExecutionBackendApiError && error.status === 404) return '[]';
+        if (error instanceof ExecutionBackendApiError && error.status === 404) return [];
         throw error;
       }
       const belongs = await workspaceRunFilter(workspace, evidence);
-      return run?.run_id === id && (await belongs(run)) ? JSON.stringify([summarizeRun(run)]) : '[]';
+      return run?.run_id === id && (await belongs(run)) ? [summarizeRun(run)] : [];
     },
   };
 }

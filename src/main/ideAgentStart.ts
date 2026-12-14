@@ -1,20 +1,16 @@
-import { InvalidWorkDirectory } from '../executionBackend/runEvidence';
+import { display } from './ideAgentDisplay';
+import { InvalidWorkDirectory, parseExclusiveWorkflow } from '../executionBackend/runEvidence';
 import { SubmissionUnknown } from '../executionBackend/http';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { git, assertCleanWorkspace } from '../workflowCheckout';
-import { isAgentWorkflow, type AgentRequest, type AgentEvent } from '../shared/ideAgent';
+import { isAgentWorkflow, type AgentRequest, type AgentEvent, type ToolError } from '../shared/ideAgent';
 import { GRAPH_WORKFLOW_FORMAT, type CreateRunInput } from '../shared/protocol';
 import type { Workspace } from '../shared/workspace';
 import type { AgentTool } from './ideAgentTurn';
 
 type Submit = (input: CreateRunInput, commit: string, valid: () => Promise<boolean>) => Promise<string>;
-
-function display(value: string) {
-  const sensitive = /secret|password|passwd|token|credential|authorization|bearer|api[-_ ]?key|sk-|private.key/i;
-  return sensitive.test(value) || /https?:\/\/|[A-Za-z0-9_+-]{32}/i.test(value) ? '••••' : value;
-}
 
 async function snapshot(root: string, workflow: string, digest: string) {
   const commit = await git(root, ['rev-parse', '--verify', 'HEAD^{commit}']).catch(() => '');
@@ -23,13 +19,23 @@ async function snapshot(root: string, workflow: string, digest: string) {
   if (!/^100(?:644|755) blob /.test(entry)) return 'untracked';
   await assertCleanWorkspace(root);
   const file = join(await realpath(root), workflow);
-  if (
-    (await realpath(file)) !== file ||
-    createHash('sha256')
-      .update(await readFile(file))
-      .digest('hex') !== digest
-  )
-    return 'changed';
+  if ((await realpath(file)) !== file) return 'changed';
+  const source = await readFile(file);
+  if (createHash('sha256').update(source).digest('hex') !== digest) return 'changed';
+  if (source.length > 2 * 1024 * 1024) return 'oversize';
+  try {
+    const config = parseExclusiveWorkflow(source.toString());
+    if (
+      typeof config?.workflow !== 'string' ||
+      !config.workflow.trim() ||
+      !Array.isArray(config.nodes) ||
+      !config.nodes.length ||
+      !config.nodes.every(node => typeof node?.id === 'string' && node.id.trim())
+    )
+      return 'invalid';
+  } catch (error) {
+    return error instanceof InvalidWorkDirectory ? 'directory' : 'invalid';
+  }
   return commit;
 }
 
@@ -50,10 +56,8 @@ export function workflowStart(
     answer(approved === true);
     answer = undefined;
   }
-  function block(zh: string, en: string) {
-    const message = english ? en : zh;
-    emit({ type: 'blocked', message });
-    return message;
+  function block(zh: string, en: string): ToolError {
+    return { state: 'failed', error: 'failed', message: english ? en : zh };
   }
   const expired = () =>
     block(
@@ -67,7 +71,7 @@ export function workflowStart(
     parameters: {},
     effect: 'confirm',
     async execute(_, signal) {
-      if (consumed) return 'denied';
+      if (consumed) return { state: 'failed', error: 'denied' };
       consumed = true;
       if (workspace.kind !== 'local')
         return block(
@@ -83,6 +87,18 @@ export function workflowStart(
       const commit = await check();
       if (signal.aborted || !current()) return 'cancelled';
       if (stale || commit === 'changed') return expired();
+      if (commit === 'invalid')
+        return block(
+          '请打开有效的 Graph YAML，包含 workflow 名称和带 id 的 nodes。',
+          'Open a Graph YAML with a workflow name and nodes with IDs.',
+        );
+      if (commit === 'oversize')
+        return block('请将工作流文件减小至 2 MiB 以内。', 'Reduce the workflow file to 2 MiB or less.');
+      if (commit === 'directory')
+        return block(
+          '请将工作流 work_dir 留空或设为「.」并提交修改。',
+          'Set work_dir to "." or leave it empty and commit.',
+        );
       if (commit === 'missing')
         return block('请初始化 Git 仓库并创建首次提交。', 'Initialize Git and create an initial commit.');
       if (commit === 'untracked')
@@ -129,7 +145,7 @@ export function workflowStart(
       try {
         const runId = await submit(input, commit, valid);
         emit({ type: 'receipt', workspaceId: workspace.id, runId });
-        return JSON.stringify({ accepted: runId });
+        return { accepted: runId };
       } catch (error) {
         if (error instanceof InvalidWorkDirectory)
           return block(
@@ -137,7 +153,10 @@ export function workflowStart(
             'Set work_dir to "." or leave it empty. Commit the change and confirm again.',
           );
         if (error instanceof SubmissionUnknown)
-          return 'Submission uncertain. Check the run list before trying again.';
+          return block(
+            '启动结果不确定，请先核对运行列表，避免重复启动。',
+            'Submission uncertain. Check the run list before trying again.',
+          );
         return block(
           '未提交运行，请检查工作空间和 Axcor 连接并重新确认。',
           'Check the workspace and Axcor connection and confirm again.',

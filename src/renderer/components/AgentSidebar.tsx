@@ -14,10 +14,7 @@ import type { LocaleId } from '../i18n';
 function isRunQuery(name: string) {
   return name === 'list_workflow_runs' || name === 'get_workflow_run';
 }
-type Line =
-  | Exclude<AgentEvent, StartReview | { type: 'blocked' }>
-  | { type: 'user'; text: string }
-  | { type: 'stopped'; name: string };
+type Line = Exclude<AgentEvent, StartReview> | { type: 'user'; text: string } | { type: 'stopped'; name: string };
 function finishTools(previous: Line[]): Line[] {
   return previous.map(line =>
     line.type === 'tool' && line.state === 'running' ? { type: 'stopped', name: line.name } : line,
@@ -34,7 +31,7 @@ export function useAgentChat(
 ) {
   const english = locale === 'en-US';
   const workspaceId = workspace?.id;
-  const workflow = isAgentWorkflow(editor) ? editor : undefined;
+  const workflow = isAgentWorkflow(editor) && /\.ya?ml$/i.test(editor) ? editor : undefined;
   const [sessions, setSessions] = useState(new Map<string, Line[]>());
   const lines = workspaceId ? (sessions.get(workspaceId) ?? []) : [];
   const setLines = useCallback(
@@ -46,7 +43,8 @@ export function useAgentChat(
   );
   const remoteConnected = workspace?.kind === 'ssh' && workspace.connected;
   const [draft, setDraft] = useState('');
-  const [status, setStatus] = useState<TurnStatus | 'working' | 'idle'>('idle');
+  const failed = useRef(false);
+  const [status, setStatus] = useState<'failed' | TurnStatus | 'working' | 'idle'>('idle');
   const active = useRef('');
   const [review, setReview] = useState<StartReview>();
   const invalidated = useRef(false);
@@ -55,41 +53,43 @@ export function useAgentChat(
     if (!active.current) return;
     invalidated.current = true;
     setReview(undefined);
-    void window.ideAgent.invalidate(active.current);
-  }, [workflow, source, configuration, runtime]);
+    void window.ideAgent.invalidate(active.current).catch(() => report(agentLabels[locale].network));
+  }, [workflow, source, configuration, runtime, report, locale]);
   useLayoutEffect(() => {
     setReview(undefined);
     setStatus('idle');
     setDraft('');
     const unsubscribe = window.ideAgent.subscribe((id, event) => {
       if (event.type === 'receipt') {
-        if (!event.runId && event.workspaceId === workspaceId)
-          report(
-            english
-              ? 'Submission uncertain. Check the run list before trying again.'
-              : '启动结果不确定，请先核对运行列表，避免重复启动。',
-          );
         setSessions(previous =>
           new Map(previous).set(event.workspaceId, [...(previous.get(event.workspaceId) ?? []).slice(-159), event]),
         );
         return;
       }
       if (id !== active.current) return;
-      if (event.type === 'blocked') {
-        setReview(undefined);
-        report(event.message);
-        return;
-      }
       if (event.type === 'review') {
         if (!invalidated.current) setReview(event);
         return;
       }
-      if (event.type === 'tool' && isRunQuery(event.name) && event.result === 'failed')
-        report(
-          english
-            ? 'Could not load workflow runs. Check the Axcor connection and retry.'
-            : '无法加载工作流运行记录，请检查 Axcor 连接后重试。',
-        );
+      if (event.type === 'tool' && event.state === 'failed') {
+        const messages = {
+          invalid: english ? 'Invalid tool arguments. Rephrase the request.' : '工具参数无效，请重新提问。',
+          unknown: english ? 'Unknown tool. Check the model and retry.' : '模型请求了未知工具，请检查模型后重试。',
+          denied: english
+            ? 'Tool access denied. Check workspace and retry.'
+            : '工具调用被拒绝，请检查工作空间后重试。',
+          failed: isRunQuery(event.name)
+            ? english
+              ? 'Could not load workflow runs. Check the Axcor connection and retry.'
+              : '无法加载工作流运行记录，请检查 Axcor 连接后重试。'
+            : english
+              ? 'Tool failed. Check workspace and retry.'
+              : '工具执行失败，请检查工作空间后重试。',
+        };
+        setReview(undefined);
+        if (!failed.current) report(event.message ?? messages[event.error]);
+        failed.current = true;
+      }
       setLines(previous => {
         const last = previous.at(-1);
         if (last?.type === 'text' && event.type === 'text')
@@ -105,16 +105,17 @@ export function useAgentChat(
       unsubscribe();
       if (active.current) {
         setLines(finishTools);
-        void window.ideAgent.stop(active.current);
+        void window.ideAgent.stop(active.current).catch(() => report(agentLabels[locale].network));
       }
       active.current = '';
     };
-  }, [setLines, remoteConnected, english, report, workspaceId]);
+  }, [setLines, remoteConnected, english, report, workspaceId, locale]);
   async function send() {
     if (!workspaceId || active.current || !draft.trim()) return;
     const id = crypto.randomUUID();
     active.current = id;
     invalidated.current = false;
+    failed.current = false;
     setLines(previous => [...previous.slice(-159), { type: 'user', text: draft.trim() }]);
     setStatus('working');
     setDraft('');
@@ -122,7 +123,9 @@ export function useAgentChat(
       .reverse()
       .find(line => line.type === 'tool' && line.name === 'list_workflow_runs' && line.state === 'done');
     const displayedRunIds =
-      list?.type === 'tool' ? (JSON.parse(list.result!) as AgentRun[]).map(run => run.id) : undefined;
+      list?.type === 'tool' && list.state === 'done' && Array.isArray(list.result)
+        ? list.result.map(run => run.id)
+        : undefined;
     const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
     if (active.current !== id) return;
     const digest = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
@@ -140,7 +143,7 @@ export function useAgentChat(
     if (active.current !== id) return;
     active.current = '';
     setReview(undefined);
-    setStatus(result);
+    setStatus(result === 'done' && failed.current ? 'failed' : result);
     setLines(finishTools);
     const errors = {
       ...agentLabels[locale],
@@ -156,6 +159,7 @@ export function useAgentChat(
   }
   return {
     lines,
+    report,
     review,
     decide(approved: boolean) {
       if (!review) return;
@@ -189,6 +193,7 @@ export function AgentSidebar({
   settingsOpen: boolean;
   configure: () => void;
 }) {
+  const { report } = chat;
   const [model, setModel] = useState('');
   const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -199,11 +204,15 @@ export function AgentSidebar({
       .then(settings => {
         if (live) setModel(settings.model);
       })
-      .catch(() => setModel(''));
+      .catch(() => {
+        if (!live) return;
+        setModel('');
+        report(agentLabels[english ? 'en-US' : 'zh-CN'].storage);
+      });
     return () => {
       live = false;
     };
-  }, [settingsOpen]);
+  }, [settingsOpen, english, report]);
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [chat.lines, chat.review]);
@@ -256,19 +265,15 @@ export function AgentSidebar({
             <small key={index}>
               {line.name} · {english ? 'Stopped' : '已停止'}
             </small>
-          ) : line.type === 'tool' && isRunQuery(line.name) && line.state === 'done' ? (
+          ) : line.type === 'tool' &&
+            line.state === 'done' &&
+            (Array.isArray(line.result) || line.result === 'clarify') ? (
             line.result === 'clarify' ? (
               <p key={index}>
                 {english ? 'Choose a run number or provide a run ID.' : '请选择运行序号或提供运行 ID。'}
               </p>
             ) : (
-              <WorkflowRuns
-                key={index}
-                name={line.name}
-                runs={JSON.parse(line.result!)}
-                english={english}
-                openRun={openRun}
-              />
+              <WorkflowRuns key={index} name={line.name} runs={line.result} english={english} openRun={openRun} />
             )
           ) : line.type === 'tool' ? (
             <small key={index}>
@@ -284,7 +289,11 @@ export function AgentSidebar({
                 : line.state === 'failed'
                   ? status.failed
                   : status.done}{' '}
-              {line.result}
+              {line.state === 'failed'
+                ? line.message
+                : line.state === 'done' && typeof line.result === 'string'
+                  ? line.result
+                  : ''}
             </small>
           ) : (
             <p key={index} className={line.type}>

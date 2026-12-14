@@ -210,7 +210,7 @@ export default function App(): JSX.Element {
   const [runProgramPath, setRunProgramPath] = useState('');
   const [graphVariables, setGraphVariables] = useState<GraphVariableRow[]>([]);
   const [graphOptions, setGraphOptions] = useState<GraphRunParams>({});
-  const [graphModel, setGraphModel] = useState('');
+  const [graphModel, setGraphModel] = useState<SessionModelOption>();
   const [maxParallel, setMaxParallel] = useState('');
   const [runPrompt, setRunPrompt] = useState('');
   const [sessionPrompt, setSessionPrompt] = useState('');
@@ -240,7 +240,7 @@ export default function App(): JSX.Element {
   const sessionModelOptions =
     modelRuntime === loadedModelRuntime && Array.isArray(sessionModels) ? sessionModels : [];
   const selectedModel = sessionModelOptions.find(
-    option => option.model === (runtime === 'workflow' ? graphModel : sessionModel),
+    option => option.model === (runtime === 'workflow' ? graphModel?.model : sessionModel),
   );
   const variables = Object.fromEntries(
     graphVariables.filter(row => row.key.trim()).map(row => [row.key.trim(), row.value]),
@@ -248,9 +248,9 @@ export default function App(): JSX.Element {
   const params: GraphRunParams = { ...graphOptions };
   if (Object.keys(variables).length) params.variables = JSON.stringify(variables);
   if (runPrompt.trim()) params.starting_prompt = runPrompt.trim();
-  if (runtime === 'workflow' && graphOptions.runtime && selectedModel) {
-    params.model = selectedModel.model;
-    params.provider_index = selectedModel.providerIndex;
+  if (graphOptions.runtime && graphModel) {
+    params.model = graphModel.model;
+    params.provider_index = graphModel.providerIndex;
   }
   const parsedMaxParallel = Number.parseInt(maxParallel, 10);
 
@@ -367,7 +367,7 @@ export default function App(): JSX.Element {
   }, [loadWorkspaceTree, reportError]);
   useEffect(() => {
     if (!modelRuntime || activeNavigation !== 'runs' || settingsOpen || disconnected) return;
-    const setModel = runtime === 'workflow' ? setGraphModel : setSessionModel;
+
     let cancelled = false;
     setSessionModels('loading');
     void (async () => {
@@ -376,12 +376,14 @@ export default function App(): JSX.Element {
         if (cancelled) return;
         setLoadedModelRuntime(modelRuntime);
         setSessionModels(options);
-        setModel(current => (options.some(option => option.model === current) ? current : ''));
+        if (runtime === 'workflow') setGraphModel(current => options.find(option => option.model === current?.model));
+        else setSessionModel(current => (options.some(option => option.model === current) ? current : ''));
       } catch (error) {
         if (cancelled) return;
         reportError(error, t.sessionModelsUnavailable);
         setSessionModels('unavailable');
-        setModel('');
+        if (runtime === 'workflow') setGraphModel(undefined);
+        else setSessionModel('');
       }
     })();
     return () => {
@@ -871,7 +873,7 @@ export default function App(): JSX.Element {
   };
   const changeGraphOptions = (options: GraphRunParams): void => {
     if (options.runtime !== graphOptions.runtime) {
-      setGraphModel('');
+      setGraphModel(undefined);
       setSessionModels('loading');
     }
     setGraphOptions(options);
@@ -1166,7 +1168,11 @@ export default function App(): JSX.Element {
           sessionModel={selectedModel?.model ?? ''}
           sessionModels={sessionModelOptions}
           sessionModelPlaceholder={sessionModelPlaceholder}
-          onSessionModelChange={runtime === 'workflow' ? setGraphModel : setSessionModel}
+          onSessionModelChange={
+            runtime === 'workflow'
+              ? model => setGraphModel(sessionModelOptions.find(option => option.model === model))
+              : setSessionModel
+          }
           sessionSystemPrompt={sessionSystemPrompt}
           onSessionSystemPromptChange={setSessionSystemPrompt}
           sessionMaxIterations={sessionMaxIterations}

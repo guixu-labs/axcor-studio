@@ -1,4 +1,4 @@
-import { getWorkflowRun, listWorkflowRuns } from './ideAgentRuns';
+import { runQueries } from './ideAgentRuns';
 import type { WorkspaceManager } from '../workspaceManager';
 import { ExecutionBackendApiError } from '../executionBackend/api';
 import { backendRequest, isRemoteBackend, submitLocalWorkflow } from '../executionBackend/http';
@@ -113,7 +113,7 @@ export function registerAgent(
         },
         signal: controller.signal,
         current,
-        tools: [listWorkflowRuns(target, evidence), getWorkflowRun(target, evidence, request.displayedRunIds)],
+        tools: runQueries(target, evidence, request.displayedRunIds),
         stream: agentModel.stream,
         emit,
         start: start.tool,

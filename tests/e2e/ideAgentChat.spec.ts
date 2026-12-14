@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { test, expect } from '@playwright/test';
@@ -64,6 +65,16 @@ test('Agent opens settings, streams replies and tool progress, recovers from int
     }
     if (scenario === 'offline' && last.role === 'tool') {
       send({ content: '请求失败' }, 'stop');
+      res.end('data: [DONE]\n\n');
+      return;
+    }
+    if (scenario === 'unknown') {
+      if (last.role === 'tool') send({ content: 'finished' }, 'stop');
+      else
+        send(
+          { tool_calls: [{ index: 0, id: 'missing', function: { name: 'missing', arguments: '{}' } }] },
+          'tool_calls',
+        );
       res.end('data: [DONE]\n\n');
       return;
     }
@@ -165,6 +176,11 @@ test('Agent opens settings, streams replies and tool progress, recovers from int
     await expect(page.locator('#workbench-error-message')).toContainText('Axcor 连接');
     await page.locator('.workbench-dialog[open] .workbench-dialog-actions button').click();
     await expect(log).toContainText('请求失败');
+    scenario = 'unknown';
+    await ask();
+    await expect(page.locator('#workbench-error-message')).toContainText('未知工具');
+    await page.locator('.workbench-dialog[open] .workbench-dialog-actions button').click();
+    await expect(page.locator('.agent-sidebar [role=status]')).toHaveText('失败');
     scenario = 'interrupt';
     await ask();
     await expect(page.locator('#workbench-error-message')).toContainText('中断');
@@ -181,6 +197,23 @@ test('Agent opens settings, streams replies and tool progress, recovers from int
   } finally {
     release();
     server.close();
+    await app.close();
+  }
+});
+
+test('invalid saved settings show a dismissible error', async () => {
+  const app = await launchWorkbench({
+    args: ['--no-sandbox', '--user-data-dir=' + test.info().outputPath('profile')],
+  });
+  try {
+    const page = await workbenchPage(app);
+    const profile = await app.evaluate(({ app }) => app.getPath('userData'));
+    await writeFile(profile + '/ide-agent.json', '{');
+    await page.getByRole('button', { name: 'Agent', exact: true }).click();
+    await expect(page.getByRole('dialog')).toContainText('无法安全读写配置');
+    await page.getByRole('dialog').getByRole('button').click();
+    await expect(page.getByRole('button', { name: '配置模型' })).toBeEnabled();
+  } finally {
     await app.close();
   }
 });

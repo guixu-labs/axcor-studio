@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { runAgentTurn } from '../src/main/ideAgentTurn';
-import { listWorkflowRuns, getWorkflowRun } from '../src/main/ideAgentRuns';
+import { runQueries, listWorkflowRuns, getWorkflowRun } from '../src/main/ideAgentRuns';
 import { RUN_EVIDENCE_WORKTREES } from '../src/workflowCheckout';
 import type { Workspace } from '../src/shared/workspace';
 import type { AgentEvent } from '../src/shared/ideAgent';
@@ -26,6 +26,10 @@ const record = {
   params: { secret: 'secret' },
   error: 'secret',
 };
+function listed(event: AgentEvent) {
+  assert.ok(event.type === 'tool' && event.state === 'done' && Array.isArray(event.result));
+  return event.result;
+}
 async function query(workspace: Workspace) {
   const events: AgentEvent[] = [];
   const history = await runAgentTurn('最近有哪些运行？', {
@@ -54,6 +58,7 @@ async function query(workspace: Workspace) {
   });
   const result = events.at(-2);
   assert.ok(result?.type === 'tool');
+  assert.doesNotMatch(JSON.stringify(history), /hiddendata/);
   assert.ok(JSON.stringify(history).includes('list_workflow_runs'));
   return result;
 }
@@ -77,7 +82,7 @@ test('list filters before sorting, accepts matching isolated evidence and return
     });
   });
   const result = await query({ kind: 'local', id: 'local', root });
-  assert.deepEqual(JSON.parse(result.result!), [
+  assert.deepEqual(listed(result), [
     { id: 'one', name: 'Build', status: 'running', createdAt: '2026-12-02T00:00:00Z' },
     { id: 'isolated', name: 'Build', status: 'running', createdAt: created },
   ]);
@@ -111,7 +116,7 @@ test('SSH and Docker use the connected controller and distinguish empty results 
     };
     setRemoteBackend(true, 'http://' + target);
     const result = await query(workspace);
-    assert.equal(JSON.parse(result.result!).length, docker ? 0 : 1);
+    assert.equal(listed(result).length, docker ? 0 : 1);
     assert.equal((await query({ ...workspace, connected: false })).state, 'failed');
   }
   assert.deepEqual(requests, ['http://ssh/api/v1/runs', 'http://docker/api/v1/runs']);
@@ -129,7 +134,7 @@ test('returns only the ten newest matching runs, even if the controller sends ol
   );
   const result = await query({ kind: 'local', id: 'local', root });
   assert.deepEqual(
-    JSON.parse(result.result!).map((item: { id: string }) => item.id),
+    listed(result).map((item: { id: string }) => item.id),
     ['r11', 'r10', 'r9', 'r8', 'r7', 'r6', 'r5', 'r4', 'r3', 'r2'],
   );
 });
@@ -149,12 +154,12 @@ test('list then detail pairs both calls and refreshes only the chosen workflow s
     );
   });
   const [messages] = await runAgentTurn('查最近运行再更新状态', {
-    tools: [listWorkflowRuns(local, noEvidence), getWorkflowRun(local, noEvidence)],
+    tools: runQueries(local, noEvidence, ['old']),
     async *stream(messages) {
       const last = messages.at(-1) as { role: string; tool_call_id?: string };
       if (last.role === 'user') yield { type: 'tool', name: 'list_workflow_runs', id: 'a', arguments: '{}' };
       else if (last.tool_call_id === 'a')
-        yield { type: 'tool', name: 'get_workflow_run', id: 'b', arguments: '{"run_id":"one"}' };
+        yield { type: 'tool', name: 'get_workflow_run', id: 'b', arguments: '{"run_id":"#1"}' };
       else yield { type: 'text', text: 'ok' };
       yield { type: 'done' };
     },
@@ -189,7 +194,7 @@ test('missing, unverified, mismatched and foreign details look identical, unlike
       },
     });
   });
-  const results: string[] = [];
+  const results: unknown[] = [];
   const ids = ['missing', 'unverified', 'foreign', 'wrong', '../path', 'offline'];
   await runAgentTurn('检查这些运行', {
     tools: [getWorkflowRun(local, noEvidence)],
@@ -203,9 +208,17 @@ test('missing, unverified, mismatched and foreign details look identical, unlike
     signal: new AbortController().signal,
     current: () => true,
     emit: event => {
-      if (event.type === 'tool' && event.result) results.push(event.result);
+      if (event.type === 'tool' && event.state !== 'running')
+        results.push(event.state === 'done' ? event.result : event.error);
     },
   });
-  assert.deepEqual(results, ['[]', '[]', '[]', '[]', '[]', 'failed']);
+  assert.deepEqual(results, [[], [], [], [], [], 'failed']);
   assert.deepEqual(requests, ['missing', 'unverified', 'foreign', 'wrong', 'offline']);
+});
+
+test('sensitive run labels stay out of model history and displayed results', async t => {
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ runs: [{ ...record, label: 'demo token=hiddendata' }] }),
+  );
+  assert.doesNotMatch(JSON.stringify(await query(local)), /hiddendata/);
 });

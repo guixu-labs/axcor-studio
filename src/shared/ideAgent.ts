@@ -38,12 +38,15 @@ export interface AgentSettingsBridge {
   read(): Promise<AgentSettings>;
   testAndSave(draft: AgentDraft): Promise<AgentSettings | AgentFailure>;
 }
+export type ToolValue = string | AgentRun[] | { accepted: string };
+export type ToolFailure = 'failed' | 'denied' | 'unknown' | 'invalid';
+export type ToolError = { state: 'failed'; error: ToolFailure; message?: string };
+export type ToolOutcome = { state: 'done'; result: ToolValue } | ToolError;
 export type AgentEvent =
   | StartReview
   | { type: 'receipt'; workspaceId: string; runId?: string }
-  | { type: 'blocked'; message: string }
   | { type: 'text'; text: string }
-  | { type: 'tool'; id: string; name: string; state: 'running' | 'failed' | 'done'; result?: string };
+  | ({ type: 'tool'; id: string; name: string } & ({ state: 'running' } | ToolOutcome));
 
 export function isAgentWorkflow(value: unknown): value is string {
   return (
