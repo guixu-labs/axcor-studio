@@ -46,8 +46,15 @@ test(
       assert.ok(!reply.error, reply.error);
       return reply.value;
     }
+    const score = { ...run, total: 78 };
+    request('score', { environment: 'docker', score });
     const manual = request('save', { environment: 'docker', status: 'completed' });
     assert.equal(manual.executionEnvironment, 'docker');
+    assert.equal(manual.scoreSnapshot.total, 78);
+    request('score', { environment: 'docker', score: { ...score, total: 84 } });
+    assert.equal(request('read', { environment: 'docker' }).scoreSnapshot.total, 78);
+    request('score', { environment: 'docker', score: { ...score, total: 84 }, replace: true });
+    assert.equal(request('list', { environment: 'docker' })[0].scoreSnapshot.total, 84);
     assert.equal(manual.snapshotTree, undefined);
     assert.equal(request('save', { environment: 'docker' }).experimentId, manual.experimentId);
     const started = request('prepare', { path: 'workflow.yml', command: 'echo testing; echo test > accepted' });

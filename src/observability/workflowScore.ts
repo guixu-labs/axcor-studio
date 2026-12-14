@@ -1,4 +1,6 @@
-import type { WorkflowScore } from '../shared/workflowScore';
+import { createHash } from 'node:crypto';
+import type { BackendRun } from '../executionBackend/api';
+import type { ScoreSnapshot, WorkflowScore } from '../shared/workflowScore';
 
 interface ExportFile {
   schema: string;
@@ -25,7 +27,7 @@ interface ExportFile {
       disclose?: string;
       items: { note?: string }[];
     }[];
-    context?: { totalTokens: number };
+    context?: { totalTokens: number; models?: string[] };
     meta: {
       sessionCount: number;
       scorerVersion: string;
@@ -88,6 +90,7 @@ export function parseWorkflowScore(data: unknown, runId: string, count: number):
     review: card.review ? (card.review.outcome ?? 'completed') : 'none',
     reviewer: card.review?.tool ?? card.review?.reviewer,
     totalTokens: card.context?.totalTokens,
+    models: card.context?.models,
     config: {
       insightVersion: file.source.insightVersion,
       scorerVersion: card.meta.scorerVersion,
@@ -111,4 +114,49 @@ export async function readWorkflowScore(url: string, id: string, count: number, 
   const payload = await response.json();
   signal.throwIfAborted();
   return parseWorkflowScore(payload, id, count);
+}
+
+function digest(data: unknown) {
+  const canonical = JSON.stringify(data, (_, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map(key => [key, value[key]]),
+        )
+      : value,
+  );
+  return createHash('sha256').update(canonical).digest('hex');
+}
+
+export function snapshotWorkflowScore(
+  score: WorkflowScore,
+  run: Pick<BackendRun, 'run_id' | 'created_at' | 'finished_at' | 'params'>,
+): ScoreSnapshot | undefined {
+  if (score.total === null || score.runId !== run.run_id) return;
+  const { insightVersion, scorerVersion, ruleItemVersion, profile, weights, definitions, promptVersion } =
+    score.config;
+  const elapsed = Date.parse(run.finished_at ?? '') - Date.parse(run.created_at);
+  return {
+    runId: score.runId,
+    runCreatedAt: run.created_at,
+    scoredAt: score.computedAt,
+    total: score.total,
+    dimensions: score.dimensions.map(({ id, status, score }) => ({ id, status, score })),
+    review: score.review,
+    reviewer: score.reviewer,
+    totalTokens: Number.isSafeInteger(score.totalTokens) && score.totalTokens! >= 0 ? score.totalTokens : undefined,
+    models: Array.isArray(score.models) ? score.models.filter(m => typeof m === 'string') : undefined,
+    durationMs: elapsed >= 0 ? elapsed : undefined,
+    inputHash: run.params ? digest(run.params) : undefined,
+    config: {
+      insightVersion,
+      scorerVersion,
+      ruleItemVersion,
+      profile: profile && { id: profile.id, name: profile.name },
+      weights,
+      definitionsHash: definitions.length ? digest(definitions) : undefined,
+      promptVersion,
+    },
+  };
 }

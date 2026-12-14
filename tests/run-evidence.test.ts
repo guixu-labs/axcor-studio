@@ -431,3 +431,52 @@ test('reopens legacy committed experiments after switching worktrees without inv
   assert.equal(incomplete.experiment?.state, 'unavailable');
   assert.equal(incomplete.sourceCommit, baseCommit);
 });
+
+test('the first evaluation sticks across reloads in either save order until explicit update', async t => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'score-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const runCreatedAt = '2026-10-02T00:00:00Z';
+  const reports = path.join(root, 'reports');
+  const collector = new RunEvidenceCollector(reports, async run_id => ({
+    run: {
+      run_id,
+      created_at: runCreatedAt,
+      work_dir: root,
+      status: 'completed',
+      kind: 'workflow',
+      format: 'graph-yaml@1',
+      params: {},
+      label: null,
+      program_ref: 'a.yaml',
+      max_parallel: null,
+      pause_reason: null,
+      finished_at: null,
+      reopened_at: null,
+      error: null,
+      member_count: 2,
+      running_count: 0,
+    },
+    sessions: [],
+  }));
+  for (const runId of ['first', 'second']) {
+    const score = {
+      runId,
+      runCreatedAt,
+      scoredAt: runCreatedAt,
+      total: 78,
+      dimensions: [],
+      review: 'none' as const,
+      config: { weights: {}, insightVersion: '1', scorerVersion: '1' },
+    };
+    if (runId === 'first') await collector.saveManual(root, runId, runCreatedAt);
+    await collector.saveScore(root, score, false);
+    if (runId === 'second')
+      assert.equal((await collector.saveManual(root, runId, runCreatedAt)).scoreSnapshot?.total, 78);
+    const reopened = new RunEvidenceCollector(reports, async () => undefined);
+    const updated = { ...score, total: 84 };
+    await reopened.saveScore(root, updated, false);
+    assert.equal((await reopened.read(root, runId, runCreatedAt))?.scoreSnapshot?.total, 78);
+    await reopened.saveScore(root, updated, true);
+    assert.equal((await reopened.listExperiments(root)).find(r => r.runId === runId)?.scoreSnapshot?.total, 84);
+  }
+});

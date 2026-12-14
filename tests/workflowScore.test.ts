@@ -57,3 +57,25 @@ test('a workspace change discards a delayed score response for the same run', as
     server.close();
   }
 });
+
+import { snapshotWorkflowScore } from '../src/observability/workflowScore';
+
+test('saved score captures run costs and verifiable settings without evidence or raw inputs', () => {
+  const score = parseWorkflowScore(sample, sample.run.runId, 2);
+  const run = {
+    run_id: score.runId,
+    created_at: '2026-11-01T12:00:00Z',
+    finished_at: '2026-11-01T12:00:15Z',
+    params: { secret: 'private input' },
+  };
+  const saved = snapshotWorkflowScore(score, run);
+  assert.equal(saved?.total, 35);
+  assert.equal(saved?.durationMs, 15000);
+  assert.equal(saved?.totalTokens, 0);
+  assert.deepEqual(saved?.models, ['claude']);
+  assert.match(saved!.config.definitionsHash!, /^[a-f0-9]{64}$/);
+  assert.match(saved!.inputHash!, /^[a-f0-9]{64}$/);
+  assert.doesNotMatch(JSON.stringify(saved), /private input|reason|note/);
+  assert.equal(snapshotWorkflowScore({ ...score, total: null }, run), undefined);
+  assert.equal(snapshotWorkflowScore(score, { ...run, run_id: 'other' }), undefined);
+});

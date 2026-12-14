@@ -116,6 +116,25 @@ def experiment(root, request):
     key = hashlib.sha256(json.dumps([scope, *run]).encode()).hexdigest()
     file = store / (key + '.json')
 
+    def with_score(report, entry=file):
+        saved = entry.with_suffix('.score')
+        if saved.exists():
+            score = json.loads(saved.read_text())
+            if (score['runId'], score['runCreatedAt']) == (report['runId'], report['runCreatedAt']):
+                report['scoreSnapshot'] = score
+        return report
+
+    if operation == 'score':
+        score = request['score']
+        saved = file.with_suffix('.score')
+        if run != (score['runId'], score['runCreatedAt']) or (request.get('replace') and not file.exists()):
+            raise ValueError('Experiment identity mismatch.')
+        with open(store / (key + '.score-lock'), 'a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if request.get('replace') or not file.exists() or not saved.exists():
+                save_json(saved, score)
+        return
+
     if operation == 'recover':
         # A connection may have closed after Controller submission but before registration.
         for pending in store.glob('*.pending'):
@@ -138,7 +157,7 @@ def experiment(root, request):
                     results.append(dict(runId=report['runId'], runCreatedAt=report['runCreatedAt'],
                                         directory=data['directory'], outcome=report.get('outcome')))
             elif report['state'] in ('ready', 'incomplete'):
-                results.append(report)
+                results.append(with_score(report, entry))
         return results
 
     if operation == 'prepare':
@@ -200,15 +219,15 @@ def experiment(root, request):
             if request.get(field):
                 report[field] = request[field]
         save_json(file, dict(report=report))
-        return report
+        return with_score(report)
     if operation == 'save':
-        return json.loads(file.read_text())['report']
+        return with_score(json.loads(file.read_text())['report'])
     if operation == 'read' and not file.exists():
         return None
     data = json.loads(file.read_text())
     report = data['report']
     if operation == 'read':
-        return report
+        return with_score(report)
     if operation == 'verify-session':
         if request.get('directory') != data['directory']:
             raise ValueError('Controller workspace does not match the isolated checkout.')

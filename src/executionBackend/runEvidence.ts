@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import type { ScoreSnapshot } from '../shared/workflowScore';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -283,8 +284,46 @@ export class RunEvidenceCollector {
       .digest('hex');
   }
 
-  async read(root: string, runId: string, createdAt: string): Promise<RunEvidence | undefined> {
+  // Separate writes keep a concurrent acceptance capture or Git commit from rolling a score back.
+  async saveScore(root: string, score: ScoreSnapshot, replace: boolean) {
+    const directory = await this.savedRoot(root, score.runId, score.runCreatedAt);
+    const key = this.key(directory, score.runId, score.runCreatedAt);
+    const report = await this.read(directory, score.runId, score.runCreatedAt);
+    if (replace && !report) throw new Error('Experiment not found.');
+    if (!replace && report?.scoreSnapshot) return;
+    await fs.mkdir(this.reports, { recursive: true, mode: 0o700 });
+    const file = path.join(this.reports, key + '.score');
+    const staging = file + '.' + randomUUID();
+    await fs.writeFile(staging, JSON.stringify(score), { mode: 0o600 });
+    try {
+      if (replace || !report) await fs.rename(staging, file);
+      else
+        await fs.link(staging, file).catch(error => {
+          if (error.code !== 'EEXIST') throw error;
+        });
+    } finally {
+      await fs.rm(staging, { force: true });
+    }
+  }
+
+  private async withScore<T extends RunEvidence>(key: string, record: T): Promise<T> {
+    try {
+      const score = JSON.parse(await fs.readFile(path.join(this.reports, key + '.score'), 'utf8'));
+      if (score.runId === record.runId && score.runCreatedAt === record.runCreatedAt)
+        return { ...record, scoreSnapshot: score };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    return record;
+  }
+
+  async read(root: string, runId: string, createdAt: string) {
     const key = this.key(await fs.realpath(root), runId, createdAt);
+    const report = await this.readReport(key);
+    return report && this.withScore(key, report);
+  }
+
+  private async readReport(key: string): Promise<RunEvidence | undefined> {
     if (this.active.has(key)) return this.active.get(key);
     try {
       const evidence = JSON.parse(await fs.readFile(path.join(this.reports, key + '.json'), 'utf8')) as RunEvidence;
@@ -356,7 +395,7 @@ export class RunEvidenceCollector {
       sourceCommit: workflowVersion?.commit,
     };
     await this.save(experimentId, evidence);
-    return evidence;
+    return this.withScore(experimentId, evidence);
   }
 
   private async projectRoots(canonical: string) {
@@ -419,7 +458,7 @@ export class RunEvidenceCollector {
           experiment.commit + '^',
         ]).catch(() => undefined);
       }
-      records.push(entry);
+      records.push(await this.withScore(experimentId, entry));
     }
     return records;
   }

@@ -1,4 +1,5 @@
 export interface WorkflowScore {
+  models?: string[];
   runId: string;
   computedAt: string;
   total: number | null;
@@ -16,4 +17,19 @@ export interface WorkflowScore {
     outdated?: string | null;
     promptVersion?: string;
   };
+}
+
+export interface ScoreSnapshot {
+  runId: string;
+  runCreatedAt: string;
+  total: number;
+  scoredAt: string;
+  dimensions: { id: string; score: number | null; status: string }[];
+  review: WorkflowScore['review'];
+  reviewer?: string;
+  totalTokens?: number;
+  durationMs?: number;
+  inputHash?: string;
+  models?: string[];
+  config: Omit<WorkflowScore['config'], 'definitions' | 'outdated'> & { definitionsHash?: string };
 }

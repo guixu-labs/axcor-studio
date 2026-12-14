@@ -1,3 +1,4 @@
+import type { ScoreSnapshot } from './workflowScore';
 import type { ExperimentLog } from './sharedExperiment';
 
 export type EvidenceRunOutcome = 'completed' | 'failed' | 'cancelled';
@@ -33,6 +34,7 @@ export type RunExperiment =
   | { state: 'unavailable'; error: string };
 
 export interface RunEvidence {
+  scoreSnapshot?: ScoreSnapshot;
   manual?: boolean;
   executionEnvironment?: 'ssh' | 'docker';
   runId: string;

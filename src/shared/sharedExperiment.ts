@@ -1,3 +1,4 @@
+import type { ScoreSnapshot } from './workflowScore';
 import type { EvidenceFileChange, EvidenceRunOutcome, EvidenceTest } from './runEvidence';
 
 export interface ExperimentLog {
@@ -6,6 +7,7 @@ export interface ExperimentLog {
 }
 
 export interface SharedExperimentReport {
+  scoreSnapshot?: ScoreSnapshot;
   schemaVersion: 1;
   id: string;
   snapshotCommit: string;

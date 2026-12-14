@@ -1,3 +1,4 @@
+import type { ScoreSnapshot } from '../shared/workflowScore';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parse } from 'yaml';
@@ -37,6 +38,9 @@ export class RemoteEvidence {
     private readonly request: Request,
   ) {}
 
+  saveScore(score: ScoreSnapshot, replace: boolean) {
+    return this.request('score', { runId: score.runId, runCreatedAt: score.runCreatedAt, score, replace });
+  }
   list() {
     return this.request<LocalExperiment[]>('list');
   }
