@@ -109,8 +109,8 @@ const executionBackend: ExecutionBackendBridge = {
   injectPrompt: (runId, sessionId, prompt) => ipcRenderer.invoke('execution:inject-prompt', runId, sessionId, prompt),
   setSessionPaused: (sessionId, paused) => ipcRenderer.invoke('execution:set-session-paused', sessionId, paused),
   sendSessionReply: (sessionId, text) => ipcRenderer.invoke('execution:send-session-reply', sessionId, text),
-  updateExperimentScore: (workspaceId, id, createdAt) =>
-    ipcRenderer.invoke('execution:update-experiment-score', workspaceId, id, createdAt),
+  updateExperimentScore: (workspaceId, id, createdAt, experimentId) =>
+    ipcRenderer.invoke('execution:update-experiment-score', workspaceId, id, createdAt, experimentId),
   readWorkflowScore: (workspaceId, id, createdAt) =>
     ipcRenderer.invoke('execution:workflow-score', workspaceId, id, createdAt),
   importWorkflow: async (workspaceId, runId, createdAt, onProgress) => {

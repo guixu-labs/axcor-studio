@@ -461,8 +461,30 @@ test('keeps worktree experiments in the original project after removal and path 
     (await collector.listExperiments(source)).map(item => item.experimentId),
     [saved.experimentId],
   );
+  const score = {
+    runId: session.id,
+    runCreatedAt: session.created_at_iso,
+    total: 84,
+    review: 'none' as const,
+    scoredAt: session.created_at_iso,
+    dimensions: [],
+    config: { weights: {}, insightVersion: '1', scorerVersion: '1' },
+  };
+  await collector.saveScore(source, score, true, saved.experimentId);
+  assert.equal((await collector.listExperiments(source))[0].scoreSnapshot?.total, 84);
+  await assert.rejects(collector.saveScore(source, score, true, 'a'.repeat(64)));
   assert.deepEqual(await collector.listExperiments(linked), []);
   assert.equal(await collector.read(linked, session.id, session.created_at_iso), undefined);
+  const origin = { ...session, project_dir: source };
+  const first = await collector.saveManual(source, origin.id, origin.created_at_iso, async () => origin);
+  await collector.saveScore(source, score, true, first.experimentId);
+  await fs.rename(source, path.join(root, 'previous'));
+  git(linked, 'clone', '-q', linked, source);
+  assert.deepEqual(await collector.listExperiments(source), []);
+  const replacement = await collector.saveManual(source, origin.id, origin.created_at_iso, async () => origin);
+  assert.notEqual(replacement.experimentId, first.experimentId);
+  assert.equal(replacement.scoreSnapshot, undefined);
+  await assert.rejects(collector.saveScore(source, score, true, first.experimentId));
 });
 
 test('the first evaluation sticks across reloads in either save order until explicit update', async t => {

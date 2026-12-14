@@ -1,3 +1,4 @@
+import { projectIdentity as localProjectIdentity } from './experimentProject';
 import type { RemoteWorkflowTransfer } from './observability/workflowImport';
 import { getFetchedSharedExperiment, listSharedExperiments, readSharedExperimentFile } from './sharedExperiments';
 import { app, dialog, ipcMain, type WebContents } from 'electron';
@@ -456,27 +457,35 @@ export class WorkspaceManager {
         });
       },
     );
-    ipcMain.handle('workspace:list-shared-experiments', (event, id: string, remote: string) => {
+    ipcMain.handle('workspace:list-shared-experiments', async (event, id: string, remote: string) => {
       guard(event);
       const workspace = this.assertCurrent(id);
-      if (workspace.kind !== 'local') throw new Error('Shared experiments require a local project clone.');
-      return listSharedExperiments(workspace.root, remote);
+      const root = workspace.kind === 'ssh' ? this.remoteEvidence().git : workspace.root;
+      const notesOwner =
+        workspace.kind === 'ssh' ? workspace.projectIdentity : await localProjectIdentity(workspace.root);
+      const result = await listSharedExperiments(root, remote);
+      this.assertCurrent(id);
+      return { ...result, records: result.records.map(record => ({ ...record, notesOwner })) };
     });
     ipcMain.handle(
       'workspace:read-shared-experiment-file',
       (event, id: string, remote: string, experiment: string, tip: string, file: string) => {
         guard(event);
         const workspace = this.assertCurrent(id);
-        if (workspace.kind !== 'local') throw new Error('Shared experiments require a local project clone.');
-        return readSharedExperimentFile(workspace.root, remote, experiment, tip, file);
+        return readSharedExperimentFile(
+          workspace.kind === 'ssh' ? this.remoteEvidence().git : workspace.root,
+          remote,
+          experiment,
+          tip,
+          file,
+        );
       },
     );
     ipcMain.handle('workspace:fetch-versions', (event, id: string, remote: string) => {
       guard(event);
       return this.change(async () => {
         const workspace = this.assertCurrent(id);
-        if (workspace.kind !== 'local') throw new Error('Git remote sync requires a local project clone.');
-        await fetchProjectGitRemote(workspace.root, remote);
+        await fetchProjectGitRemote(workspace.kind === 'ssh' ? this.remoteEvidence().git : workspace.root, remote);
       });
     });
     ipcMain.handle('workspace:push-version', (event, id: string, remote: string, kind: string, name: string) => {
@@ -502,15 +511,24 @@ export class WorkspaceManager {
             experimentCommit = name;
           }
           if (kind === 'shared-experiment') {
-            if (workspace.kind !== 'local' || !remote || !expectedCommit) {
+            if (!remote || !expectedCommit) {
               throw new Error('Select a fetched shared experiment.');
             }
-            const experiment = await getFetchedSharedExperiment(workspace.root, remote, name, expectedCommit);
+            const experiment = await getFetchedSharedExperiment(
+              workspace.kind === 'ssh' ? this.remoteEvidence().git : workspace.root,
+              remote,
+              name,
+              expectedCommit,
+            );
             experimentCommit = experiment.report.snapshotCommit;
           }
           const root =
             workspace.kind === 'ssh'
-              ? await this.remote<string>(id, 'checkout-version', { kind, name })
+              ? await this.remote<string>(
+                  id,
+                  'checkout-version',
+                  experimentCommit ? { kind: 'local-experiment', name: experimentCommit } : { kind, name },
+                )
               : await checkoutWorkspaceVersion(
                   workspace.root,
                   experimentCommit ? 'commit' : kind,

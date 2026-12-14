@@ -186,6 +186,21 @@ def restore_path_records(root, request, store):
         done.touch()
 
 
+def git_failure(stderr):
+    # Only return fixed categories. Diagnostics may include authenticated URLs.
+    text = stderr.lower()
+    for category, patterns in (
+        ('authentication', (b'authentication failed', b'could not read username', b'publickey', b'401')),
+        ('permission', (b'permission denied', b'403', b'not allowed', b'access denied', b'protected branch')),
+        ('network', (b'could not resolve', b'connection refused', b'timed out', b'network is unreachable')),
+        ('repository', (b'not found', b'not appear to be a git repository', b'not a git repository')),
+        ('conflict', (b'rejected', b'non-fast-forward', b'stale info')),
+    ):
+        if any(pattern in text for pattern in patterns):
+            return category
+    return 'unknown'
+
+
 def experiment(root, request):
     operation = request['operation']
     environment = request['environment']
@@ -202,6 +217,9 @@ def experiment(root, request):
     file = store / (key + '.json')
     if operation == 'commit' and file.exists():
         key = json.loads(file.read_text())['report']['experimentId']
+    if operation == 'score' and file.exists() and 'experimentId' in request:
+        if json.loads(file.read_text())['report']['experimentId'] != request['experimentId']:
+            raise ValueError('The selected workspace points to a different experiment.')
     if operation == 'commit' and request.get('experimentId', key) != key:
         raise ValueError('The selected workspace points to a different experiment.')
 
@@ -216,10 +234,17 @@ def experiment(root, request):
     if operation == 'share-git':
         # Only the main process constructs Git arguments. Credentials, URLs and stderr stay here.
         args = request['args']
-        result = subprocess.run(
-            ['git', '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-C', root, *args],
-            input=request.get('input', '').encode(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            env=dict(os.environ, GIT_TERMINAL_PROMPT='0', LC_ALL='C'), timeout=60)
+        if args == ['remote'] and not has_git_worktree(root):
+            return dict(code=0, output='')
+        try:
+            result = subprocess.run(
+                ['git', '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-C', root, *args],
+                input=request.get('input', '').encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                env=dict(os.environ, GIT_TERMINAL_PROMPT='0', LC_ALL='C'), timeout=60)
+        except subprocess.TimeoutExpired:
+            return dict(code=124, output='', failure='timeout')
+        if result.returncode:
+            return dict(code=result.returncode, output='', failure=git_failure(result.stderr))
         output = result.stdout.rstrip(b'\n') if result.returncode == 0 else b''
         if args[:2] == ['remote', 'get-url']:
             output = hashlib.sha256(output).hexdigest().encode()

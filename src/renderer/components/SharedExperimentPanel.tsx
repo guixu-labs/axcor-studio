@@ -1,12 +1,38 @@
 import { ExperimentScore, scoreLabel } from './ExperimentScore';
 import { ExperimentNotes, localRunTime } from './ExperimentNotes';
 import { useEffect, useId, useRef, useState } from 'react';
-import type { ExperimentSharePreview, SharedExperiment } from '../../shared/sharedExperiment';
+import type {
+  ExperimentSharePreview,
+  SharedExperiment,
+  ExperimentInsightOpenResult,
+} from '../../shared/sharedExperiment';
 import type { Workspace } from '../../shared/workspace';
 import type { Messages } from '../i18n';
 import { ExperimentInsight } from './ExperimentInsight';
 import { acceptanceStatus, EvidenceTests } from './EvidenceTests';
 import { useReportError } from './WorkbenchErrorDialog';
+
+export function teamEnvironment(record: SharedExperiment, messages: Messages) {
+  const kind = record.report.executionEnvironment;
+  return kind === 'local'
+    ? messages.catalog.local
+    : kind === 'ssh'
+      ? 'SSH'
+      : kind === 'docker'
+        ? 'Docker'
+        : messages.catalog.missing;
+}
+
+export function scorePath(
+  { path, status }: ExperimentInsightOpenResult,
+  id: string,
+  labels: Messages['experimentInsight'],
+) {
+  if (status === 'available' && path === '/run/' + encodeURIComponent(id) + '?tab=score') return path;
+  if (status === 'not-uploaded') throw new Error(labels.absentScore);
+  if (status === 'unauthorized') throw new Error(labels.deniedScore);
+  throw new Error(labels.unavailableScore);
+}
 
 function SnapshotFile({
   path,
@@ -365,7 +391,11 @@ export function SharedExperimentsSection({
 }): JSX.Element {
   const labels = messages.sharedExperiment;
   const reportError = useReportError();
-  const [result, setResult] = useState<{ refresh: object; records: SharedExperiment[]; unreadable: string[] }>();
+  const [result, setResult] = useState<{
+    refresh: object;
+    records: SharedExperiment[];
+    unreadable: { id: string; reason: string }[];
+  }>();
   const [selectedTip, setSelectedTip] = useState<string>();
   const selected = result?.records.find(record => record.tip === selectedTip);
   const refreshing = result?.refresh !== refresh;
@@ -422,9 +452,9 @@ export function SharedExperimentsSection({
               </button>
             </li>
           ))}
-          {result?.unreadable.map(id => (
+          {result?.unreadable.map(({ id, reason }) => (
             <li className="sidebar-notice" key={id}>
-              {labels.unreadable} · {id.slice(0, 12)}
+              {labels.unreadable} · {id.slice(0, 12)} · {reason}
             </li>
           ))}
         </ul>
@@ -477,22 +507,14 @@ export function SharedExperimentDetails({
   const openScore = async () => {
     setOpening(true);
     try {
-      const { path, status } = await window.executionBackend.openExperimentInsight(
+      const result = await window.executionBackend.openExperimentInsight(
         remote,
         record.report.id,
         record.tip,
         'score',
       );
       if (current.current !== record.tip) return;
-      if (path) openInsight(path);
-      else
-        reportError(
-          status === 'not-uploaded'
-            ? insight.absentScore
-            : status === 'unauthorized'
-              ? insight.deniedScore
-              : insight.unavailableScore,
-        );
+      openInsight(scorePath(result, record.report.runId, insight));
     } catch (error) {
       if (current.current === record.tip) reportError(error);
     } finally {
@@ -514,9 +536,14 @@ export function SharedExperimentDetails({
       <header className="version-detail-heading">
         <div>
           <span>
-            {labels.title} · {remote}
+            {labels.title} · {remote} · {messages.comparison.env} · {teamEnvironment(record, messages)}
           </span>
-          <ExperimentNotes remote={remote} workspaceId={workspaceId} record={record.report} messages={messages} />
+          <ExperimentNotes
+            remote={remote}
+            workspaceId={record.notesOwner ?? workspaceId}
+            record={record.report}
+            messages={messages}
+          />
         </div>
         <button type="button" className="primary-button" disabled={pending} onClick={() => void checkoutSnapshot()}>
           {labels.checkout}

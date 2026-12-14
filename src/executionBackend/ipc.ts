@@ -175,7 +175,7 @@ export function registerExecutionBackendIpc(
     'execution:experiment-insight-details',
     async (event, remote: string, id: string, tip: string, retry = false) => {
       guard(event);
-      const root = experimentWorkspace();
+      const root = isRemoteBackend() ? remoteEvidence().git : experimentWorkspace();
       const signal = executionWorkspaceSignal();
       const record = await getFetchedSharedExperiment(root, remote, id, tip);
       signal.throwIfAborted();
@@ -188,7 +188,7 @@ export function registerExecutionBackendIpc(
         return { status, canUpload: false };
       }
       if (record.insightUnreadable) return { status: 'unavailable', canUpload: false };
-      const canUpload = Boolean(await evidence.authoredExperiment(root, record.report));
+      const canUpload = typeof root === 'string' && Boolean(await evidence.authoredExperiment(root, record.report));
       signal.throwIfAborted();
       return { status: 'not-uploaded', canUpload };
     },
@@ -259,7 +259,12 @@ export function registerExecutionBackendIpc(
     async (event, remote: string, id: string, tip: string, subject?: 'score') => {
       guard(event);
       const signal = executionWorkspaceSignal();
-      const record = await getFetchedSharedExperiment(experimentWorkspace(), remote, id, tip);
+      const record = await getFetchedSharedExperiment(
+        isRemoteBackend() ? remoteEvidence().git : experimentWorkspace(),
+        remote,
+        id,
+        tip,
+      );
       signal.throwIfAborted();
       if (subject === 'score' ? !record.report.scoreSnapshot : !record.insight) return { status: 'not-uploaded' };
       const target = insightTarget();
@@ -346,6 +351,7 @@ export function registerExecutionBackendIpc(
     id: string,
     createdAt: string,
     replace: boolean,
+    experimentId?: string,
   ) {
     guard(event);
     const signal = executionWorkspaceSignal();
@@ -360,11 +366,11 @@ export function registerExecutionBackendIpc(
     const snapshot = snapshotWorkflowScore(score, binding.run);
     signal.throwIfAborted();
     if (snapshot) {
-      if (isRemoteBackend()) await remoteEvidence().saveScore(snapshot, replace);
+      if (isRemoteBackend()) await remoteEvidence().saveScore(snapshot, replace, experimentId);
       else {
         const directory = localWorkspaceRoot();
         if (!directory) throw new Error('The active workspace changed.');
-        await evidence.saveScore(directory, snapshot, replace);
+        await evidence.saveScore(directory, snapshot, replace, experimentId);
       }
     }
     signal.throwIfAborted();
@@ -377,8 +383,10 @@ export function registerExecutionBackendIpc(
   );
   ipcMain.handle(
     'execution:update-experiment-score',
-    async (event, workspaceId: string, id: string, createdAt: string) => {
-      const { snapshot } = await scoreRun(event, workspaceId, id, createdAt, true);
+    async (event, workspaceId: string, id: string, createdAt: string, experimentId: string) => {
+      if (typeof experimentId !== 'string' || !/^[0-9a-f]{64}$/.test(experimentId))
+        throw new Error('Invalid experiment.');
+      const { snapshot } = await scoreRun(event, workspaceId, id, createdAt, true, experimentId);
       if (!snapshot) throw new Error('Insight 未提供有效总分，已保留原快照。');
       return snapshot;
     },

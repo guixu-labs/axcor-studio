@@ -77,7 +77,12 @@ export interface WorkflowProgress {
 }
 
 export interface ExecutionBackendBridge {
-  updateExperimentScore(workspaceId: string, id: string, createdAt: string): Promise<ScoreSnapshot>;
+  updateExperimentScore(
+    workspaceId: string,
+    id: string,
+    createdAt: string,
+    experimentId: string,
+  ): Promise<ScoreSnapshot>;
   readWorkflowScore(workspaceId: string, runId: string, createdAt: string): Promise<WorkflowScore>;
   importWorkflow(
     workspaceId: string,

@@ -947,11 +947,18 @@ test.describe('run configuration', () => {
       git('commit', '-qm', 'report');
     }
     const remote = (...args: string[]) => execFileSync('git', ['-C', workspaceDir, 'remote', ...args]);
+    git('branch', 'experiments/cccccccccccc', sourceCommit);
+    git('branch', 'experiments/dddddddddddd', sourceCommit);
     remote('add', 'archive', project);
     try {
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 640));
       await window.getByRole('button', { name: '实验', exact: true }).click();
       await window.getByRole('button', { name: '刷新实验' }).click();
+      const warning = window.getByRole('dialog', { name: '操作失败' });
+      await expect(warning).toContainText('archive · cccccccccccc · Invalid shared experiment report');
+      await expect(warning).toContainText('archive · dddddddddddd');
+      await warning.getByRole('button', { name: '关闭' }).click();
+      git('branch', '-D', 'experiments/cccccccccccc', 'experiments/dddddddddddd');
       const rows = window.getByRole('button', { name: /archive.*评分 · 未记录/ });
       await expect(rows).toHaveCount(2);
       await expect(rows.first()).toContainText(workflowPath);

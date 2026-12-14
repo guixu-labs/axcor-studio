@@ -7,6 +7,7 @@ export interface ExperimentLog {
 }
 
 export interface SharedExperimentReport {
+  executionEnvironment?: 'local' | 'ssh' | 'docker';
   scoreSnapshot?: ScoreSnapshot;
   schemaVersion: 1;
   id: string;
@@ -46,6 +47,8 @@ export interface ExperimentInsightOpenResult {
 }
 
 export interface SharedExperiment {
+  /** Reader's clone identity, never serialized into the published report. */
+  notesOwner?: string;
   report: SharedExperimentReport;
   tip: string;
   insight?: SharedExperimentInsight;

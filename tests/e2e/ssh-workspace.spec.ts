@@ -864,7 +864,17 @@ net.createServer(socket => {
       'show',
       'experiments/' + record.experimentId!.slice(0, 12) + ':report.json',
     );
-    expect(JSON.parse(shared)).toMatchObject({ id: record.experimentId, sourceCommit: head });
+    expect(JSON.parse(shared)).toMatchObject({
+      id: record.experimentId,
+      sourceCommit: head,
+      executionEnvironment: docker ? 'docker' : 'ssh',
+    });
+    await reopened.getByRole('button', { name: '刷新实验' }).click();
+    const published = catalog.filter({ hasText: '团队实验 · team' });
+    await expect(published).toContainText(docker ? 'Docker' : 'SSH');
+    await published.click();
+    await reopened.locator('.experiment-report:visible summary').filter({ hasText: 'result.txt' }).click();
+    await expect(reopened.locator('.experiment-report:visible')).toContainText('ok');
     await reopened.getByRole('button', { name: '打开实验快照', exact: true }).click();
     await expect(reopened.getByRole('button', { name: 'result.txt', exact: true })).toBeVisible();
     const restored = await reopened.evaluate(async () => (await window.workbench.getWorkspace())?.root);

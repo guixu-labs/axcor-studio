@@ -1,3 +1,4 @@
+import { projectIdentity } from '../experimentProject';
 import { spawn } from 'node:child_process';
 import type { ScoreSnapshot } from '../shared/workflowScore';
 import { createHash, randomUUID } from 'node:crypto';
@@ -34,7 +35,7 @@ import {
   experimentLogLimit,
   isExperimentLog,
   previewSharedExperiment,
-  publishSharedExperiment,
+  confirmSharedExperiment,
 } from '../sharedExperiments';
 import type { ExperimentLog, ExperimentShareConfirmation, SharedExperimentReport } from '../shared/sharedExperiment';
 import { compareSnapshots, snapshotWorkspace, type FileState, type Snapshot } from './evidenceSnapshot';
@@ -115,17 +116,22 @@ interface Capture {
   workflowPath?: string;
 }
 
-// A linked checkout can disappear or its path can be reused by an unrelated clone.
-async function projectIdentity(root: string) {
-  try {
-    const common = await git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
-    const prefix = await git(root, ['rev-parse', '--show-prefix']);
-    return createHash('sha256')
-      .update(JSON.stringify([await fs.realpath(common), prefix]))
-      .digest('hex');
-  } catch {
-    return undefined;
-  }
+function experimentKey(root: string, runId: string, createdAt: string, project?: string) {
+  return createHash('sha256')
+    .update(JSON.stringify(project ? [root, runId, createdAt, project] : [root, runId, createdAt]))
+    .digest('hex');
+}
+
+// A path-only legacy report must have a retained local ref in this clone.
+async function legacyRef(root: string, id: string, record: RunEvidence) {
+  const branch = record.experiment?.state === 'committed' ? record.experiment.branch : 'experiments/' + id;
+  if (!/^experiments\/[a-f0-9]{12,64}$/.test(branch)) return false;
+  const tip = await git(root, ['rev-parse', '--verify', 'refs/heads/' + branch]).catch(() => undefined);
+  if (record.experiment?.state === 'committed') return tip === record.experiment.commit;
+  return Boolean(
+    tip ||
+    (await git(root, ['rev-parse', '--verify', 'refs/axcor/experiments/' + id + '^{tree}']).catch(() => undefined)),
+  );
 }
 
 export class RunEvidenceCollector {
@@ -239,7 +245,7 @@ export class RunEvidenceCollector {
   }
 
   private async registerSession(capture: Capture, run: Run): Promise<void> {
-    const key = this.key(capture.root, run.id, run.createdAt);
+    const key = await this.key(capture.root, run.id, run.createdAt);
     await fs.mkdir(this.reports, { recursive: true, mode: 0o700 });
     await fs.writeFile(this.sessionBaseline(key), JSON.stringify({ ...capture, before: [...capture.before] }), {
       mode: 0o600,
@@ -264,7 +270,7 @@ export class RunEvidenceCollector {
     if (pending.sessionEnded) return true;
     if (pending.state !== 'awaiting-end') return false;
 
-    const key = this.key(pending.workspaceRoot, run.id, run.createdAt);
+    const key = await this.key(pending.workspaceRoot, run.id, run.createdAt);
     if (this.endingSessions.has(key)) return true;
     this.endingSessions.add(key);
     try {
@@ -291,17 +297,29 @@ export class RunEvidenceCollector {
     return true;
   }
 
-  private key(root: string, runId: string, createdAt: string): string {
-    return createHash('sha256')
-      .update(JSON.stringify([root, runId, createdAt]))
-      .digest('hex');
+  private async key(root: string, runId: string, createdAt: string) {
+    const project = await projectIdentity(root);
+    const legacy = experimentKey(root, runId, createdAt);
+    if (!project) return legacy;
+    const scoped = experimentKey(root, runId, createdAt, project);
+    const file = path.join(this.reports, legacy + '.json');
+    if (await fs.stat(file).catch(() => undefined)) {
+      const record: RunEvidence = JSON.parse(await fs.readFile(file, 'utf8'));
+      if (record.projectIdentity === project || (await legacyRef(root, legacy, record))) return legacy;
+    }
+    return scoped;
   }
 
   // Separate writes keep a concurrent acceptance capture or Git commit from rolling a score back.
-  async saveScore(root: string, score: ScoreSnapshot, replace: boolean) {
-    const directory = await this.savedRoot(root, score.runId, score.runCreatedAt);
-    const key = this.key(directory, score.runId, score.runCreatedAt);
-    const report = await this.read(directory, score.runId, score.runCreatedAt);
+  async saveScore(root: string, score: ScoreSnapshot, replace: boolean, experimentId?: string) {
+    const selected =
+      experimentId === undefined
+        ? undefined
+        : await this.selectedExperiment(root, score.runId, score.runCreatedAt, experimentId);
+    if (experimentId !== undefined && !selected) throw new Error('Experiment not found.');
+    const directory = selected?.workspaceRoot ?? (await this.savedRoot(root, score.runId, score.runCreatedAt));
+    const key = selected?.experimentId ?? (await this.key(directory, score.runId, score.runCreatedAt));
+    const report = selected ?? (await this.read(directory, score.runId, score.runCreatedAt));
     if (replace && !report) throw new Error('Experiment not found.');
     if (!replace && report?.scoreSnapshot) return;
     await fs.mkdir(this.reports, { recursive: true, mode: 0o700 });
@@ -331,7 +349,7 @@ export class RunEvidenceCollector {
   }
 
   async read(root: string, runId: string, createdAt: string) {
-    const key = this.key(await fs.realpath(root), runId, createdAt);
+    const key = await this.key(await fs.realpath(root), runId, createdAt);
     const report = await this.readReport(key, root);
     return report && this.withScore(key, report);
   }
@@ -340,7 +358,12 @@ export class RunEvidenceCollector {
     if (this.active.has(key)) return this.active.get(key);
     try {
       const evidence = JSON.parse(await fs.readFile(path.join(this.reports, key + '.json'), 'utf8')) as RunEvidence;
-      if (evidence.projectIdentity && evidence.projectIdentity !== (await projectIdentity(root))) return;
+      if (
+        evidence.projectIdentity &&
+        evidence.projectIdentity !== (await projectIdentity(root)) &&
+        !(await legacyRef(root, key, evidence))
+      )
+        return;
       if (evidence.retryable) return (await this.recovery(key))?.evidence ?? evidence;
       if (evidence.state !== 'collecting') return evidence;
       return (await this.recovery(key))?.evidence ?? { ...evidence, state: 'incomplete' };
@@ -357,7 +380,7 @@ export class RunEvidenceCollector {
     readSession?: ReadSession,
   ): Promise<RunEvidence> {
     const workspaceRoot = await this.savedRoot(root, runId, runCreatedAt);
-    const experimentId = this.key(workspaceRoot, runId, runCreatedAt);
+    const experimentId = await this.key(workspaceRoot, runId, runCreatedAt);
     const inFlight = this.manualSaves.get(experimentId);
     if (inFlight) return inFlight;
     const save = this.persistManual(workspaceRoot, runId, runCreatedAt, experimentId, readSession);
@@ -425,7 +448,7 @@ export class RunEvidenceCollector {
     if (await this.read(canonical, runId, createdAt)) return canonical;
     for (const directory of await this.projectRoots(canonical)) {
       if (directory === canonical) continue;
-      const file = path.join(this.reports, this.key(directory, runId, createdAt) + '.json');
+      const file = path.join(this.reports, (await this.key(directory, runId, createdAt)) + '.json');
       if (await fs.stat(file).catch(() => undefined)) return directory;
     }
     return canonical;
@@ -450,11 +473,20 @@ export class RunEvidenceCollector {
         continue;
       }
       if (!record?.workspaceRoot || !['ready', 'incomplete'].includes(record.state)) continue;
-      if (record.projectIdentity ? record.projectIdentity !== project : !roots.has(record.workspaceRoot)) continue;
-      const experimentId = this.key(record.workspaceRoot, record.runId, record.runCreatedAt);
-      if (file !== experimentId + '.json') continue;
+      const legacy = experimentKey(record.workspaceRoot, record.runId, record.runCreatedAt);
+      const experimentId = file.slice(0, -5);
+      if (experimentId === legacy) {
+        if (!roots.has(record.workspaceRoot) || (!project && record.projectIdentity)) continue;
+        if (project && record.projectIdentity !== project && !(await legacyRef(canonical, legacy, record))) continue;
+      } else if (
+        !project ||
+        record.projectIdentity !== project ||
+        experimentId !== experimentKey(record.workspaceRoot, record.runId, record.runCreatedAt, project)
+      )
+        continue;
+
       const { experiment } = record;
-      const entry: LocalExperiment = { ...record, experimentId };
+      const entry: LocalExperiment = { ...record, experimentId, projectIdentity: project };
       if (experiment?.state === 'ready') {
         entry.sourceCommit ??= experiment.baseCommit;
         entry.snapshotTree ??= await git(canonical, [
@@ -497,7 +529,7 @@ export class RunEvidenceCollector {
       experimentId === undefined ? undefined : await this.selectedExperiment(root, runId, createdAt, experimentId);
     if (experimentId !== undefined && !selected) throw new Error('The selected experiment is unavailable.');
     const savedRoot = selected?.workspaceRoot ?? (await this.savedRoot(root, runId, createdAt));
-    const key = this.key(savedRoot, runId, createdAt);
+    const key = selected?.experimentId ?? (await this.key(savedRoot, runId, createdAt));
     if (this.savingExperiments.has(key)) throw new Error('The experiment commit is already in progress.');
     this.savingExperiments.add(key);
     try {
@@ -541,7 +573,7 @@ export class RunEvidenceCollector {
     const message = 'Record experiment run ' + runId;
     const evidence = await this.commitExperiment(canonical, runId, createdAt, message, true, experimentId);
     if (evidence.experiment?.state !== 'committed') throw new Error('Missing experiment snapshot.');
-    const id = this.key(evidence.workspaceRoot, runId, createdAt);
+    const id = evidence.experimentId ?? (await this.key(evidence.workspaceRoot, runId, createdAt));
     let workflowPath = evidence.workflowPath;
     if (!workflowPath && !evidence.sessionEnded) {
       const run = await recoverVersion().catch(() => undefined);
@@ -551,14 +583,9 @@ export class RunEvidenceCollector {
       }
     }
     const preview = await previewSharedExperiment(canonical, remote, evidence, id, workflowPath, confirmation);
-    if (!currentWorkspace()) throw new Error('The active workspace changed.');
-    if (confirmation === undefined) return preview;
-    if (confirmation.fingerprint !== preview.fingerprint) throw new Error('Review the updated sharing preview.');
-    const saved = await this.commitExperiment(canonical, runId, createdAt, message, false, id);
-    if (saved.experiment?.state !== 'committed' || saved.experiment.commit !== preview.report.snapshotCommit)
-      throw new Error('The experiment changed during sharing.');
-    if (!currentWorkspace()) throw new Error('The active workspace changed.');
-    return publishSharedExperiment(canonical, remote, preview, confirmation);
+    return confirmSharedExperiment(canonical, remote, preview, confirmation, currentWorkspace, () =>
+      this.commitExperiment(canonical, runId, createdAt, message, false, id),
+    );
   }
 
   close(): void {
@@ -568,7 +595,7 @@ export class RunEvidenceCollector {
   private async save(key: string, evidence: RunEvidence): Promise<void> {
     await fs.mkdir(this.reports, { recursive: true, mode: 0o700 });
     const report = path.join(this.reports, key + '.json');
-    if (!evidence.projectIdentity && (evidence.state === 'ready' || evidence.state === 'incomplete')) {
+    if (!evidence.projectIdentity) {
       evidence.projectIdentity = await projectIdentity(evidence.workspaceRoot);
     }
     await fs.writeFile(report + '.tmp', JSON.stringify(evidence), { mode: 0o600 });
@@ -586,7 +613,7 @@ export class RunEvidenceCollector {
     let key: string | undefined;
     let evidence: RunEvidence | undefined;
     const register = async (run: Run): Promise<void> => {
-      key = this.key(capture.root, run.id, run.createdAt);
+      key = await this.key(capture.root, run.id, run.createdAt);
       evidence = {
         runId: run.id,
         runCreatedAt: run.createdAt,
@@ -644,7 +671,7 @@ export class RunEvidenceCollector {
   }
 
   async retryExperiment(root: string, runId: string, createdAt: string): Promise<RunEvidence> {
-    const key = this.key(await fs.realpath(root), runId, createdAt);
+    const key = await this.key(await fs.realpath(root), runId, createdAt);
     if (this.savingExperiments.has(key)) throw new Error('The experiment is already being saved.');
     this.savingExperiments.add(key);
     try {

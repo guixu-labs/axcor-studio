@@ -1,6 +1,6 @@
 import { RemoteEvidence } from '../src/executionBackend/remoteEvidence';
 import { fetchProjectGitRemote } from '../src/workflowCheckout';
-import { listSharedExperiments } from '../src/sharedExperiments';
+import { listSharedExperiments, readSharedExperimentFile } from '../src/sharedExperiments';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -63,7 +63,16 @@ test(
     assert.equal(manual.scoreSnapshot.total, 78);
     request('score', { environment: 'docker', score: { ...score, total: 84 } });
     assert.equal(request('read', { environment: 'docker' }).scoreSnapshot.total, 78);
-    request('score', { environment: 'docker', score: { ...score, total: 84 }, replace: true });
+    assert.throws(
+      () => request('score', { environment: 'docker', score, replace: true, experimentId: 'a'.repeat(64) }),
+      /different experiment/,
+    );
+    request('score', {
+      environment: 'docker',
+      score: { ...score, total: 84 },
+      replace: true,
+      experimentId: manual.experimentId,
+    });
     assert.equal(request('list', { environment: 'docker' })[0].scoreSnapshot.total, 84);
     assert.equal(manual.snapshotTree, undefined);
     assert.equal(request('save', { environment: 'docker' }).experimentId, manual.experimentId);
@@ -143,6 +152,7 @@ test(
     const draft = await preview();
     assert.ok(typeof draft !== 'string');
     assert.equal(draft.report.scoreSnapshot?.total, 78);
+    assert.equal(draft.report.executionEnvironment, 'ssh');
     assert.equal(git('branch', '--list', 'experiments/*'), '');
     assert.equal(git('ls-remote', 'origin', 'refs/heads/experiments/*'), '');
     const publish = (fingerprint = draft.fingerprint) =>
@@ -155,6 +165,22 @@ test(
     assert.equal(records.length, 1);
     assert.equal(records[0].report.id, report.experimentId);
     assert.equal(records[0].report.scoreSnapshot?.total, 78);
+    const remoteReader = new RemoteEvidence(reader, async (action, fields) => request(action, fields, reader));
+    git('push', '-q', 'origin', 'HEAD:refs/heads/experiments/aaaaaaaaaaaa');
+    await fetchProjectGitRemote(remoteReader.git, 'origin');
+    const team = await listSharedExperiments(remoteReader.git, 'origin');
+    assert.equal(team.records[0].report.executionEnvironment, 'ssh');
+    assert.match(team.unreadable[0].reason, /report/);
+    assert.equal(
+      await readSharedExperimentFile(remoteReader.git, 'origin', report.experimentId, records[0].tip, 'accepted'),
+      'test',
+    );
+    git('remote', 'add', 'invalid', path.join(home, 'SECRET'));
+    await assert.rejects(fetchProjectGitRemote(author.git, 'invalid'), error => {
+      assert.match(String(error), /fetch.*repository/i);
+      assert.doesNotMatch(String(error), /SECRET/);
+      return true;
+    });
     assert.doesNotMatch(git('show', records[0].tip + ':report.json'), /private-session/);
     const saved = request('commit', { message: 'restore' });
     assert.equal(git('show', saved.experiment.commit + ':accepted'), 'test');

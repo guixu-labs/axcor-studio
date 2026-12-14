@@ -32,7 +32,7 @@ import {
   type SidebarId,
   type SidebarViews,
 } from './workbench/navigation';
-import { SharedExperimentDetails, experimentTabTitle } from './components/SharedExperimentPanel';
+import { SharedExperimentDetails, experimentTabTitle, scorePath } from './components/SharedExperimentPanel';
 import { WorkspaceVersionsPanel, type VersionSummary } from './components/WorkspaceVersionsPanel';
 import { WorkspaceExplorer } from './components/WorkspaceExplorer';
 import { MonacoEditor } from './components/MonacoEditor';
@@ -1038,7 +1038,7 @@ export default function App(): JSX.Element {
         ? activeNavigation
         : undefined;
   const sidebarEntry = navigationSchema.find(entry => entry.id === activeNavigation);
-  const experimentScore = async (runId: string, runCreatedAt: string, update: boolean) => {
+  const experimentScore = async (runId: string, runCreatedAt: string, update: boolean, experimentId: string) => {
     if (!workspace) return;
 
     const scope = generation.current;
@@ -1046,7 +1046,7 @@ export default function App(): JSX.Element {
     if (scope !== generation.current || changingWorkspace.current) return;
     if (!imported.complete) throw new Error(t.workflowScore.incompleteHelp);
     if (update) {
-      await window.executionBackend.updateExperimentScore(workspace.id, runId, runCreatedAt);
+      await window.executionBackend.updateExperimentScore(workspace.id, runId, runCreatedAt, experimentId);
       if (scope === generation.current && !changingWorkspace.current) await refreshSnapshots();
     } else {
       setInsightPath('/run/' + encodeURIComponent(runId) + '?tab=score');
@@ -1104,15 +1104,7 @@ export default function App(): JSX.Element {
                         'score',
                       );
                       if (scope !== generation.current || changingWorkspace.current) return;
-                      if (result.status !== 'available' || !result.path)
-                        throw new Error(
-                          result.status === 'not-uploaded'
-                            ? t.experimentInsight.absentScore
-                            : result.status === 'unauthorized'
-                              ? t.experimentInsight.deniedScore
-                              : t.experimentInsight.unavailableScore,
-                        );
-                      setInsightPath(result.path);
+                      setInsightPath(scorePath(result, entry.record.report.runId, t.experimentInsight));
                       openContentTab(insightTab);
                     }
                   : undefined,
@@ -1122,7 +1114,9 @@ export default function App(): JSX.Element {
             return {
               run: original ? () => openContentTab({ kind: 'run', resource: runId }) : undefined,
               score:
-                original?.graphRun && !disconnected ? () => experimentScore(runId, runCreatedAt, false) : undefined,
+                original?.graphRun && !disconnected
+                  ? () => experimentScore(runId, runCreatedAt, false, entry.local.experimentId)
+                  : undefined,
             };
           }}
           scoreRevision={scoreRevision}
@@ -1568,7 +1562,7 @@ export default function App(): JSX.Element {
                     active={activeTabKey === tabKey(tab)}
                     scoreAction={
                       original?.graphRun && workspace && !disconnected
-                        ? update => experimentScore(runId, runCreatedAt, update)
+                        ? update => experimentScore(runId, runCreatedAt, update, tab.record.experimentId)
                         : undefined
                     }
                     workspaceId={tab.workspaceId}

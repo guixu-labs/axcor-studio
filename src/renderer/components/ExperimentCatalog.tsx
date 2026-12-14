@@ -5,14 +5,14 @@ import { ExperimentScore, scoreLabel } from './ExperimentScore';
 import { cacheSummaries, readSummaries } from '../workbench/experimentCache';
 import { ExperimentFilters } from './ExperimentFilters';
 import { ExperimentNotes, experimentNotes, useNotesRevision, localRunTime } from './ExperimentNotes';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import type { LocalExperiment } from '../../shared/runEvidence';
 import type { SharedExperiment } from '../../shared/sharedExperiment';
 import type { Workspace } from '../../shared/workspace';
 import type { Messages } from '../i18n';
 import { EvidenceReport } from './EvidencePanel';
 import { acceptanceStatus } from './EvidenceTests';
-import { CommitReference } from './SharedExperimentPanel';
+import { CommitReference, teamEnvironment } from './SharedExperimentPanel';
 import { useReportError } from './WorkbenchErrorDialog';
 
 export type CatalogEntry = { local: LocalExperiment } | { remote: string; record: SharedExperiment };
@@ -42,20 +42,17 @@ function identity(entry: CatalogEntry) {
 async function loadCatalog(workspace: Workspace, refresh: boolean, reportError: (error: unknown) => void) {
   const entries: CatalogEntry[] = [];
   const unreadable: string[] = [];
-  const local = await window.executionBackend.listLocalExperiments().catch(error => {
-    reportError(error);
-    return [];
-  });
-  for (const record of local) entries.push({ local: record });
-
   const { id } = workspace;
-  const versions = await window.workbench.listVersions(id).catch(reportError);
-  for (const { name } of versions?.remotes ?? []) {
+  const names =
+    workspace.kind === 'ssh'
+      ? await window.executionBackend.listExperimentRemotes()
+      : ((await window.workbench.listVersions(id))?.remotes?.map(remote => remote.name) ?? []);
+  for (const name of names) {
     if (refresh) await window.workbench.fetchWorkspaceVersions(id, name).catch(reportError);
     const team = await window.workbench.listSharedExperiments(id, name).catch(reportError);
     if (!team) continue;
     for (const record of team.records) entries.push({ remote: name, record });
-    for (const key of team.unreadable) unreadable.push(name + ' · ' + key.slice(0, 12));
+    for (const { id, reason } of team.unreadable) unreadable.push(name + ' · ' + id.slice(0, 12) + ' · ' + reason);
   }
 
   return { entries, unreadable };
@@ -81,11 +78,14 @@ export function ExperimentCatalog({
       ? readSummaries(localStorage, workspace.projectIdentity)
       : undefined,
   );
-  const [localResult, setResult] = useState<Awaited<ReturnType<typeof loadCatalog>>>();
-  const result =
-    workspace?.kind === 'ssh'
-      ? cache && { entries: cache.records.map((local): CatalogEntry => ({ local })), unreadable: [] as string[] }
-      : localResult;
+  const [team, setTeam] = useState<Awaited<ReturnType<typeof loadCatalog>>>();
+  const [personal, setPersonal] = useState<LocalExperiment[]>();
+  const local = workspace?.kind === 'ssh' ? cache?.records : personal;
+  const result = (local || team) && {
+    entries: [...(local ?? []).map((local): CatalogEntry => ({ local })), ...(team?.entries ?? [])],
+    unreadable: team?.unreadable ?? [],
+  };
+  const lastRefresh = useRef(0);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!workspace || (workspace.kind === 'ssh' && !workspace.connected)) {
@@ -98,13 +98,20 @@ export function ExperimentCatalog({
       if (current) reportError(error);
     };
     const load = async () => {
-      if (workspace.kind === 'ssh') {
-        const records = await window.executionBackend.listLocalExperiments(true);
-        if (current) setCache(cacheSummaries(localStorage, workspace, records));
-      } else {
-        const data = await loadCatalog(workspace, refresh > 0, fail);
-        if (current) setResult(data);
+      const requested = refresh > lastRefresh.current;
+      const records = await window.executionBackend.listLocalExperiments(workspace.kind === 'ssh').catch(fail);
+      if (!current) return;
+      if (!records && workspace.kind === 'ssh') return;
+      if (records) {
+        if (workspace.kind === 'ssh') setCache(cacheSummaries(localStorage, workspace, records));
+        else setPersonal(records);
       }
+      const data = await loadCatalog(workspace, requested, fail);
+      if (!current) return;
+      setTeam(data);
+      lastRefresh.current = refresh;
+      if (requested && data.unreadable.length)
+        fail(messages.sharedExperiment.unreadable + '\n' + data.unreadable.join('\n'));
     };
     void load()
       .catch(fail)
@@ -114,7 +121,7 @@ export function ExperimentCatalog({
     return () => {
       current = false;
     };
-  }, [scoreRevision, workspace, refresh, reportError]);
+  }, [scoreRevision, workspace, refresh, reportError, messages.sharedExperiment.unreadable]);
   const [picked, setPicked] = useState<string[]>([]);
   const [comparing, setComparing] = useState(false);
   const selected = picked.flatMap(key => result?.entries.filter(entry => identity(entry).key === key) ?? []);
@@ -173,7 +180,7 @@ export function ExperimentCatalog({
             rows={result.entries.map(entry => {
               const record = metadata(entry);
               const { name, tags } = experimentNotes(
-                workspace.id,
+                'remote' in entry ? (entry.record.notesOwner ?? workspace.id) : workspace.id,
                 record,
                 'remote' in entry ? entry.remote : undefined,
               );
@@ -230,7 +237,11 @@ export function ExperimentCatalog({
                     <small>
                       {local
                         ? environment + ' · ' + (workspace.kind === 'local' ? labels.privateSource : workspace.root)
-                        : messages.sharedExperiment.team + ' · ' + entry.remote}
+                        : teamEnvironment(entry.record, messages) +
+                          ' · ' +
+                          messages.sharedExperiment.team +
+                          ' · ' +
+                          entry.remote}
                     </small>
                     <small className="experiment-row-status">
                       <span>

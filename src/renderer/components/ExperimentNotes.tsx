@@ -22,9 +22,7 @@ export function experimentNotes(workspaceId: string, record: RecordData, remote?
   const id = 'id' in record ? record.id : record.experimentId;
   const owner =
     'workspaceRoot' in record
-      ? record.executionEnvironment
-        ? (record.projectIdentity ?? workspaceId)
-        : 'local:' + record.workspaceRoot
+      ? (record.projectIdentity ?? (record.executionEnvironment ? workspaceId : 'local:' + record.workspaceRoot))
       : workspaceId;
   const base =
     'experiment-notes:' + JSON.stringify([owner, remote, id, record.sourceCommit, record.runId, record.runCreatedAt]);

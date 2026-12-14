@@ -138,6 +138,8 @@ function readReport(raw: string, expectedId: string): SharedExperimentReport {
   const data = JSON.parse(raw) as SharedExperimentReport;
   requireReport(data?.schemaVersion === 1 && typeof data.id === 'string' && experimentId.test(data.id));
   const id = data.id;
+  const { executionEnvironment } = data;
+  requireReport(executionEnvironment === undefined || ['local', 'ssh', 'docker'].includes(executionEnvironment));
   requireReport(id === expectedId || id.slice(0, shortIdLength) === expectedId);
   const { snapshotCommit, sourceCommit, workflowPath, runId, runCreatedAt, outcome, test, standaloneLogs } = data;
   requireReport(typeof snapshotCommit === 'string' && sha.test(snapshotCommit));
@@ -174,6 +176,7 @@ function readReport(raw: string, expectedId: string): SharedExperimentReport {
     id,
     snapshotCommit,
     sourceCommit,
+    ...(executionEnvironment && { executionEnvironment }),
     ...(workflowPath !== undefined && { workflowPath }),
     runId,
     runCreatedAt,
@@ -395,7 +398,7 @@ export async function listSharedExperiments(root: GitRoot, remote: string) {
   await assertProjectGitRemote(root, remote);
   const refs = await listFetchedProjectGitRefs(root, remote);
   const records: SharedExperiment[] = [];
-  const unreadable: string[] = [];
+  const unreadable: { id: string; reason: string }[] = [];
   const seen = new Set<string>();
   for (const ref of refs) {
     if (ref.kind !== 'remote-branch' || !ref.name.startsWith(branchPrefix)) continue;
@@ -405,8 +408,14 @@ export async function listSharedExperiments(root: GitRoot, remote: string) {
       const record = await readSharedExperiment(root, id, ref.commit);
       if (!seen.has(record.tip)) records.push(record);
       seen.add(record.tip);
-    } catch {
-      unreadable.push(id);
+    } catch (error) {
+      const reason =
+        error instanceof SyntaxError
+          ? 'Invalid report JSON.'
+          : error instanceof Error && error.message === 'Invalid shared experiment report.'
+            ? error.message
+            : 'Unable to read Git objects for this report.';
+      unreadable.push({ id, reason });
     }
   }
   return { records, unreadable };
@@ -493,6 +502,7 @@ export async function previewSharedExperiment(
       snapshotCommit,
       sourceCommit,
       workflowPath,
+      executionEnvironment: evidence.executionEnvironment ?? 'local',
       runId: evidence.runId,
       runCreatedAt: evidence.runCreatedAt,
       outcome: evidence.outcome,
@@ -526,6 +536,24 @@ export async function writeSharedExperimentTip(root: GitRoot, report: SharedExpe
   return git(root, ['commit-tree', tree, '-p', report.snapshotCommit, '-m', 'Axcor shared experiment ' + report.id]);
 }
 
+export async function confirmSharedExperiment(
+  root: GitRoot,
+  remote: string,
+  preview: ExperimentSharePreview,
+  confirmation: ExperimentShareConfirmation | undefined,
+  currentWorkspace: () => boolean,
+  commit: () => Promise<RunEvidence>,
+) {
+  if (!currentWorkspace()) throw new Error('The active workspace changed.');
+  if (!confirmation) return preview;
+  if (confirmation.fingerprint !== preview.fingerprint) throw new Error('Review the updated sharing preview.');
+  const saved = await commit();
+  if (saved.experiment?.state !== 'committed' || saved.experiment.commit !== preview.report.snapshotCommit)
+    throw new Error('The experiment changed during sharing.');
+  if (!currentWorkspace()) throw new Error('The active workspace changed.');
+  return publishSharedExperiment(root, remote, preview, confirmation);
+}
+
 export async function publishSharedExperiment(
   root: GitRoot,
   remote: string,
@@ -557,7 +585,9 @@ export async function publishSharedExperiment(
     const existing = await readSharedExperiment(root, branchId, tip).catch(() => {
       throw new Error('AXCOR_EXPERIMENT_UNREADABLE: The remote experiment report could not be verified.');
     });
-    if (JSON.stringify(existing.report) !== JSON.stringify(report)) {
+    // Reports published before environment support stay immutable on retry.
+    const comparable = existing.report.executionEnvironment ? report : { ...report, executionEnvironment: undefined };
+    if (JSON.stringify(existing.report) !== JSON.stringify(comparable)) {
       throw new Error('AXCOR_EXPERIMENT_CONFLICT: The remote experiment has a different snapshot or report.');
     }
     return true;

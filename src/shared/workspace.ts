@@ -82,7 +82,10 @@ export interface WorkspaceCommitResult {
 }
 
 export interface WorkspaceBridge {
-  listSharedExperiments(id: string, remote: string): Promise<{ records: SharedExperiment[]; unreadable: string[] }>;
+  listSharedExperiments(
+    id: string,
+    remote: string,
+  ): Promise<{ records: SharedExperiment[]; unreadable: { id: string; reason: string }[] }>;
   readSharedExperimentFile(
     id: string,
     remote: string,

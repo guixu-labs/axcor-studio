@@ -1,5 +1,5 @@
 import { listProjectGitRemotes } from '../workflowCheckout';
-import { previewSharedExperiment, publishSharedExperiment } from '../sharedExperiments';
+import { previewSharedExperiment, confirmSharedExperiment } from '../sharedExperiments';
 import type { ExperimentShareConfirmation } from '../shared/sharedExperiment';
 import type { ScoreSnapshot } from '../shared/workflowScore';
 import path from 'node:path';
@@ -41,11 +41,31 @@ export class RemoteEvidence {
     private readonly request: Request,
   ) {}
 
-  private readonly git = {
+  readonly git = {
     execute: async (args: string[], input?: string) => {
       this.signal.throwIfAborted();
-      const { code, output } = await this.request<{ code: number; output: string }>('share-git', { args, input });
-      if (code) throw Object.assign(new Error('Remote project Git operation failed.'), { code });
+      const { code, output, failure } = await this.request<{ code: number; output: string; failure?: string }>(
+        'share-git',
+        { args, input },
+      );
+      this.signal.throwIfAborted();
+      if (code) {
+        const reasons = new Map([
+          ['authentication', 'authentication failed. Check the Git credentials in this workspace.'],
+          ['permission', 'permission denied. Check repository access and branch permissions.'],
+          ['network', 'network unavailable. Check connectivity from this workspace.'],
+          ['repository', 'repository unavailable. Check the configured remote.'],
+          ['conflict', 'conflicting updates. Refresh before retrying.'],
+          ['timeout', 'timed out after 60 seconds. Check connectivity and retry.'],
+        ]);
+        const operation = args.find(arg => /^[a-z-]+$/.test(arg) && !arg.startsWith('-')) ?? 'operation';
+        const message =
+          'Remote Git ' +
+          operation +
+          ' failed: ' +
+          (reasons.get(failure ?? '') ?? 'check the remote Git configuration.');
+        throw Object.assign(new Error(message), { code, stderr: message });
+      }
       return output;
     },
   };
@@ -78,16 +98,24 @@ export class RemoteEvidence {
       evidence.workflowPath,
       confirmation,
     );
-    if (!confirmation) return preview;
-    if (confirmation.fingerprint !== preview.fingerprint) throw new Error('Review the updated sharing preview.');
-    const saved = await this.commit(runId, runCreatedAt, message, evidence.experimentId);
-    if (saved.experiment?.state !== 'committed' || saved.experiment.commit !== preview.report.snapshotCommit)
-      throw new Error('The experiment changed during sharing.');
-    return publishSharedExperiment(this.git, remote, preview, confirmation);
+    return confirmSharedExperiment(
+      this.git,
+      remote,
+      preview,
+      confirmation,
+      () => !this.signal.aborted,
+      () => this.commit(runId, runCreatedAt, message, evidence.experimentId),
+    );
   }
 
-  saveScore(score: ScoreSnapshot, replace: boolean) {
-    return this.request('score', { runId: score.runId, runCreatedAt: score.runCreatedAt, score, replace });
+  saveScore(score: ScoreSnapshot, replace: boolean, experimentId?: string) {
+    return this.request('score', {
+      runId: score.runId,
+      runCreatedAt: score.runCreatedAt,
+      score,
+      replace,
+      experimentId,
+    });
   }
   list(summariesOnly = false) {
     return this.request<LocalExperiment[]>('list', { summariesOnly });

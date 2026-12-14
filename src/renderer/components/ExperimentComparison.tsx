@@ -1,3 +1,4 @@
+import { teamEnvironment } from './SharedExperimentPanel';
 import { useExperimentEvidence } from './useExperimentEvidence';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { CatalogEntry } from './ExperimentCatalog';
@@ -94,7 +95,14 @@ export function ExperimentComparison({
               const { run, score } = runActions(entry);
               return (
                 <th key={i} scope="col">
-                  {columns[i]} · {experimentNotes(workspace.id, data, source).name}
+                  {columns[i]} ·{' '}
+                  {
+                    experimentNotes(
+                      'remote' in entry ? (entry.record.notesOwner ?? workspace.id) : workspace.id,
+                      data,
+                      source,
+                    ).name
+                  }
                   <div className="comparison-actions">
                     <button
                       className="secondary-button"
@@ -180,7 +188,7 @@ export function ExperimentComparison({
                   (workspace.kind === 'ssh'
                     ? remoteWorkspaceLabel(workspace.config, entry.local.workspaceRoot)
                     : entry.local.workspaceRoot)
-                : undefined,
+                : teamEnvironment(entry.record, messages),
             ),
             true,
           )}
