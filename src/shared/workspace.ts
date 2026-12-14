@@ -33,7 +33,14 @@ export interface SshHostEntry {
 
 export type Workspace =
   | { kind: 'local'; id: string; root: string }
-  | { kind: 'ssh'; id: string; root: string; config: RemoteWorkspaceConfig; connected: boolean };
+  | {
+      kind: 'ssh';
+      id: string;
+      root: string;
+      config: RemoteWorkspaceConfig;
+      connected: boolean;
+      projectIdentity?: string;
+    };
 
 export interface WorkspaceFile {
   content: string;

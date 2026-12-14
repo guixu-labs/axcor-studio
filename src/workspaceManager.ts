@@ -40,6 +40,19 @@ function localWorkspace(root: string): Workspace {
   return { kind: 'local', id: 'local:' + root, root };
 }
 
+function experimentSource(config: RemoteWorkspaceConfig) {
+  return {
+    environment: config.container ? 'docker' : 'ssh',
+    scope: [config.host, config.sshPort, config.container?.id],
+  };
+}
+
+function remoteProject(session: SshWorkspace, config: RemoteWorkspaceConfig) {
+  return session
+    .request<string>('experiment', { operation: 'identity', ...experimentSource(config) })
+    .catch(() => undefined);
+}
+
 function remoteWorkspaceId(config: RemoteWorkspaceConfig): string {
   return (
     'ssh:' +
@@ -159,17 +172,29 @@ export class WorkspaceManager {
       ).finally(() => {
         this.connecting = undefined;
       });
+      const projectIdentity = await remoteProject(session, config);
+      if (!session.connected) throw new Error('SSH disconnected while identifying the remote project.');
       if (this.closed || attempt !== this.connectionAttempt) {
         session.close();
         throw new Error('Workbench is closing.');
       }
-      const switched = this.current?.id !== id;
+      if (
+        this.locked &&
+        this.current?.kind === 'ssh' &&
+        this.current.projectIdentity &&
+        this.current.projectIdentity !== projectIdentity
+      ) {
+        session.close();
+        throw new Error('The remote project identity changed or could not be verified. Open a new workspace.');
+      }
+      const switched =
+        this.current?.id !== id || (this.current?.kind === 'ssh' && this.current.projectIdentity !== projectIdentity);
       const previous = this.ssh;
       this.ssh = session;
       session.onFilesChanged = change => {
         if (this.ssh === session && this.current) this.notifyFilesChanged(this.current.id, change);
       };
-      this.current = { kind: 'ssh', id, root: config.root, config, connected: true };
+      this.current = { kind: 'ssh', id, root: config.root, config, connected: true, projectIdentity };
       if (switched) stopAllExecutionPolls();
       hideInsight();
       setRemoteBackend(true, session.url, switched);
@@ -192,8 +217,8 @@ export class WorkspaceManager {
       return this.remote(id, 'experiment', {
         operation,
         ...fields,
-        environment: config.container ? 'docker' : 'ssh',
-        scope: [config.host, config.sshPort, config.container?.id],
+        ...experimentSource(config),
+        projectIdentity: workspace.projectIdentity,
       });
     });
     this.collector = { signal, id, value };
@@ -405,8 +430,10 @@ export class WorkspaceManager {
       guard(event);
       return this.change(async () => {
         const workspace = this.assertCurrent(id);
-        if (workspace.kind === 'ssh') await this.remote(id, 'init-git');
-        else await initWorkspaceGit(workspace.root);
+        if (workspace.kind === 'ssh') {
+          await this.remote(id, 'init-git');
+          workspace.projectIdentity = await remoteProject(this.ssh!, workspace.config);
+        } else await initWorkspaceGit(workspace.root);
       });
     });
     ipcMain.handle('workspace:stage-changes', (event, id: string) => {
@@ -497,7 +524,8 @@ export class WorkspaceManager {
           if (root === workspace.root) return this.current;
           if (workspace.kind === 'ssh') {
             const config = { ...workspace.config, root };
-            this.current = { ...workspace, id: remoteWorkspaceId(config), root, config };
+            const projectIdentity = await remoteProject(this.ssh!, config);
+            this.current = { ...workspace, id: remoteWorkspaceId(config), root, config, projectIdentity };
           } else {
             this.current = localWorkspace(root);
           }

@@ -77,7 +77,9 @@ export function ExperimentCatalog({
   const reportError = useReportError();
   const [refresh, setRefresh] = useState(0);
   const [cache, setCache] = useState(() =>
-    workspace?.kind === 'ssh' ? readSummaries(localStorage, workspace.id) : undefined,
+    workspace?.kind === 'ssh' && workspace.projectIdentity
+      ? readSummaries(localStorage, workspace.projectIdentity)
+      : undefined,
   );
   const [localResult, setResult] = useState<Awaited<ReturnType<typeof loadCatalog>>>();
   const result =

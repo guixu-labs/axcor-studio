@@ -12,6 +12,7 @@ test('same-name projects and containers retain distinct offline summaries across
   };
   const workspace = (id: string, root: string): Extract<Workspace, { kind: 'ssh' }> => ({
     id,
+    projectIdentity: id + '-project',
     root,
     kind: 'ssh',
     connected: true,
@@ -21,6 +22,7 @@ test('same-name projects and containers retain distinct offline summaries across
   const second = workspace('b', '/second/project');
   const record: LocalExperiment = {
     experimentId: 'same',
+    projectIdentity: first.projectIdentity,
     runId: 'run',
     runCreatedAt: '2026-10-01',
     baselineAt: '2026-10-01',
@@ -39,8 +41,16 @@ test('same-name projects and containers retain distinct offline summaries across
     },
   };
   cacheSummaries(storage, first, [record, record]);
-  cacheSummaries(storage, second, [{ ...record, workspaceRoot: second.root, scoreSnapshot: undefined }]);
-  assert.deepEqual(readSummaries(storage, first.id)?.records, [record]);
-  assert.equal(readSummaries(storage, second.id)?.records[0].scoreSnapshot, undefined);
+  cacheSummaries(storage, second, [
+    { ...record, projectIdentity: second.projectIdentity, workspaceRoot: second.root, scoreSnapshot: undefined },
+  ]);
+  assert.deepEqual(readSummaries(storage, first.projectIdentity!)?.records, [record]);
+  assert.equal(readSummaries(storage, second.projectIdentity!)?.records[0].scoreSnapshot, undefined);
+  const linked = { ...first, id: 'linked', root: '/linked' };
+  cacheSummaries(storage, linked, [record]);
+  assert.equal(store.size, 2);
+  const replacement = { ...first, projectIdentity: 'replacement' };
+  assert.throws(() => cacheSummaries(storage, replacement, [record]));
+  assert.equal(readSummaries(storage, replacement.projectIdentity), undefined);
   assert.equal(readSummaries(storage, 'another-container'), undefined);
 });

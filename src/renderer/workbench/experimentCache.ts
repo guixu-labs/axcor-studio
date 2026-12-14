@@ -23,13 +23,14 @@ export function cacheSummaries(
   workspace: Extract<Workspace, { kind: 'ssh' }>,
   records: LocalExperiment[],
 ) {
-  const { config, id, root } = workspace;
+  const { config, projectIdentity } = workspace;
+  if (!projectIdentity) throw new Error('Cannot verify remote experiment identity. Reconnect and retry.');
   const environment = config.container ? 'docker' : 'ssh';
   for (const record of records) {
     if (
       !record.summary ||
       record.executionEnvironment !== environment ||
-      record.workspaceRoot !== root ||
+      record.projectIdentity !== projectIdentity ||
       record.test ||
       record.changes ||
       record.standaloneLogs
@@ -42,12 +43,14 @@ export function cacheSummaries(
     ' · SSH ' +
     (config.sshPort ?? 22) +
     ' · Controller ' +
-    config.controllerPort;
+    config.controllerPort +
+    ' · ' +
+    projectIdentity.slice(0, 10);
   const cache: SummaryCache = {
     label,
     syncedAt: new Date().toISOString(),
     records: [...new Map(records.map(record => [record.experimentId, record])).values()],
   };
-  storage.setItem(summaryPrefix + id, JSON.stringify(cache));
+  storage.setItem(summaryPrefix + projectIdentity, JSON.stringify(cache));
   return cache;
 }
