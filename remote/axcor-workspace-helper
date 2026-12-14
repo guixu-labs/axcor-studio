@@ -493,8 +493,18 @@ def commit_workspace_version(root_path, message, branch, tag):
     return {}
 
 
+# EXPERIMENTS
+
+
 def dispatch(root, root_path, request):
     action = request['action']
+    if action == 'experiment':
+        try:
+            return experiment(root_path, request)
+        except subprocess.CalledProcessError as error:
+            raise ValueError(os.fsdecode(error.stderr[-4096:]).strip() or 'Experiment Git operation failed.')
+        except subprocess.TimeoutExpired:
+            raise ValueError('The experiment Git operation timed out.')
     if action in ('insight-start', 'insight-state', 'controller-start', 'controller-state'):
         return remote_service(action, request['port'])
     if action in ('open', 'root'):

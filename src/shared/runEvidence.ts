@@ -33,6 +33,8 @@ export type RunExperiment =
   | { state: 'unavailable'; error: string };
 
 export interface RunEvidence {
+  manual?: boolean;
+  executionEnvironment?: 'ssh' | 'docker';
   runId: string;
   runCreatedAt: string;
   workspaceRoot: string;

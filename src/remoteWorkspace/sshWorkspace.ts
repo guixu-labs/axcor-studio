@@ -296,7 +296,7 @@ export class SshWorkspace {
           }
           const timeout = setTimeout(
             () => this.finish(new Error('SSH workspace request timed out. Reconnect and retry.')),
-            ['init-git', 'checkout-version', 'stage-changes', 'commit-version'].includes(action)
+            ['experiment', 'init-git', 'checkout-version', 'stage-changes', 'commit-version'].includes(action)
               ? WORKSPACE_GIT_TIMEOUT
               : REQUEST_TIMEOUT,
           );
