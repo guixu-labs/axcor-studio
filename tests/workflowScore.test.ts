@@ -29,6 +29,8 @@ test('rejects stale, unrelated, incomplete and failed score exports', () => {
     { scorecard: { ...card, subject: { kind: 'run', id: 'wrong' } } },
     { scorecard: { ...card, status: 'aborted' } },
     { scorecard: { ...card, dimensions: [] } },
+    { scorecard: { ...card, framework: { ...card.framework, weightsUsed: null } } },
+    { scorecard: { ...card, framework: { ...card.framework, weightsUsed: { D1: 'secret' } } } },
     { scorecard: { ...card, meta: { ...card.meta, sessionCount: 1 } } },
   ])
     assert.throws(() => parseWorkflowScore({ ...sample, ...override }, id, 2), /评分/);

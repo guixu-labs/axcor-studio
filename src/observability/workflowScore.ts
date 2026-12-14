@@ -65,7 +65,13 @@ export function parseWorkflowScore(data: unknown, runId: string, count: number):
     card.meta?.sessionCount !== count ||
     card.status !== 'completed' ||
     !Number.isFinite(Date.parse(card.computedAt)) ||
-    !card.framework ||
+    !card.framework?.weightsUsed ||
+    typeof card.framework.weightsUsed !== 'object' ||
+    Array.isArray(card.framework.weightsUsed) ||
+    Object.values(card.framework.weightsUsed).some(value => !Number.isFinite(value) || value < 0) ||
+    typeof file.source.insightVersion !== 'string' ||
+    typeof card.meta.scorerVersion !== 'string' ||
+    file.source.scorerVersion !== card.meta.scorerVersion ||
     !Array.isArray(file.dimensions) ||
     !Array.isArray(card.dimensions) ||
     !card.dimensions.length ||

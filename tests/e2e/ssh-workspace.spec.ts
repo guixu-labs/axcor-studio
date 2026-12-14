@@ -821,6 +821,8 @@ net.createServer(socket => {
     await reopened.getByRole('button', { name: '刷新实验' }).click();
     const catalog = reopened.locator('.version-experiment-row');
     await expect(catalog).toHaveCount(3);
+    await catalog.filter({ hasText: '规则评分 35' }).click();
+    await expect(reopened.getByRole('tabpanel', { name: '远程实验' })).toContainText('graph-remote');
     await expect(catalog.first()).toContainText(docker ? 'Docker' : 'SSH');
     await catalog.filter({ hasText: session.id }).click();
     const experiment = reopened.getByRole('tabpanel', { name: '远程实验' });
