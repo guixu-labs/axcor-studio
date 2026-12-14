@@ -1,24 +1,17 @@
 import { workflowStart } from './ideAgentStart';
+import { listWorkflowRuns } from './ideAgentRuns';
+import type { RunEvidenceCollector } from '../executionBackend/runEvidence';
 import { ipcMain, type WebContents, type IpcMainInvokeEvent } from 'electron';
 import type { Workspace } from '../shared/workspace';
 import { isAgentWorkflow, type AgentEvent, type AgentRequest, type TurnStatus } from '../shared/ideAgent';
 import { agentModel } from './ideAgentModel';
-import { runAgentTurn, type AgentTool } from './ideAgentTurn';
+import { runAgentTurn } from './ideAgentTurn';
 
-function toolsFor(workspace: Workspace | undefined): AgentTool[] {
-  return [
-    {
-      name: 'describe_workspace',
-      description: 'Report the current Studio execution environment without paths or credentials.',
-      effect: 'read',
-      parameters: {},
-      async execute() {
-        return workspace?.kind === 'ssh' && workspace.config.container ? 'docker' : (workspace?.kind ?? 'none');
-      },
-    },
-  ];
-}
-export function registerAgent(sender: () => WebContents | undefined, workspace: () => Workspace | undefined) {
+export function registerAgent(
+  sender: () => WebContents | undefined,
+  workspace: () => Workspace | undefined,
+  evidence: RunEvidenceCollector,
+) {
   let active: { id: string; controller: AbortController; start: ReturnType<typeof workflowStart> } | undefined;
   const histories = new Map<string, unknown[][]>();
   function authorize(event: IpcMainInvokeEvent) {
@@ -88,7 +81,7 @@ export function registerAgent(sender: () => WebContents | undefined, workspace: 
         },
         signal: controller.signal,
         current,
-        tools: toolsFor(target),
+        tools: [listWorkflowRuns(target, evidence)],
         stream: agentModel.stream,
         emit,
         start: start.tool,

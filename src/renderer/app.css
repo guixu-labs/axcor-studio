@@ -3220,3 +3220,13 @@ h3.settings-field-title {
   margin-top: 8px;
   background: var(--surface-0);
 }
+.agent-sidebar .agent-run {
+  display: grid;
+  width: 100%;
+  text-align: left;
+  font-size: 12px;
+  margin: 6px 0;
+  white-space: normal;
+  height: auto;
+  padding: 8px;
+}

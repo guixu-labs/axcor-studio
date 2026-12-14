@@ -65,7 +65,7 @@ export function registerExecutionBackendIpc(
   localWorkspaceRoot: () => string | undefined,
   workflowVersionLookup: () => NonNullable<Parameters<typeof getRun>[1]>,
   rememberWorkflowVersion: (workDir: string, programRef: string, version: WorkflowVersion) => Promise<void>,
-): void {
+): RunEvidenceCollector {
   const evidence = new RunEvidenceCollector(path.join(app.getPath('userData'), 'run-evidence'), async id =>
     isRemoteBackend() ? undefined : getWorkflowRunDetails(id),
   );
@@ -301,4 +301,5 @@ export function registerExecutionBackendIpc(
   );
   ipcMain.on('execution:subscribe-events', (_event, runId: string) => subscribeExecutionEvents(runId));
   ipcMain.on('execution:unsubscribe-events', (_event, runId: string) => unsubscribeExecutionEvents(runId));
+  return evidence;
 }
