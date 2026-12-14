@@ -4,7 +4,7 @@ import type { Workspace } from '../../shared/workspace';
 import type { Messages } from '../i18n';
 import { ExperimentInsight } from './ExperimentInsight';
 import { EvidenceTests } from './EvidenceTests';
-import { SidebarSection } from './SidebarFrame';
+import { useReportError } from './WorkbenchErrorDialog';
 
 function SnapshotFile({
   path,
@@ -46,6 +46,30 @@ function SnapshotFile({
   );
 }
 
+function localRunTime(timestamp: string): string {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return timestamp;
+  return date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function CommitReference({ commit, copyLabel }: { commit: string; copyLabel: string }): JSX.Element {
+  const reportError = useReportError();
+  return (
+    <button
+      type="button"
+      className="experiment-sha"
+      title={commit}
+      aria-label={copyLabel + ' ' + commit}
+      onClick={() => void navigator.clipboard.writeText(commit).catch(reportError)}
+    >
+      <code>{commit.slice(0, 12)}</code>
+      <span className="workspace-glyph" aria-hidden="true">
+        {'\uebcc'}
+      </span>
+    </button>
+  );
+}
+
 function ExperimentContents({
   record,
   messages,
@@ -57,6 +81,8 @@ function ExperimentContents({
 }): JSX.Element {
   const { report, changes, snapshotLogs } = record;
   const labels = messages.sharedExperiment;
+  const revision = (commit: string) =>
+    onRead ? <CommitReference commit={commit} copyLabel={messages.versionPage.copyCommit} /> : <code>{commit}</code>;
   const fileRow = (path: string, canRead: boolean) =>
     onRead && canRead ? <SnapshotFile path={path} messages={messages} onRead={onRead} /> : path;
   return (
@@ -64,25 +90,31 @@ function ExperimentContents({
       <dl className="shared-experiment-metadata">
         <dt>{labels.run}</dt>
         <dd>
-          {report.runId} · <time dateTime={report.runCreatedAt}>{report.runCreatedAt}</time>
+          {report.runId} ·{' '}
+          <time dateTime={report.runCreatedAt} title={report.runCreatedAt}>
+            {localRunTime(report.runCreatedAt)}
+          </time>
         </dd>
         <dt>{labels.version}</dt>
         <dd>
-          {report.workflowPath && <div>{report.workflowPath}</div>}
-          <code>{report.sourceCommit}</code>
+          {report.workflowPath && <span>{report.workflowPath} </span>}
+          {revision(report.sourceCommit)}
         </dd>
         <dt>{labels.snapshot}</dt>
-        <dd>
-          <code>{report.snapshotCommit}</code>
-        </dd>
+        <dd>{revision(report.snapshotCommit)}</dd>
       </dl>
       <EvidenceTests test={report.test} labels={messages.evidence} />
-      <h3>{messages.evidence.files}</h3>
+      <h3>
+        {messages.evidence.files} <small>{changes.length}</small>
+      </h3>
       {changes.length ? (
-        <ul>
+        <ul className="experiment-files">
           {changes.map(({ path, kind }) => (
             <li key={path}>
-              {messages.evidence.fileChange[kind]} · {fileRow(path, kind !== 'deleted')}
+              <span className="experiment-file-status" data-kind={kind}>
+                {messages.evidence.fileChange[kind]}
+              </span>
+              {fileRow(path, kind !== 'deleted')}
             </li>
           ))}
         </ul>
@@ -287,151 +319,179 @@ export function ShareExperimentButton({
   );
 }
 
+export function sharedExperimentName(record: SharedExperiment): string {
+  const { runId, workflowPath } = record.report;
+  return /^[a-f0-9-]{12,}$/i.test(runId) && workflowPath ? (workflowPath.split('/').at(-1) ?? runId) : runId;
+}
+
+export function experimentTabTitle(record: SharedExperiment, messages: Messages): string {
+  const id = record.report.runId;
+  const shortId = /^[a-f0-9-]{12,}$/i.test(id) ? id.slice(0, 8) : id;
+  return messages.sharedExperiment.experiment + ' · ' + shortId;
+}
+
 export function SharedExperimentsSection({
   workspace,
   remote,
   refresh,
   disabled,
   messages,
-  checkout,
-  openInsight,
+  openExperiment,
 }: {
   workspace: Workspace;
   remote: string;
   refresh: object;
   disabled: boolean;
   messages: Messages;
-  checkout: (name: string, tip: string) => Promise<void>;
-  openInsight: (path: string) => void;
+  openExperiment: (record: SharedExperiment) => void;
 }): JSX.Element {
   const labels = messages.sharedExperiment;
-  const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useId();
-  const [records, setRecords] = useState<SharedExperiment[]>([]);
-  const [unreadable, setUnreadable] = useState<string[]>([]);
-  const [selected, setSelected] = useState<SharedExperiment>();
-  const [error, setError] = useState('');
-  const [pending, setPending] = useState(false);
+  const reportError = useReportError();
+  const [result, setResult] = useState<{ refresh: object; records: SharedExperiment[]; unreadable: string[] }>();
+  const [selectedId, setSelectedId] = useState<string>();
+  const selected = result?.records.find(record => record.report.id === selectedId);
+  const refreshing = result?.refresh !== refresh;
   useEffect(() => {
     let current = true;
-    setError('');
-    void window.workbench
-      .listSharedExperiments(workspace.id, remote)
-      .then(result => {
+    void window.workbench.listSharedExperiments(workspace.id, remote).then(
+      response => {
+        if (current) setResult({ ...response, refresh });
+      },
+      error => {
         if (current) {
-          setRecords(result.records);
-          setUnreadable(result.unreadable);
-          setSelected(record => result.records.find(item => item.report.id === record?.report.id) ?? record);
+          setResult(previous => ({ records: [], unreadable: [], ...previous, refresh }));
+          reportError(errorMessage(error, messages));
         }
-      })
-      .catch(error => {
-        if (current) setError(errorMessage(error, messages));
-      });
+      },
+    );
     return () => {
       current = false;
     };
-  }, [workspace.id, remote, refresh, messages]);
+  }, [workspace.id, remote, refresh, messages, reportError]);
+
   return (
-    <SidebarSection title={labels.team}>
-      {!records.length && <p className="sidebar-notice">{labels.noExperiments}</p>}
-      <ul className="sidebar-list">
-        {records.map(record => (
-          <li key={record.report.id}>
-            <button
-              type="button"
-              className="secondary-button sidebar-button"
-              disabled={disabled}
-              onClick={() => {
-                setSelected(record);
-                setError('');
-                dialog.current?.showModal();
-              }}
-            >
-              {record.report.runId}
-            </button>
-          </li>
-        ))}
-        {unreadable.map(id => (
-          <li className="sidebar-notice" key={id}>
-            {labels.unreadable} · {id.slice(0, 12)}
-          </li>
-        ))}
-      </ul>
-      {error && !selected && (
-        <p className="sidebar-notice sidebar-error" role="alert">
-          {error}
-        </p>
-      )}
-      <dialog
-        className="workbench-dialog experiment-dialog shared-experiment-dialog"
-        ref={dialog}
-        aria-labelledby={heading}
-        onClose={() => setSelected(undefined)}
-        onCancel={event => {
-          if (pending) event.preventDefault();
-        }}
-      >
-        <h2 id={heading}>{labels.title}</h2>
-        {selected && (
-          <div className="shared-experiment-scroll">
-            <ExperimentInsight
-              key={selected.report.id}
-              record={selected}
-              remote={remote}
-              messages={messages.experimentInsight}
-              onOpen={path => {
-                dialog.current?.close();
-                openInsight(path);
-              }}
-              onUpdate={record => {
-                setRecords(items => items.map(item => (item.report.id === record.report.id ? record : item)));
-                setSelected(current => (current?.report.id === record.report.id ? record : current));
-              }}
-            />
-            <ExperimentContents
-              key={selected.tip}
-              record={selected}
-              messages={messages}
-              onRead={file =>
-                window.workbench.readSharedExperimentFile(
-                  workspace.id,
-                  remote,
-                  selected.report.id,
-                  selected.tip,
-                  file,
-                )
-              }
-            />
-          </div>
+    <section className="version-history" aria-label={labels.team}>
+      <div className="version-checkout-options">
+        {!result && (
+          <p className="sidebar-notice" role="status">
+            {labels.loading}
+          </p>
         )}
-        {error && <p role="alert">{error}</p>}
-        <div className="workbench-dialog-actions">
+        {result && !result.records.length && !result.unreadable.length && (
+          <p className="sidebar-notice">{labels.noExperiments}</p>
+        )}
+        <ul className="sidebar-list">
+          {result?.records.map(record => (
+            <li key={record.report.id}>
+              <button
+                type="button"
+                className="version-experiment-row"
+                aria-label={sharedExperimentName(record)}
+                aria-pressed={selectedId === record.report.id}
+                disabled={disabled || refreshing}
+                onClick={() => setSelectedId(record.report.id)}
+              >
+                <strong>{sharedExperimentName(record)}</strong>
+                <small>{localRunTime(record.report.runCreatedAt)}</small>
+                <small>
+                  {messages.evidence.testStatus[record.report.test.status]} ·{' '}
+                  {record.report.sourceCommit.slice(0, 12)}
+                </small>
+              </button>
+            </li>
+          ))}
+          {result?.unreadable.map(id => (
+            <li className="sidebar-notice" key={id}>
+              {labels.unreadable} · {id.slice(0, 12)}
+            </li>
+          ))}
+        </ul>
+      </div>
+      {selected && (
+        <div className="version-footer">
           <button
             type="button"
-            className="secondary-button"
-            disabled={pending}
-            onClick={() => dialog.current?.close()}
+            className="secondary-button sidebar-button"
+            disabled={disabled || refreshing}
+            onClick={() => openExperiment(selected)}
           >
-            {messages.done}
-          </button>
-          <button
-            type="button"
-            className="primary-button"
-            disabled={!selected || pending}
-            onClick={() => {
-              if (!selected) return;
-              setPending(true);
-              setError('');
-              void checkout(selected.report.id, selected.tip)
-                .then(() => dialog.current?.close())
-                .catch(error => setError(errorMessage(error, messages)))
-                .finally(() => setPending(false));
-            }}
-          >
-            {labels.checkout}
+            {messages.versionPage.viewDetails}
           </button>
         </div>
-      </dialog>
-    </SidebarSection>
+      )}
+    </section>
+  );
+}
+
+export function SharedExperimentDetails({
+  workspaceId,
+  remote,
+  record,
+  messages,
+  checkout,
+  openInsight,
+  onUpdate,
+}: {
+  workspaceId: string;
+  remote: string;
+  record: SharedExperiment;
+  messages: Messages;
+  checkout: (id: string, tip: string) => Promise<void>;
+  openInsight: (path: string) => void;
+  onUpdate: (record: SharedExperiment) => void;
+}): JSX.Element {
+  const labels = messages.sharedExperiment;
+  const reportError = useReportError();
+  const [pending, setPending] = useState(false);
+  const checkoutSnapshot = async (): Promise<void> => {
+    setPending(true);
+    try {
+      await checkout(record.report.id, record.tip);
+    } catch (error) {
+      reportError(errorMessage(error, messages));
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <article className="version-detail experiment-report" data-test-status={record.report.test.status}>
+      <header className="version-detail-heading">
+        <div>
+          <span>
+            {labels.title} · {remote}
+          </span>
+          <h2>{sharedExperimentName(record)}</h2>
+        </div>
+        <button type="button" className="primary-button" disabled={pending} onClick={() => void checkoutSnapshot()}>
+          {labels.checkout}
+        </button>
+      </header>
+      <div className="experiment-overview">
+        <div>
+          <span>{messages.evidence.tests}</span>
+          <strong>{messages.evidence.testStatus[record.report.test.status]}</strong>
+        </div>
+        <div>
+          <span>{messages.evidence.files}</span>
+          <strong>{record.changes.length}</strong>
+        </div>
+        <ExperimentInsight
+          key={record.report.id}
+          record={record}
+          remote={remote}
+          messages={messages.experimentInsight}
+          onOpen={openInsight}
+          onUpdate={onUpdate}
+        />
+      </div>
+      <ExperimentContents
+        key={record.tip}
+        record={record}
+        messages={messages}
+        onRead={file =>
+          window.workbench.readSharedExperimentFile(workspaceId, remote, record.report.id, record.tip, file)
+        }
+      />
+    </article>
   );
 }

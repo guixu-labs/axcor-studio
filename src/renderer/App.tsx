@@ -11,6 +11,7 @@ import {
 } from '../shared/protocol';
 import { isTerminalRun, runEventKey } from '../shared/run';
 import { EVIDENCE_DIRTY_WORKSPACE } from '../shared/runEvidence';
+import type { SharedExperiment } from '../shared/sharedExperiment';
 import type { WorkspaceNode } from '../workspaceFiles';
 import {
   remoteWorkspaceLabel,
@@ -29,7 +30,8 @@ import {
   type SidebarId,
   type SidebarViews,
 } from './workbench/navigation';
-import { WorkspaceVersionsPanel } from './components/WorkspaceVersionsPanel';
+import { SharedExperimentDetails, experimentTabTitle } from './components/SharedExperimentPanel';
+import { WorkspaceVersionsPanel, type VersionSummary } from './components/WorkspaceVersionsPanel';
 import { WorkspaceExplorer } from './components/WorkspaceExplorer';
 import { MonacoEditor } from './components/MonacoEditor';
 import { RunDetail } from './components/RunDetail';
@@ -53,7 +55,17 @@ import { messages, type LocaleId } from './i18n';
 
 const client = new WorkbenchExecutionClient();
 const parentDirectory = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
-type ContentTab = { kind: 'file' | 'run' | 'insight'; resource: string };
+type ContentTab =
+  | { kind: 'file' | 'run' | 'insight'; resource: string }
+  | { kind: 'version'; resource: string; version: VersionSummary; returnTo?: string }
+  | {
+      kind: 'experiment';
+      resource: string;
+      workspaceId: string;
+      remote: string;
+      record: SharedExperiment;
+      returnTo?: string;
+    };
 
 const insightTab: ContentTab = { kind: 'insight', resource: '' };
 const tabKey = ({ kind, resource }: ContentTab): string => kind + ':' + resource;
@@ -93,7 +105,6 @@ export default function App(): JSX.Element {
   const [selectedRunId, setSelectedRunId] = useState<string>();
   const [eventsByRun, setEventsByRun] = useState<Record<string, RunEvent[]>>({});
   const [activeNavigation, setActiveNavigation] = useState<SidebarId>('workbench');
-  const [versionRefresh, setVersionRefresh] = useState(0);
   const [insightFromRail, setInsightFromRail] = useState(false);
   const [contentTabs, setContentTabs] = useState<ContentTab[]>([]);
   const [activeTabKey, setActiveTabKey] = useState<string>();
@@ -111,7 +122,13 @@ export default function App(): JSX.Element {
     if (tab.kind === 'run') setSelectedRunId(tab.resource);
   };
   const openContentTab = (tab: ContentTab): void => {
-    setContentTabs(previous => (previous.some(item => tabKey(item) === tabKey(tab)) ? previous : [...previous, tab]));
+    setContentTabs(previous => {
+      const existing = previous.find(item => tabKey(item) === tabKey(tab));
+      if (!existing) return [...previous, tab];
+      if (tab.kind !== 'version' && tab.kind !== 'experiment') return previous;
+      const returnTo = activeTabKey === tabKey(tab) && 'returnTo' in existing ? existing.returnTo : tab.returnTo;
+      return previous.map(item => (item === existing ? { ...tab, returnTo } : item));
+    });
     activateTab(tab);
   };
   const closeContentTab = (tab: ContentTab): void => {
@@ -127,7 +144,8 @@ export default function App(): JSX.Element {
     }
     if (activeTabKey !== key) return;
     if (tab.kind === 'insight') setInsightFromRail(false);
-    const neighbor = remaining[index] ?? remaining.at(-1);
+    const returnTo = 'returnTo' in tab ? remaining.find(item => tabKey(item) === tab.returnTo) : undefined;
+    const neighbor = returnTo ?? remaining[index] ?? remaining.at(-1);
     if (neighbor) activateTab(neighbor);
     else setActiveTabKey(undefined);
   };
@@ -662,7 +680,7 @@ export default function App(): JSX.Element {
       setContents({});
       setSavedContents({});
       setTree([]);
-      setContentTabs(previous => previous.filter(tab => tab.kind !== 'file'));
+      setContentTabs(previous => previous.filter(tab => tab.kind === 'run' || tab.kind === 'insight'));
       setActiveTabKey(undefined);
       setFile('');
       setRunProgramPath('');
@@ -996,24 +1014,31 @@ export default function App(): JSX.Element {
       ),
     },
     versions: {
-      actions: (
-        <SidebarAction
-          label={t.versionPage.refresh}
-          icon={'\ueb37'}
-          disabled={!workspace || disconnected || checkingOut}
-          onClick={() => setVersionRefresh(value => value + 1)}
-        />
-      ),
       body: (
         <WorkspaceVersionsPanel
           key={workspace?.id}
           workspace={workspace}
-          refreshRequest={versionRefresh}
+          checkingOut={checkingOut}
           messages={t.versionPage}
           experimentMessages={t}
-          openInsight={path => {
-            setInsightPath(path);
-            openContentTab(insightTab);
+          openVersion={version => {
+            openContentTab({
+              kind: 'version',
+              resource: JSON.stringify([version.kind, version.label, version.commit]),
+              version,
+              returnTo: activeTabKey,
+            });
+          }}
+          openExperiment={(remote, record) => {
+            if (!workspace) return;
+            openContentTab({
+              kind: 'experiment',
+              resource: JSON.stringify([workspace.id, remote, record.report.id]),
+              workspaceId: workspace.id,
+              remote,
+              record,
+              returnTo: activeTabKey,
+            });
           }}
           checkout={checkoutToEditor}
           stage={() => withSavedWorkspace(target => window.workbench.stageWorkspaceChanges(target.id))}
@@ -1174,7 +1199,11 @@ export default function App(): JSX.Element {
                   ? fileName(tab.resource)
                   : tab.kind === 'run'
                     ? (run?.workflowId ?? tab.resource)
-                    : t.insight;
+                    : tab.kind === 'version'
+                      ? tab.version.label
+                      : tab.kind === 'experiment'
+                        ? experimentTabTitle(tab.record, t)
+                        : t.insight;
               const title = tab.kind === 'file' ? tab.resource : run ? `${label} · ${run.id}` : label;
               const selected = key === activeTabKey;
               const dirty = tab.kind === 'file' && isFileDirty(tab.resource);
@@ -1190,7 +1219,7 @@ export default function App(): JSX.Element {
                     onClick={() => activateTab(tab)}
                   >
                     <span className={`content-tab-icon icon-${tab.kind}`} aria-hidden="true">
-                      {tab.kind === 'file' ? '≡' : tab.kind === 'run' ? '▶' : '◉'}
+                      {tab.kind === 'file' ? '≡' : tab.kind === 'run' ? '▶' : tab.kind === 'insight' ? '◉' : '◇'}
                     </span>
                     <span className="content-tab-name">{label}</span>
                   </button>
@@ -1290,6 +1319,87 @@ export default function App(): JSX.Element {
                 </section>
               );
             })}
+          {contentTabs.map(tab => {
+            if (tab.kind === 'version') {
+              const { version } = tab;
+              return (
+                <section
+                  key={tabKey(tab)}
+                  hidden={activeTabKey !== tabKey(tab)}
+                  className="version-detail-pane"
+                  role="tabpanel"
+                  aria-label={t.versionPage.versionDetails}
+                >
+                  <article className="version-detail">
+                    <header className="version-detail-heading">
+                      <div>
+                        <span>{t.versionPage.versionDetails}</span>
+                        <h2>{version.label}</h2>
+                      </div>
+                      {version.commit && (
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={() => {
+                            if (version.commit) void navigator.clipboard.writeText(version.commit).catch(reportError);
+                          }}
+                        >
+                          {t.versionPage.copyCommit}
+                        </button>
+                      )}
+                    </header>
+                    <dl className="version-detail-metadata">
+                      <dt>{t.versionPage.source}</dt>
+                      <dd>{version.source}</dd>
+                      {version.commit && (
+                        <>
+                          <dt>{t.versionPage.selectedCommit}</dt>
+                          <dd>
+                            <code>{version.commit}</code>
+                          </dd>
+                        </>
+                      )}
+                      {version.subject && version.subject !== version.label && (
+                        <>
+                          <dt>{t.versionPage.commitMessage}</dt>
+                          <dd>{version.subject}</dd>
+                        </>
+                      )}
+                    </dl>
+                  </article>
+                </section>
+              );
+            }
+            if (tab.kind !== 'experiment') return null;
+            return (
+              <section
+                key={tabKey(tab)}
+                hidden={activeTabKey !== tabKey(tab)}
+                className="version-detail-pane"
+                role="tabpanel"
+                aria-label={t.sharedExperiment.title}
+              >
+                <SharedExperimentDetails
+                  workspaceId={tab.workspaceId}
+                  remote={tab.remote}
+                  record={tab.record}
+                  messages={t}
+                  checkout={(id, tip) => checkoutToEditor('shared-experiment', id, tab.remote, tip)}
+                  openInsight={path => {
+                    setInsightPath(path);
+                    openContentTab(insightTab);
+                  }}
+                  onUpdate={record => {
+                    setContentTabs(previous =>
+                      previous.map(item =>
+                        item.kind === 'experiment' && tabKey(item) === tabKey(tab) ? { ...item, record } : item,
+                      ),
+                    );
+                  }}
+                />
+              </section>
+            );
+          })}
           {activeTab?.kind === 'insight' && (
             <section ref={appContent} role="tabpanel" aria-label={t.insight} className="insight-pane">
               <span className="empty-icon">◉</span>

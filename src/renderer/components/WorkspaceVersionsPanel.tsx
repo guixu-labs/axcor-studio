@@ -1,16 +1,26 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type {
   Workspace,
   WorkspaceCommitResult,
   WorkspaceVersionKind,
   WorkspaceVersions,
 } from '../../shared/workspace';
+import type { SharedExperiment } from '../../shared/sharedExperiment';
 import type { Messages } from '../i18n';
 import { SharedExperimentsSection } from './SharedExperimentPanel';
 import { useReportError } from './WorkbenchErrorDialog';
 import { SidebarSection } from './SidebarFrame';
 
 const SHORT_COMMIT_LENGTH = 12;
+
+export interface VersionSummary {
+  kind: WorkspaceVersionKind;
+  name: string;
+  label: string;
+  source: string;
+  commit?: string;
+  subject?: string;
+}
 
 interface Props {
   workspace?: Workspace;
@@ -19,8 +29,9 @@ interface Props {
   commit: (message: string, branch?: string, tag?: string) => Promise<WorkspaceCommitResult>;
   messages: Messages['versionPage'];
   experimentMessages: Messages;
-  refreshRequest: number;
-  openInsight: (path: string) => void;
+  checkingOut: boolean;
+  openVersion: (version: VersionSummary) => void;
+  openExperiment: (remote: string, record: SharedExperiment) => void;
 }
 
 export function WorkspaceVersionsPanel({
@@ -30,20 +41,20 @@ export function WorkspaceVersionsPanel({
   commit,
   messages,
   experimentMessages,
-  refreshRequest,
-  openInsight,
+  checkingOut,
+  openVersion,
+  openExperiment,
 }: Props): JSX.Element {
   const [versions, setVersions] = useState<WorkspaceVersions | null>();
   const [refresh, setRefresh] = useState(0);
-  const handledRefreshRequest = useRef(refreshRequest);
+  const [section, setSection] = useState<'history' | 'experiments' | 'changes'>('history');
   const reportError = useReportError();
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState('');
   const [remoteCommit, setRemoteCommit] = useState('');
   const [selectedRemote, setSelectedRemote] = useState('');
   const [syncOperation, setSyncOperation] = useState<'fetch' | 'push'>();
-  const [syncResult, setSyncResult] = useState<{ operation: 'fetch' | 'push'; error?: string }>();
-  const [checkoutError, setCheckoutError] = useState('');
+  const [syncResult, setSyncResult] = useState<'fetch' | 'push'>();
   const [pending, setPending] = useState(false);
   const [commitMessage, setCommitMessage] = useState('');
   const [commitBranch, setCommitBranch] = useState('');
@@ -82,21 +93,39 @@ export function WorkspaceVersionsPanel({
   const remotes = versions?.remotes ?? [];
   const remote =
     remotes.find(item => item.name === selectedRemote) ?? remotes.find(item => item.name === 'origin') ?? remotes[0];
+  const localTags = new Map(versions?.refs.filter(ref => ref.kind === 'tag').map(ref => [ref.name, ref.commit]));
+  const matchingRemoteTags = new Set(
+    remote?.refs
+      .filter(ref => ref.kind === 'remote-tag' && localTags.has(ref.name) && localTags.get(ref.name) === ref.commit)
+      .map(ref => ref.name),
+  );
+  const branches = versions?.refs.filter(ref => ref.kind === 'branch') ?? [];
   const rows: Array<{
     title: string;
-    items: Array<{ kind: WorkspaceVersionKind; name: string; commit?: string; subject?: string }>;
+    items: Array<{
+      kind: WorkspaceVersionKind;
+      name: string;
+      commit?: string;
+      subject?: string;
+      committedAt?: string;
+    }>;
   }> = [
-    { title: messages.branches, items: versions?.refs.filter(ref => ref.kind === 'branch') ?? [] },
+    { title: messages.branches, items: branches.filter(ref => !ref.name.startsWith('experiments/')) },
+    { title: messages.localExperiments, items: branches.filter(ref => ref.name.startsWith('experiments/')) },
     { title: messages.tags, items: versions?.refs.filter(ref => ref.kind === 'tag') ?? [] },
     {
       title: messages.remoteBranches,
       items: remote?.refs.filter(ref => ref.kind === 'remote-branch' && !ref.name.startsWith('experiments/')) ?? [],
     },
-    { title: messages.remoteTags, items: remote?.refs.filter(ref => ref.kind === 'remote-tag') ?? [] },
+    {
+      title: messages.remoteTags,
+      items: remote?.refs.filter(ref => ref.kind === 'remote-tag' && !matchingRemoteTags.has(ref.name)) ?? [],
+    },
     {
       title: messages.commits,
       items:
-        versions?.commits.map(({ commit, subject }) => ({
+        versions?.commits.map(({ commit, subject, committedAt }) => ({
+          committedAt,
           kind: 'commit' as const,
           name: commit,
           commit,
@@ -104,27 +133,44 @@ export function WorkspaceVersionsPanel({
         })) ?? [],
     },
   ];
-  const checkoutTarget = rows.flatMap(row => row.items).find(item => item.kind + ':' + item.name === selected);
+  const itemLabel = (item: (typeof rows)[number]['items'][number]): string => {
+    if (item.kind === 'remote-branch' || item.kind === 'remote-tag') return remote.name + '/' + item.name;
+    if (item.kind === 'commit') return item.subject || item.name.slice(0, SHORT_COMMIT_LENGTH);
+    return item.name;
+  };
+  const selectedGroup = rows.find(row => row.items.some(item => item.kind + ':' + item.name === selected));
+  const checkoutTarget = selectedGroup?.items.find(item => item.kind + ':' + item.name === selected);
+  const currentBranchSelected = checkoutTarget?.kind === 'branch' && checkoutTarget.name === versions?.branch;
   const pushTarget =
     checkoutTarget?.kind === 'tag' ||
     (checkoutTarget?.kind === 'branch' && !checkoutTarget.name.startsWith('experiments/'))
       ? checkoutTarget
       : undefined;
   const disabled =
-    !workspace || (workspace.kind === 'ssh' && !workspace.connected) || pending || loading || Boolean(syncOperation);
+    !workspace ||
+    (workspace.kind === 'ssh' && !workspace.connected) ||
+    checkingOut ||
+    pending ||
+    loading ||
+    Boolean(syncOperation);
+  const teamRemote = workspace?.kind === 'local' ? remote : undefined;
+  const activeSection = section === 'experiments' && !teamRemote ? 'history' : section;
+  const sections = [
+    { id: 'history', label: messages.history },
+    ...(teamRemote ? [{ id: 'experiments' as const, label: experimentMessages.sharedExperiment.team }] : []),
+    { id: 'changes', label: messages.changes },
+  ] as const;
   const checkoutVersion = async (
     kind: WorkspaceVersionKind,
     name: string,
     remote?: string,
     expectedCommit?: string,
   ): Promise<void> => {
-    setCheckoutError('');
     setPending(true);
     try {
       await checkout(kind, name, remote, expectedCommit);
     } catch (error) {
-      if (remote) setCheckoutError(error instanceof Error ? error.message : String(error));
-      else reportError(error);
+      reportError(error);
     } finally {
       setPending(false);
     }
@@ -160,33 +206,24 @@ export function WorkspaceVersionsPanel({
       setPending(false);
     }
   };
-  const sync = useCallback(
-    async (operation: 'fetch' | 'push', run: () => Promise<void>): Promise<void> => {
-      setSyncOperation(operation);
-      setSyncResult(undefined);
-      try {
-        await run();
-        setSyncResult({ operation });
-        if (operation === 'push') setRefresh(value => value + 1);
-      } catch (error) {
-        if (operation === 'fetch') reportError(error, messages.fetchRemoteFailed);
-        else setSyncResult({ operation, error: error instanceof Error ? error.message : String(error) });
-      } finally {
-        if (operation === 'fetch') setRefresh(value => value + 1);
-        setSyncOperation(undefined);
-      }
-    },
-    [messages.fetchRemoteFailed, reportError],
-  );
-  useEffect(() => {
-    if (disabled || handledRefreshRequest.current === refreshRequest) return;
-    handledRefreshRequest.current = refreshRequest;
-    if (workspace?.kind === 'local' && remote) {
-      void sync('fetch', () => window.workbench.fetchWorkspaceVersions(workspace.id, remote.name));
-    } else {
+  const sync = async (operation: 'fetch' | 'push', run: () => Promise<void>): Promise<void> => {
+    setSyncOperation(operation);
+    setSyncResult(undefined);
+    try {
+      await run();
+      setSyncResult(operation);
+    } catch (error) {
+      reportError(error, operation === 'fetch' ? messages.fetchRemoteFailed : messages.pushVersionFailed);
+    } finally {
       setRefresh(value => value + 1);
+      setSyncOperation(undefined);
     }
-  }, [disabled, refreshRequest, remote, sync, workspace]);
+  };
+  useEffect(() => {
+    if (!syncResult) return;
+    const timer = window.setTimeout(() => setSyncResult(undefined), 4000);
+    return () => window.clearTimeout(timer);
+  }, [syncResult]);
   const syncStatus = (operation: 'fetch' | 'push'): JSX.Element | undefined => {
     const fetching = operation === 'fetch';
     if (syncOperation === operation) {
@@ -196,30 +233,36 @@ export function WorkspaceVersionsPanel({
         </p>
       );
     }
-    if (syncResult?.operation !== operation) return undefined;
-    if (syncResult.error) {
-      return (
-        <p className="sidebar-notice sidebar-error" role="alert">
-          {messages.pushVersionFailed}
-          {'\n'}
-          {syncResult.error}
-        </p>
-      );
-    }
+    if (syncResult !== operation) return undefined;
     return (
       <p className="sidebar-notice" role="status">
         {fetching ? messages.fetchedRemote : messages.pushedVersion}
       </p>
     );
   };
+  const refreshVersions = (): void => {
+    if (!workspace) return;
+    if (teamRemote) void sync('fetch', () => window.workbench.fetchWorkspaceVersions(workspace.id, teamRemote.name));
+    else setRefresh(value => value + 1);
+  };
   return (
     <div className="versions-content" aria-busy={loading || pending || Boolean(syncOperation)}>
-      {loading && (
+      {loading && !versions && (
         <p className="sidebar-notice" role="status">
           {messages.refreshing}
         </p>
       )}
       {!workspace && <p className="sidebar-notice">{messages.empty}</p>}
+      {workspace && versions === undefined && !loading && (
+        <button
+          className="secondary-button sidebar-button"
+          type="button"
+          disabled={disabled}
+          onClick={refreshVersions}
+        >
+          {messages.refresh}
+        </button>
+      )}
       {workspace && versions === null && (
         <>
           <p className="sidebar-notice">{messages.noRepository}</p>
@@ -227,7 +270,10 @@ export function WorkspaceVersionsPanel({
             className="primary-button sidebar-button"
             type="button"
             disabled={disabled}
-            onClick={() => void writeGit(() => window.workbench.initWorkspaceGit(workspace.id))}
+            onClick={() => {
+              setSection('changes');
+              void writeGit(() => window.workbench.initWorkspaceGit(workspace.id));
+            }}
           >
             {messages.initGit}
           </button>
@@ -235,318 +281,396 @@ export function WorkspaceVersionsPanel({
       )}
       {versions && (
         <>
-          <dl className="sidebar-notice version-current">
-            <div>
-              <dt>{messages.versionBranch}</dt>
-              <dd>
-                <strong>{versions.branch ?? messages.detachedHead}</strong>
-              </dd>
-            </div>
-            {versions.commit && (
+          <div className="version-toolbar">
+            <dl className="sidebar-notice version-current">
               <div>
-                <dt>{messages.currentVersion}</dt>
-                <dd title={versions.commit}>
-                  {currentTags ? (
-                    <strong>{currentTags}</strong>
-                  ) : (
-                    <code>{versions.commit.slice(0, SHORT_COMMIT_LENGTH)}</code>
-                  )}
+                <dt>{messages.versionBranch}</dt>
+                <dd>
+                  <strong>{versions.branch ?? messages.detachedHead}</strong>
                 </dd>
               </div>
+              {versions.commit && (
+                <div>
+                  <dt>{messages.currentVersion}</dt>
+                  <dd title={versions.commit}>
+                    {currentTags ? (
+                      <strong>{currentTags}</strong>
+                    ) : (
+                      <code>{versions.commit.slice(0, SHORT_COMMIT_LENGTH)}</code>
+                    )}
+                  </dd>
+                </div>
+              )}
+            </dl>
+            {!versions.commit && (
+              <p className="sidebar-notice" role="status">
+                {messages.noCurrentCommit}
+              </p>
             )}
-          </dl>
-          {!versions.commit && (
-            <p className="sidebar-notice" role="status">
-              {messages.noCurrentCommit}
-            </p>
-          )}
-          {workspace?.kind === 'local' && remote && (
-            <SidebarSection title={messages.remoteSync}>
-              <label className="sidebar-field">
-                <span className="sidebar-field-title">{messages.remoteName}</span>
-                <select
-                  className="sidebar-input"
-                  value={remote.name}
-                  disabled={disabled}
-                  onChange={event => {
-                    setSelectedRemote(event.target.value);
-                    setSelected('');
-                    setSyncResult(undefined);
-                    setCheckoutError('');
-                  }}
-                >
-                  {remotes.map(({ name }) => (
-                    <option key={name}>{name}</option>
-                  ))}
-                </select>
-              </label>
-              <button
-                className="secondary-button sidebar-button"
-                type="button"
+            {teamRemote && (
+              <select
+                className="sidebar-input"
+                aria-label={messages.remoteName}
+                value={teamRemote.name}
                 disabled={disabled}
-                onClick={() =>
-                  void sync('fetch', () => window.workbench.fetchWorkspaceVersions(workspace.id, remote.name))
-                }
+                onChange={event => {
+                  setSelectedRemote(event.target.value);
+                  setSelected('');
+                  setSyncResult(undefined);
+                }}
               >
-                {messages.fetchRemote}
+                {remotes.map(({ name }) => (
+                  <option key={name}>{name}</option>
+                ))}
+              </select>
+            )}
+            <button
+              className="icon-button version-refresh"
+              aria-label={teamRemote ? messages.fetchRemote : messages.refresh}
+              title={teamRemote ? messages.fetchRemote : messages.refresh}
+              type="button"
+              disabled={disabled}
+              onClick={refreshVersions}
+            >
+              <span
+                className="workspace-glyph"
+                aria-hidden="true"
+                data-spinning={syncOperation === 'fetch' || loading}
+              >
+                {'\ueb37'}
+              </span>
+            </button>
+          </div>
+          {syncStatus('fetch')}
+          <div className="version-views" role="group" aria-label={messages.views}>
+            {sections.map(({ id, label }) => (
+              <button key={id} type="button" aria-pressed={activeSection === id} onClick={() => setSection(id)}>
+                {label}
+                {id === 'changes' && versions.changes.length > 0 && (
+                  <small aria-hidden="true">{versions.changes.length}</small>
+                )}
               </button>
-              {syncStatus('fetch')}
-            </SidebarSection>
-          )}
-          {workspace?.kind === 'local' && remote && (
+            ))}
+          </div>
+          {activeSection === 'experiments' && workspace && teamRemote && (
             <SharedExperimentsSection
-              key={remote.name}
+              key={teamRemote.name}
               workspace={workspace}
-              remote={remote.name}
+              remote={teamRemote.name}
               refresh={versions}
               disabled={disabled}
               messages={experimentMessages}
-              openInsight={openInsight}
-              checkout={(id, tip) => checkout('shared-experiment', id, remote.name, tip)}
+              openExperiment={record => openExperiment(teamRemote.name, record)}
             />
           )}
-          <form
-            noValidate
-            onSubmit={event => {
-              event.preventDefault();
-              if (!canSubmit) return;
-              const field = (['message', 'branch', 'tag'] as const).find(key => missingFields[key]);
-              setRequiredField(field);
-              if (field) {
-                const input = event.currentTarget.elements.namedItem(field);
-                if (input instanceof HTMLElement) input.focus();
-                const requiredMessage = {
-                  message: messages.commitMessageRequired,
-                  branch: messages.commitBranchRequired,
-                  tag: messages.tagNameRequired,
-                };
-                reportError(requiredMessage[field]);
-                return;
-              }
-              void writeGit(
-                () =>
-                  commit(
-                    commitMessage,
-                    versions.branch ? undefined : commitBranch.trim(),
-                    createTag ? tagName.trim() : undefined,
-                  ),
-                true,
-              );
-            }}
-          >
-            <SidebarSection title={messages.commitVersion}>
-              {versions.changes.length ? (
-                <>
-                  <p className="sidebar-notice">{messages.commitScope}</p>
-                  <ul className="sidebar-list version-change-list">
-                    {versions.changes.map(change => (
-                      <li className="sidebar-row" key={change.path}>
-                        <code className="sidebar-row-label" title={change.path}>
-                          {change.path}
-                        </code>{' '}
-                        <small>
-                          {[change.staged && messages.staged, change.unstaged && messages.unstaged]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </small>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              ) : (
-                <p className="sidebar-notice">{messages.noChanges}</p>
-              )}
-              <button
-                className="secondary-button sidebar-button version-stage-button"
-                type="button"
-                disabled={disabled || !hasUnstaged}
-                onClick={() => void writeGit(stage)}
-              >
-                <span aria-hidden="true">+</span>
-                {messages.stageWorkspace}
-              </button>
-              {!versions.branch && (
-                <label className="sidebar-field">
-                  <span className="sidebar-field-title">{messages.commitBranch}</span>
-                  <input
-                    className="sidebar-input"
-                    name="branch"
-                    required
-                    aria-invalid={showRequiredError('branch') || undefined}
-                    value={commitBranch}
-                    disabled={disabled}
-                    onChange={event => setCommitBranch(event.target.value)}
-                  />
-                </label>
-              )}
-              <label className="sidebar-field">
-                <span className="sidebar-field-title">{messages.commitMessage}</span>
-                <textarea
-                  className="sidebar-input"
-                  name="message"
-                  required
-                  aria-invalid={showRequiredError('message') || undefined}
-                  rows={2}
-                  maxLength={4096}
-                  value={commitMessage}
-                  disabled={disabled}
-                  onChange={event => setCommitMessage(event.target.value)}
-                />
-              </label>
-              <label className="sidebar-field run-config-check">
-                <input
-                  type="checkbox"
-                  checked={createTag}
-                  disabled={disabled}
-                  onChange={event => setCreateTag(event.target.checked)}
-                />
-                <span className="sidebar-field-title">{messages.createTag}</span>
-              </label>
-              {createTag && (
-                <label className="sidebar-field">
-                  <span className="sidebar-field-title">{messages.tagName}</span>
-                  <input
-                    className="sidebar-input"
-                    name="tag"
-                    required
-                    aria-invalid={showRequiredError('tag') || undefined}
-                    placeholder="v1.0.0"
-                    value={tagName}
-                    disabled={disabled}
-                    onChange={event => setTagName(event.target.value)}
-                  />
-                </label>
-              )}
-              <button className="primary-button sidebar-button" type="submit" disabled={!canSubmit}>
-                {messages.commitVersion}
-              </button>
-            </SidebarSection>
-          </form>
-          {(rows.some(row => row.items.length) || (workspace?.kind === 'local' && remote)) && (
-            <SidebarSection title={messages.checkoutVersion}>
-              <div className="version-checkout-options">
-                {rows
-                  .filter(row => row.items.length)
-                  .map(row => (
-                    <SidebarSection key={row.title} title={row.title}>
-                      <div className="version-ref-list">
-                        {row.items.map(item => {
-                          const value = item.kind + ':' + item.name;
-                          const tags = item.kind === 'commit' && tagsByCommit.get(item.name)?.join(', ');
-                          return (
-                            <label className="sidebar-row version-ref-choice" key={value}>
-                              <input
-                                name="workflow-version"
-                                type="radio"
-                                checked={selected === value}
-                                disabled={disabled}
-                                onChange={() => {
-                                  setSelected(value);
-                                  setCheckoutError('');
-                                  if (syncResult?.operation === 'push') setSyncResult(undefined);
-                                }}
-                              />
-                              <span
-                                className="sidebar-row-label"
-                                title={[tags, item.name, item.subject].filter(Boolean).join(' · ')}
-                              >
-                                {item.kind === 'commit' ? (
-                                  <>
-                                    <code>{tags || item.name.slice(0, SHORT_COMMIT_LENGTH)}</code> {item.subject}
-                                  </>
-                                ) : item.kind === 'remote-branch' || item.kind === 'remote-tag' ? (
-                                  remote.name + '/' + item.name
-                                ) : (
-                                  item.name
-                                )}
-                              </span>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </SidebarSection>
-                  ))}
-              </div>
-              {checkoutTarget?.commit && (
-                <p className="sidebar-notice version-selected-commit">
-                  {messages.selectedCommit} <code>{checkoutTarget.commit}</code>
-                </p>
-              )}
-              <button
-                className="primary-button sidebar-button"
-                type="button"
-                disabled={disabled || !checkoutTarget}
-                onClick={() => {
-                  if (!checkoutTarget) return;
-                  const fetched = checkoutTarget.kind === 'remote-branch' || checkoutTarget.kind === 'remote-tag';
-                  void checkoutVersion(
-                    checkoutTarget.kind,
-                    checkoutTarget.name,
-                    fetched ? remote.name : undefined,
-                    fetched ? checkoutTarget.commit : undefined,
+          {activeSection === 'changes' &&
+            (versions.changes.length === 0 ? (
+              <p className="sidebar-notice">{messages.noChanges}</p>
+            ) : (
+              <form
+                className="version-changes"
+                noValidate
+                onSubmit={event => {
+                  event.preventDefault();
+                  if (!canSubmit) return;
+                  const field = (['message', 'branch', 'tag'] as const).find(key => missingFields[key]);
+                  setRequiredField(field);
+                  if (field) {
+                    const input = event.currentTarget.elements.namedItem(field);
+                    if (input instanceof HTMLElement) input.focus();
+                    const requiredMessage = {
+                      message: messages.commitMessageRequired,
+                      branch: messages.commitBranchRequired,
+                      tag: messages.tagNameRequired,
+                    };
+                    reportError(requiredMessage[field]);
+                    return;
+                  }
+                  void writeGit(
+                    () =>
+                      commit(
+                        commitMessage,
+                        versions.branch ? undefined : commitBranch.trim(),
+                        createTag ? tagName.trim() : undefined,
+                      ),
+                    true,
                   );
                 }}
               >
-                {messages.checkout}
-              </button>
-              {workspace?.kind === 'local' && remote && (
-                <form
-                  onSubmit={event => {
-                    event.preventDefault();
-                    void checkoutVersion('remote-commit', remoteCommit.trim().toLowerCase(), remote.name);
-                  }}
-                >
+                <SidebarSection title={messages.commitVersion}>
+                  {versions.changes.length ? (
+                    <>
+                      <p className="sidebar-notice">{messages.commitScope}</p>
+                      <ul className="sidebar-list version-change-list">
+                        {versions.changes.map(change => (
+                          <li className="sidebar-row" key={change.path}>
+                            <code className="sidebar-row-label" title={change.path}>
+                              {change.path}
+                            </code>{' '}
+                            <small>
+                              {[change.staged && messages.staged, change.unstaged && messages.unstaged]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </small>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : (
+                    <p className="sidebar-notice">{messages.noChanges}</p>
+                  )}
+                  <button
+                    className="secondary-button sidebar-button version-stage-button"
+                    type="button"
+                    disabled={disabled || !hasUnstaged}
+                    onClick={() => void writeGit(stage)}
+                  >
+                    <span aria-hidden="true">+</span>
+                    {messages.stageWorkspace}
+                  </button>
+                  {!versions.branch && (
+                    <label className="sidebar-field">
+                      <span className="sidebar-field-title">{messages.commitBranch}</span>
+                      <input
+                        className="sidebar-input"
+                        name="branch"
+                        required
+                        aria-invalid={showRequiredError('branch') || undefined}
+                        value={commitBranch}
+                        disabled={disabled}
+                        onChange={event => setCommitBranch(event.target.value)}
+                      />
+                    </label>
+                  )}
                   <label className="sidebar-field">
-                    <span className="sidebar-field-title">{messages.remoteCommitSha}</span>
-                    <input
+                    <span className="sidebar-field-title">{messages.commitMessage}</span>
+                    <textarea
                       className="sidebar-input"
-                      value={remoteCommit}
-                      maxLength={64}
+                      name="message"
+                      required
+                      aria-invalid={showRequiredError('message') || undefined}
+                      rows={2}
+                      maxLength={4096}
+                      value={commitMessage}
                       disabled={disabled}
-                      autoComplete="off"
-                      spellCheck={false}
-                      onChange={event => {
-                        setRemoteCommit(event.target.value);
-                        setCheckoutError('');
-                      }}
+                      onChange={event => setCommitMessage(event.target.value)}
                     />
                   </label>
-                  <button
-                    className="secondary-button sidebar-button"
-                    type="submit"
-                    disabled={disabled || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(remoteCommit.trim())}
-                  >
-                    {messages.checkoutRemoteCommit}
+                  <label className="sidebar-field run-config-check">
+                    <input
+                      type="checkbox"
+                      checked={createTag}
+                      disabled={disabled}
+                      onChange={event => setCreateTag(event.target.checked)}
+                    />
+                    <span className="sidebar-field-title">{messages.createTag}</span>
+                  </label>
+                  {createTag && (
+                    <label className="sidebar-field">
+                      <span className="sidebar-field-title">{messages.tagName}</span>
+                      <input
+                        className="sidebar-input"
+                        name="tag"
+                        required
+                        aria-invalid={showRequiredError('tag') || undefined}
+                        placeholder="v1.0.0"
+                        value={tagName}
+                        disabled={disabled}
+                        onChange={event => setTagName(event.target.value)}
+                      />
+                    </label>
+                  )}
+                  <button className="primary-button sidebar-button" type="submit" disabled={!canSubmit}>
+                    {messages.commitVersion}
                   </button>
-                </form>
-              )}
-              {checkoutError && (
-                <p className="sidebar-notice sidebar-error" role="alert">
-                  {checkoutError}
-                </p>
-              )}
-              {workspace?.kind === 'local' && remote && (
-                <>
-                  <button
-                    className="secondary-button sidebar-button version-push-button"
-                    type="button"
-                    disabled={disabled || !pushTarget}
-                    title={messages.pushVersionTo(remote.name)}
-                    onClick={() => {
-                      if (pushTarget?.kind !== 'branch' && pushTarget?.kind !== 'tag') return;
-                      const { kind, name } = pushTarget;
-                      void sync('push', () =>
-                        window.workbench.pushWorkspaceVersion(workspace.id, remote.name, kind, name),
-                      );
-                    }}
-                  >
-                    {messages.pushVersion}
-                  </button>
-                  {syncStatus('push')}
-                </>
-              )}
-            </SidebarSection>
-          )}
+                </SidebarSection>
+              </form>
+            ))}
+          {activeSection === 'history' &&
+            (rows.some(row => row.items.length) || (workspace?.kind === 'local' && remote)) && (
+              <section className="version-history" role="group" aria-label={messages.checkoutVersion}>
+                <div className="version-checkout-options">
+                  {rows
+                    .filter(row => row.items.length)
+                    .map(row => (
+                      <details className="version-ref-group" key={row.title} open role="group" aria-label={row.title}>
+                        <summary>
+                          {row.title}
+                          <small>{row.items.length}</small>
+                        </summary>
+                        <div className="version-ref-list">
+                          {row.items.map(item => {
+                            const value = item.kind + ':' + item.name;
+                            const tags = item.kind === 'commit' && tagsByCommit.get(item.name)?.join(', ');
+                            return (
+                              <label className="sidebar-row version-ref-choice" key={value}>
+                                <input
+                                  name="workflow-version"
+                                  type="radio"
+                                  aria-label={
+                                    item.kind === 'commit'
+                                      ? [tags || item.name.slice(0, SHORT_COMMIT_LENGTH), item.subject]
+                                          .filter(Boolean)
+                                          .join(' ')
+                                      : itemLabel(item)
+                                  }
+                                  checked={selected === value}
+                                  disabled={disabled}
+                                  onChange={() => {
+                                    setSelected(value);
+                                    if (syncResult === 'push') setSyncResult(undefined);
+                                  }}
+                                />
+                                <span className="workspace-glyph" aria-hidden="true">
+                                  {item.kind === 'commit'
+                                    ? '\ueafc'
+                                    : item.kind.endsWith('tag')
+                                      ? '\uea66'
+                                      : '\uea68'}
+                                </span>
+                                <span
+                                  className="sidebar-row-label"
+                                  title={[tags, item.name, item.subject].filter(Boolean).join(' · ')}
+                                >
+                                  {item.kind === 'commit' ? (
+                                    <>
+                                      <span className="version-subject">
+                                        {item.subject || item.name.slice(0, 12)}
+                                      </span>
+                                      <small className="version-commit-meta">
+                                        <code>{item.name.slice(0, 8)}</code>
+                                        {tags && <span>{tags}</span>}
+                                        {item.committedAt && (
+                                          <time dateTime={item.committedAt} title={item.committedAt}>
+                                            {new Date(item.committedAt).toLocaleDateString()}
+                                          </time>
+                                        )}
+                                      </small>
+                                    </>
+                                  ) : item.kind === 'remote-branch' || item.kind === 'remote-tag' ? (
+                                    remote.name + '/' + item.name
+                                  ) : (
+                                    item.name
+                                  )}
+                                </span>
+                                {((item.kind === 'branch' && item.name === versions.branch) ||
+                                  (item.kind === 'tag' && item.commit === versions.commit)) && (
+                                  <small className="version-current-marker" aria-hidden="true">
+                                    {messages.currentMarker}
+                                  </small>
+                                )}
+                                {item.kind === 'tag' && matchingRemoteTags.has(item.name) && (
+                                  <small className="version-current-marker" aria-hidden="true">
+                                    {remote.name}
+                                  </small>
+                                )}
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </details>
+                    ))}
+                </div>
+                <div className="version-footer">
+                  {checkoutTarget?.commit && (
+                    <p className="sidebar-notice version-selected-commit">
+                      {itemLabel(checkoutTarget)}{' '}
+                      <code title={checkoutTarget.commit}>{checkoutTarget.commit.slice(0, SHORT_COMMIT_LENGTH)}</code>
+                    </p>
+                  )}
+                  <div className="version-footer-actions">
+                    <button
+                      className="secondary-button sidebar-button"
+                      type="button"
+                      disabled={!checkoutTarget}
+                      onClick={() => {
+                        if (!checkoutTarget || !selectedGroup) return;
+                        openVersion({
+                          ...checkoutTarget,
+                          label: itemLabel(checkoutTarget),
+                          subject:
+                            checkoutTarget.subject ??
+                            versions.commits.find(commit => commit.commit === checkoutTarget.commit)?.subject,
+                          source:
+                            checkoutTarget.kind === 'tag' && matchingRemoteTags.has(checkoutTarget.name)
+                              ? selectedGroup.title + ' · ' + remote.name
+                              : selectedGroup.title,
+                        });
+                      }}
+                    >
+                      {messages.viewDetails}
+                    </button>
+                    {!currentBranchSelected && (
+                      <button
+                        className="primary-button sidebar-button"
+                        type="button"
+                        disabled={disabled || !checkoutTarget}
+                        onClick={() => {
+                          if (!checkoutTarget) return;
+                          const fetched =
+                            checkoutTarget.kind === 'remote-branch' || checkoutTarget.kind === 'remote-tag';
+                          void checkoutVersion(
+                            checkoutTarget.kind,
+                            checkoutTarget.name,
+                            fetched ? remote.name : undefined,
+                            fetched ? checkoutTarget.commit : undefined,
+                          );
+                        }}
+                      >
+                        {messages.checkout}
+                      </button>
+                    )}
+                  </div>
+                  {workspace?.kind === 'local' && remote && (
+                    <details className="version-more">
+                      <summary>{messages.more}</summary>
+                      <form
+                        onSubmit={event => {
+                          event.preventDefault();
+                          void checkoutVersion('remote-commit', remoteCommit.trim().toLowerCase(), remote.name);
+                        }}
+                      >
+                        <label className="sidebar-field">
+                          <span className="sidebar-field-title">{messages.remoteCommitSha}</span>
+                          <input
+                            className="sidebar-input"
+                            value={remoteCommit}
+                            maxLength={64}
+                            disabled={disabled}
+                            autoComplete="off"
+                            spellCheck={false}
+                            onChange={event => setRemoteCommit(event.target.value)}
+                          />
+                        </label>
+                        <button
+                          className="secondary-button sidebar-button"
+                          type="submit"
+                          disabled={disabled || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(remoteCommit.trim())}
+                        >
+                          {messages.checkoutRemoteCommit}
+                        </button>
+                      </form>
+                      <button
+                        className="secondary-button sidebar-button version-push-button"
+                        type="button"
+                        disabled={disabled || !pushTarget}
+                        title={messages.pushVersionTo(remote.name)}
+                        onClick={() => {
+                          if (pushTarget?.kind !== 'branch' && pushTarget?.kind !== 'tag') return;
+                          const { kind, name } = pushTarget;
+                          void sync('push', () =>
+                            window.workbench.pushWorkspaceVersion(workspace.id, remote.name, kind, name),
+                          );
+                        }}
+                      >
+                        {messages.pushVersion}
+                      </button>
+                      {syncStatus('push')}
+                    </details>
+                  )}
+                </div>
+              </section>
+            )}
         </>
       )}
     </div>

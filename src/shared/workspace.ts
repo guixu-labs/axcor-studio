@@ -59,7 +59,7 @@ export interface WorkspaceVersions {
   branch?: string;
   refs: Array<{ kind: 'branch' | 'tag'; name: string; commit?: string }>;
   remotes?: Array<{ name: string; refs: FetchedProjectGitRef[] }>;
-  commits: Array<{ commit: string; subject: string }>;
+  commits: Array<{ commit: string; subject: string; committedAt?: string }>;
   changes: Array<{ path: string; staged: boolean; unstaged: boolean; inWorkspace: boolean }>;
 }
 

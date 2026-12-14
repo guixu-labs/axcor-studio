@@ -34,6 +34,7 @@ export interface Messages {
   sharedExperiment: {
     title: string;
     team: string;
+    experiment: string;
     remote: string;
     noRemote: string;
     noExperiments: string;
@@ -60,6 +61,16 @@ export interface Messages {
     noChanges: string;
   };
   versionPage: {
+    views: string;
+    history: string;
+    changes: string;
+    viewDetails: string;
+    versionDetails: string;
+    more: string;
+    currentMarker: string;
+    source: string;
+    copyCommit: string;
+    localExperiments: string;
     versionBranch: string;
     currentVersion: string;
     detachedHead: string;
@@ -383,6 +394,7 @@ export const messages: Record<LocaleId, Messages> = {
     sharedExperiment: {
       title: '共享实验',
       team: '团队实验',
+      experiment: '实验',
       remote: '项目远端',
       noRemote: '请先为项目配置 Git 远端。',
       noExperiments: '此远端没有已获取的团队实验。',
@@ -580,6 +592,16 @@ export const messages: Record<LocaleId, Messages> = {
     workbench: '工作台',
     versions: '版本',
     versionPage: {
+      views: '版本视图',
+      history: '版本历史',
+      changes: '变更',
+      viewDetails: '查看详情',
+      versionDetails: '版本详情',
+      more: '更多操作',
+      currentMarker: '当前',
+      source: '来源',
+      copyCommit: '复制 SHA',
+      localExperiments: '本地实验',
       versionBranch: '版本分支',
       currentVersion: '当前版本',
       detachedHead: '游离 HEAD',
@@ -622,7 +644,7 @@ export const messages: Record<LocaleId, Messages> = {
       commitMessageRequired: '请填写提交说明。',
       commitBranch: '新分支名称',
       commitBranchRequired: '请填写新分支名称。',
-      createTag: '创建版本',
+      createTag: '同时打标签',
       tagName: '版本名称',
       tagNameRequired: '请填写版本名称。',
       tagFailed: '提交成功，但创建版本失败。',
@@ -769,6 +791,7 @@ export const messages: Record<LocaleId, Messages> = {
     sharedExperiment: {
       title: 'Shared experiment',
       team: 'Team experiments',
+      experiment: 'Experiment',
       remote: 'Project remote',
       noRemote: 'Configure a Git remote for this project first.',
       noExperiments: 'No team experiments have been fetched from this remote.',
@@ -976,6 +999,16 @@ export const messages: Record<LocaleId, Messages> = {
     workbench: 'Workbench',
     versions: 'Versions',
     versionPage: {
+      views: 'Version views',
+      history: 'History',
+      changes: 'Changes',
+      viewDetails: 'View details',
+      versionDetails: 'Version details',
+      more: 'More actions',
+      currentMarker: 'Current',
+      source: 'Source',
+      copyCommit: 'Copy SHA',
+      localExperiments: 'Local experiments',
       versionBranch: 'Version branch',
       currentVersion: 'Current version',
       detachedHead: 'Detached HEAD',

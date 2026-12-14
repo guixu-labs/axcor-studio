@@ -163,7 +163,7 @@ test('initializes a plain workspace and creates its first version from the versi
     expect(git('rev-list', '--all', '--count')).toBe('0');
     await description.fill('first version');
     await expect(error).toBeHidden();
-    const tag = panel.getByRole('checkbox', { name: '创建版本', exact: true });
+    const tag = panel.getByRole('checkbox', { name: '同时打标签', exact: true });
     await expect(tag).not.toBeChecked();
     await tag.check();
     await submit.click();
@@ -193,15 +193,16 @@ test('initializes a plain workspace and creates its first version from the versi
     expect(git('rev-parse', 'refs/tags/v1.0.0')).toBe(commit);
     expect(git('show', 'HEAD:workflow.yaml')).toBe('workflow: first');
     await expect(currentVersion).toHaveAttribute('title', commit);
+    await expect(panel.getByText('工作区没有改动。')).toBeVisible();
+    await expect(submit).toHaveCount(0);
+    await panel.getByRole('button', { name: '版本历史', exact: true }).click();
     const checkoutGroup = panel.getByRole('group', { name: '检出版本', exact: true });
     const checkout = checkoutGroup.getByRole('button', { name: '检出到编辑区' });
     const releases = checkoutGroup.getByRole('group', { name: '版本', exact: true });
     const recent = checkoutGroup.getByRole('group', { name: '最近提交', exact: true });
     await expect(releases.getByRole('radio', { name: 'v1.0.0', exact: true })).toBeVisible();
     await expect(recent.getByRole('radio', { name: /v1\.0\.0.*first/ })).toBeVisible();
-    const recentBox = (await recent.boundingBox())!;
-    const checkoutBox = (await checkout.boundingBox())!;
-    expect(checkoutBox.y).toBeGreaterThanOrEqual(recentBox.y + recentBox.height);
+    await expect(checkout).toBeInViewport();
     await expect(checkout).toBeDisabled();
     await recent.getByRole('radio', { name: /v1\.0\.0.*first/ }).check();
     await expect(checkout).toBeEnabled();

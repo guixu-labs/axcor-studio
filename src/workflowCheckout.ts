@@ -378,7 +378,7 @@ export async function listWorkspaceVersions(root: string): Promise<WorkspaceVers
     '--exclude=refs/axcor/remotes/*/heads/experiments/*',
     '--exclude=refs/remotes/*/experiments/*',
     '--all',
-    '--format=%H%x00%s',
+    '--format=%H%x00%cI%x00%s',
     ...(commit ? [commit] : []),
   ]);
   const refsByName = new Map(
@@ -414,8 +414,8 @@ export async function listWorkspaceVersions(root: string): Promise<WorkspaceVers
       .split('\n')
       .filter(Boolean)
       .map(line => {
-        const [commit, subject] = line.split('\0', 2);
-        return { commit, subject };
+        const [commit, committedAt, subject] = line.split('\0', 3);
+        return { commit, committedAt, subject };
       }),
   };
 }

@@ -493,6 +493,7 @@ net.createServer(socket => {
     const head = workspaceGit('rev-parse', 'HEAD');
     const workbench = page.getByRole('button', { name: '工作台', exact: true });
     const openVersion = async (name: string): Promise<string | undefined> => {
+      await versions.getByRole('button', { name: '版本历史', exact: true }).click();
       await versions.getByRole('button', { name: '刷新版本' }).click();
       await versions.getByRole('radio', { name, exact: true }).check();
       await versions.getByRole('button', { name: '检出到编辑区' }).click();
