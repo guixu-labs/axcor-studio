@@ -19,7 +19,7 @@ import {
 import type { ProviderKeyInput } from '../shared/executionBackendIpc';
 import { ExecutionBackendApiError } from './api';
 import type { CreateRunInput, Run, WorkflowVersion } from '../shared/protocol';
-import { importWorkflow } from '../observability/workflowImport';
+import { importWorkflow, stillImported } from '../observability/workflowImport';
 import { probeInsight } from '../observability/insightService';
 import type { InsightTarget } from '../observability/insightView';
 import { subscribeExecutionEvents, unsubscribeExecutionEvents } from './events';
@@ -310,14 +310,18 @@ export function registerExecutionBackendIpc(
   ipcMain.handle('execution:send-session-reply', (_event, sessionId: string, text: string) =>
     sendSessionReply(sessionId, text),
   );
-  const imports = new WeakMap<AbortSignal, Map<string, number>>();
+  type ImportTask = ReturnType<typeof importWorkflow>;
+  const imports = new WeakMap<AbortSignal, Map<string, ImportTask>>();
   ipcMain.handle('execution:workflow-score', async (event, root: string, id: string, createdAt: string) => {
     guard(event);
     const signal = executionWorkspaceSignal();
     const target = insightTarget();
-    const count = imports.get(signal)?.get(JSON.stringify([root, target.url, id, createdAt]));
-    if (!count || root !== localWorkspaceRoot() || isRemoteBackend()) throw new Error('请先导入当前工作区的完整运行');
-    return readWorkflowScore(target.url, id, count, signal);
+    const task = imports.get(signal)?.get(JSON.stringify([root, target.url, id, createdAt]));
+    if (!task || root !== localWorkspaceRoot() || isRemoteBackend()) throw new Error('请先导入当前工作区的完整运行');
+    const binding = await task;
+    if (!binding.complete || !(await stillImported(binding, target.url, signal)))
+      throw new Error('评测证据不完整，请重新导入。');
+    return readWorkflowScore(target.url, id, binding.members.length, signal);
   });
   ipcMain.handle('execution:import-workflow', async (event, root: string, id: string, createdAt: string) => {
     guard(event);
@@ -326,15 +330,30 @@ export function registerExecutionBackendIpc(
     const target = insightTarget();
     await target.ensureReady();
     signal.throwIfAborted();
-    const result = await importWorkflow(id, createdAt, target.url, signal, progress => {
-      if (!signal.aborted && !event.sender.isDestroyed())
-        event.sender.send('execution:workflow-progress', id, progress);
-    });
-    signal.throwIfAborted();
-    const bindings = imports.get(signal) ?? new Map<string, number>();
-    bindings.set(JSON.stringify([root, target.url, id, createdAt]), result.members.length);
+    const bindings = imports.get(signal) ?? new Map<string, ImportTask>();
     imports.set(signal, bindings);
-    return result;
+    const key = JSON.stringify([root, target.url, id, createdAt]);
+    const existing = bindings.get(key);
+    const task = (async () => {
+      if (existing) {
+        const cached = await existing;
+        if (cached.complete && (await stillImported(cached, target.url, signal))) return cached;
+      }
+      return importWorkflow(id, createdAt, target.url, signal, progress => {
+        if (!signal.aborted && !event.sender.isDestroyed())
+          event.sender.send('execution:workflow-progress', id, progress);
+      });
+    })();
+    bindings.set(key, task);
+    try {
+      const { runId, members, complete } = await task;
+      signal.throwIfAborted();
+      if (!complete && bindings.get(key) === task) bindings.delete(key);
+      return { runId, members, complete };
+    } catch (error) {
+      if (bindings.get(key) === task) bindings.delete(key);
+      throw error;
+    }
   });
   ipcMain.handle('execution:import-to-insight', async (_event, sessionId: string) => {
     const target = insightTarget();

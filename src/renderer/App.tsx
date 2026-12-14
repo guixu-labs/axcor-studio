@@ -1382,6 +1382,10 @@ export default function App(): JSX.Element {
                                     onProgress,
                                   );
                               if (scope !== generation.current || changingWorkspace.current) return;
+                              if (imported && !imported.complete) {
+                                reportError(new Error(t.workflowScore.incompleteHelp));
+                                return { members: imported.members };
+                              }
                               onProgress({ stage: 'score' });
                               const score = await window.executionBackend.readWorkflowScore(
                                 workspace.root,

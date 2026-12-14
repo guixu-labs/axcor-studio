@@ -40,7 +40,15 @@ const sessionRecord = {
 function startFixtureBackend(
   isReady = () => true,
   isTranscriptReady = () => true,
-  graph?: { mismatch?: boolean; reviewed?: boolean },
+  graph?: {
+    mismatch?: boolean;
+    reviewed?: boolean;
+    missing?: boolean;
+    empty?: boolean;
+    exportFailure?: boolean;
+    expired?: boolean;
+    reviewError?: boolean;
+  },
 ): Promise<{ url: string; close: () => void }> {
   const record = graph ? { ...runRecord, format: 'graph-yaml@1', member_count: 2 } : runRecord;
   const sessions = graph
@@ -68,6 +76,11 @@ function startFixtureBackend(
         return send({ task_id: 't' });
       }
       if (req.url === '/api/v1/runs/run-a/export/t') {
+        if (graph.exportFailure)
+          return send({
+            status: 'failed',
+            error: 'Bundle export failed: ' + 'transcript source unavailable '.repeat(500),
+          });
         const status = exporting ? 'running' : 'done';
         exporting = false;
         return send({ status, done: status === 'running' ? 1 : 2, total: 2 });
@@ -99,6 +112,10 @@ with zipfile.ZipFile(sys.stdout.buffer,'w') as z:
         return;
       }
       if (req.url === '/api/ingest/import-bundle/status?jobId=job') {
+        if (graph.expired) {
+          res.statusCode = 404;
+          return send({ error: 'Job not found: job', reason: 'job-not-found' });
+        }
         expect(readFileSync(path.join(dirPath, 'sessions/native-test.native/native-test.jsonl'), 'utf8')).toBe(
           'tests passed',
         );
@@ -111,14 +128,28 @@ with zipfile.ZipFile(sys.stdout.buffer,'w') as z:
             step,
             runId: 'run-a',
             total: 2,
-            imported: step === 'done' ? 2 : 1,
+            imported: step === 'done' && !graph.missing ? 2 : 1,
             existing: 0,
             failed: 0,
-            missingFile: 0,
+            missingFile: graph.missing ? 1 : 0,
           },
         });
       }
       if (req.url === '/api/observe/run/run-a/score-export' && req.method === 'GET') {
+        if (graph.reviewError)
+          return send({
+            ...sample,
+            run: { ...sample.run, runId: 'run-a' },
+            scorecard: null,
+            scorecardError: 'Model review failed',
+          });
+        if (graph.empty)
+          return send({
+            ...sample,
+            run: { ...sample.run, runId: 'run-a' },
+            scorecard: null,
+            scorecardError: 'empty card',
+          });
         const card = sample.scorecard;
         return send({
           ...sample,
@@ -141,7 +172,15 @@ with zipfile.ZipFile(sys.stdout.buffer,'w') as z:
             nodes: members.map(m => ({
               pendingMembers: [],
               attempts: [
-                { executeMember: { memberId: m.id, kind: m.kind, sessionId: m.sessionId }, verifyMember: null },
+                {
+                  executeMember: {
+                    memberId: m.id,
+                    kind: m.kind,
+                    sessionId: m.sessionId,
+                    session: graph.missing && m.id !== 's_test' ? null : { taskId: m.sessionId, turns: 2 },
+                  },
+                  verifyMember: null,
+                },
               ],
             })),
           },
@@ -505,7 +544,15 @@ http.createServer((req, res) => {
 });
 
 test('imports both Graph members and opens the full Insight run', async () => {
-  const graph = { mismatch: true, reviewed: false };
+  const graph = {
+    mismatch: true,
+    reviewed: false,
+    missing: true,
+    empty: true,
+    exportFailure: false,
+    expired: true,
+    reviewError: false,
+  };
   const backend = await startFixtureBackend(undefined, undefined, graph);
   const app = await launchWorkbench({
     executionUrl: backend.url,
@@ -545,10 +592,38 @@ test('imports both Graph members and opens the full Insight run', async () => {
     await expect(error).toContainText('不匹配');
     expect(await insightLoaded(app, backend.url + '/run/run-a')).toBe(false);
     await error.getByRole('button').click();
+    graph.exportFailure = true;
+    await button.click();
+    await expect(error).toContainText('Bundle export failed');
+    expect(
+      await error
+        .locator('p')
+        .evaluate(p => p.scrollHeight > p.clientHeight && getComputedStyle(p).overflowY === 'auto'),
+    ).toBe(true);
+    await error.getByRole('button').click();
+    graph.exportFailure = false;
     graph.mismatch = false;
+    await button.click();
+    await expect(error).toContainText('Insight 导入任务已失效');
+    await error.getByRole('button').click();
+    graph.expired = false;
+    await button.click();
+    await expect(error).toContainText('评测证据不完整');
+    await error.getByRole('button').click();
+    await expect(page.getByText('评测证据不完整', { exact: true })).toBeVisible();
+    await expect(page.getByText('总分 35')).toHaveCount(0);
+    await page.getByRole('button', { name: '会话证据 s_test' }).click();
+    await expect.poll(() => insightLoaded(app, backend.url + '/run/run-a?tab=turns&member=native-test')).toBe(true);
+    await page.getByRole('tab', { name: 'workflow.md', exact: true }).click();
+    graph.missing = false;
     await button.click();
     await expect(page.getByRole('button', { name: 'Controller 导出中 1/2' })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Insight 导入中 1/2' })).toBeDisabled();
+    await expect(error).toContainText('empty card');
+    await error.getByRole('button').click();
+    graph.empty = false;
+    graph.exportFailure = true;
+    await button.click();
     await expect.poll(() => insightLoaded(app, backend.url + '/run/run-a?tab=score')).toBe(true);
     const back = page.getByRole('tab', { name: 'workflow.md', exact: true });
     await back.click();
@@ -562,6 +637,14 @@ test('imports both Graph members and opens the full Insight run', async () => {
       '质量 这类任务',
     ])
       await expect(summary).toContainText(value);
+    await summary.getByRole('button', { name: '完整评分卡' }).click();
+    await expect(page.locator('.insight-pane')).toBeVisible();
+    graph.reviewError = true;
+    await back.click();
+    await expect(error).toContainText('Model review failed');
+    await error.getByRole('button').click();
+    await expect(summary).toContainText('规则评分 35');
+    graph.reviewError = false;
     await summary.getByRole('button', { name: '完整评分卡' }).click();
     await expect(page.locator('.insight-pane')).toBeVisible();
     graph.reviewed = true;
