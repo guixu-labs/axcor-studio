@@ -109,6 +109,7 @@ const executionBackend: ExecutionBackendBridge = {
   injectPrompt: (runId, sessionId, prompt) => ipcRenderer.invoke('execution:inject-prompt', runId, sessionId, prompt),
   setSessionPaused: (sessionId, paused) => ipcRenderer.invoke('execution:set-session-paused', sessionId, paused),
   sendSessionReply: (sessionId, text) => ipcRenderer.invoke('execution:send-session-reply', sessionId, text),
+  readWorkflowScore: (root, id, createdAt) => ipcRenderer.invoke('execution:workflow-score', root, id, createdAt),
   importWorkflow: async (root, runId, createdAt, onProgress) => {
     const receive = (_event: Electron.IpcRendererEvent, id: string, progress: Parameters<typeof onProgress>[0]) => {
       if (id === runId) onProgress(progress);

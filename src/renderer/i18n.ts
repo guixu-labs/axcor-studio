@@ -189,8 +189,25 @@ export interface Messages {
   insightHint: string;
   insightLoadFailed: string;
   openInInsight: string;
+  workflowScore: {
+    member: string;
+    names: string[];
+    summary: string;
+    total: string;
+    rule: string;
+    review: string;
+    none: string;
+    completed: string;
+    partial: string;
+    execution: string;
+    acceptance: string;
+    card: string;
+    unavailable: string;
+    error: string;
+    notApplicable: string;
+  };
   workflowEvaluation: string;
-  workflowProgress: Record<'export' | 'transfer' | 'import', string>;
+  workflowProgress: Record<'export' | 'transfer' | 'import' | 'score', string>;
   noObservableSessions: string;
   backgroundImage: string;
   backgroundImageDescription: string;
@@ -792,8 +809,26 @@ export const messages: Record<LocaleId, Messages> = {
     insightHint: '正在加载 Context Insight。',
     insightLoadFailed: '无法加载观测视图。请确认 context-insight 可运行，然后重新打开观测页。',
     openInInsight: '在 Insight 中查看',
+    workflowScore: {
+      names: ['完成度', '行为可信', '质量', '效率', '冗余度', '自主性'],
+      member: '会话证据',
+      summary: '评分摘要',
+      total: '总分',
+      rule: '规则评分',
+      review: '模型评审',
+      none: '未发起',
+      completed: '已完成',
+      partial: '部分完成',
+      execution: '执行',
+      acceptance: '验收',
+      card: '完整评分卡',
+      unavailable: '未记录',
+      error: '评分失败',
+      notApplicable: '不适用',
+    },
     workflowEvaluation: '工作流评测',
     workflowProgress: {
+      score: '正在读取评分',
       export: 'Controller 导出中',
       transfer: '正在准备运行包',
       import: 'Insight 导入中',
@@ -1253,8 +1288,26 @@ export const messages: Record<LocaleId, Messages> = {
     insightHint: 'Loading Context Insight.',
     insightLoadFailed: 'Could not load Insight. Check that context-insight can run, then reopen the Insight view.',
     openInInsight: 'Open in Insight',
+    workflowScore: {
+      names: ['Completion', 'Trust', 'Quality', 'Efficiency', 'Redundancy', 'Autonomy'],
+      member: 'Session evidence',
+      summary: 'Score summary',
+      total: 'Total',
+      rule: 'Rule score',
+      review: 'Model review',
+      none: 'Not requested',
+      completed: 'Complete',
+      partial: 'Partial',
+      execution: 'Execution',
+      acceptance: 'Acceptance',
+      card: 'Full scorecard',
+      unavailable: 'Not recorded',
+      error: 'Scoring failed',
+      notApplicable: 'Not applicable',
+    },
     workflowEvaluation: 'Evaluate workflow',
     workflowProgress: {
+      score: 'Reading score',
       export: 'Exporting from Controller',
       transfer: 'Preparing bundle',
       import: 'Importing into Insight',

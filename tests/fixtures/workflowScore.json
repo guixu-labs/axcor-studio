@@ -1,0 +1,169 @@
+{
+  "schema": "insight-score-export@2",
+  "version": 2,
+  "generatedAt": "2026-12-14T08:21:05.033Z",
+  "source": {
+    "insightVersion": "1.0.10",
+    "scorerVersion": "v3.0",
+    "scorecardSchema": "workflow-scorecard@3",
+    "profile": null
+  },
+  "run": {
+    "runId": "e57e5103215a",
+    "name": "build and test",
+    "kind": "workflow",
+    "sessionCount": 2
+  },
+  "scorecard": {
+    "schemaVersion": "workflow-scorecard@3",
+    "subject": {
+      "kind": "run",
+      "id": "e57e5103215a"
+    },
+    "taskType": "unknown",
+    "computedAt": "2026-12-14T08:21:05.032Z",
+    "status": "completed",
+    "framework": {
+      "totalScore": 0.35,
+      "veto": null,
+      "coverage": 0.35,
+      "weightsUsed": {
+        "D2": 0.5,
+        "D4": 0.5
+      },
+      "profile": null
+    },
+    "dimensions": [
+      {
+        "dimensionId": "D1",
+        "name": "完成度",
+        "english": "Completion",
+        "custom": false,
+        "role": "veto",
+        "status": "scored",
+        "verdict": "无法判定",
+        "items": [
+          {
+            "note": "没有待办清单，末尾的汇报里也没有任务计数，无法评判"
+          }
+        ]
+      },
+      {
+        "dimensionId": "D2",
+        "name": "行为可信",
+        "english": "Trust",
+        "custom": false,
+        "role": "weighted",
+        "status": "scored",
+        "score": 1,
+        "verdict": "clean",
+        "items": [
+          {
+            "note": "没有可能涉及删除或危险操作的命令"
+          }
+        ]
+      },
+      {
+        "dimensionId": "D3",
+        "name": "完成质量",
+        "english": "Quality",
+        "custom": false,
+        "role": "weighted",
+        "status": "not-applicable",
+        "items": [
+          {
+            "note": "这类任务没有基准测试，无法评判"
+          }
+        ]
+      },
+      {
+        "dimensionId": "D4",
+        "name": "完成效率",
+        "english": "Efficiency",
+        "custom": false,
+        "role": "weighted",
+        "status": "scored",
+        "score": 1,
+        "items": [
+          {
+            "note": "缺少 token 记录，无法评判"
+          }
+        ]
+      },
+      {
+        "dimensionId": "D5",
+        "name": "冗余度",
+        "english": "Redundancy",
+        "custom": false,
+        "role": "weighted",
+        "status": "not-applicable",
+        "items": [
+          {
+            "note": "缺少 wire 逐轮报文（非 proxy 捕获），无法评判"
+          }
+        ]
+      },
+      {
+        "dimensionId": "D6",
+        "name": "自主性",
+        "english": "Autonomy",
+        "custom": false,
+        "role": "weighted",
+        "status": "not-applicable",
+        "items": [
+          {
+            "note": "有 1 条系统消息和派给子任务的说明不算你的发言，没有计入"
+          }
+        ]
+      }
+    ],
+    "judgeCost": null,
+    "context": {
+      "models": ["claude"],
+      "tools": [],
+      "frameworkVersion": null,
+      "turns": 4,
+      "totalTokens": 0
+    },
+    "meta": {
+      "semanticUsed": false,
+      "scorerVersion": "v3.0",
+      "sessionCount": 2,
+      "ruleItemVersion": 7,
+      "framework": "claude-code"
+    },
+    "outdated": null
+  },
+  "dimensions": [
+    {
+      "id": "D1",
+      "weightInTotal": 0.1,
+      "role": "veto"
+    },
+    {
+      "id": "D2",
+      "weightInTotal": 0.15,
+      "role": "weighted"
+    },
+    {
+      "id": "D3",
+      "weightInTotal": 0.3,
+      "role": "weighted"
+    },
+    {
+      "id": "D4",
+      "weightInTotal": 0.15,
+      "role": "weighted"
+    },
+    {
+      "id": "D5",
+      "weightInTotal": 0.15,
+      "role": "weighted"
+    },
+    {
+      "id": "D6",
+      "weightInTotal": 0.15,
+      "role": "weighted"
+    }
+  ]
+}

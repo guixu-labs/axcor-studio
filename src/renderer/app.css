@@ -3166,3 +3166,24 @@ h3.settings-field-title {
 .node-log > summary:hover {
   background: var(--surface-3);
 }
+.workflow-score,
+.workflow-score > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  width: 100%;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.workflow-score {
+  max-height: 24vh;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+.workflow-score > div span {
+  background: var(--surface-2);
+  border-radius: 4px;
+  padding: 3px 6px;
+}

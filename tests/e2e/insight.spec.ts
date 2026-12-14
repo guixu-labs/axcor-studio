@@ -1,3 +1,4 @@
+import sample from '../fixtures/workflowScore.json';
 import { launchWorkbench, workbenchPage } from './launch';
 import { test, expect } from '@playwright/test';
 import { type ElectronApplication, type Page } from 'playwright';
@@ -39,7 +40,7 @@ const sessionRecord = {
 function startFixtureBackend(
   isReady = () => true,
   isTranscriptReady = () => true,
-  graph?: { mismatch?: boolean },
+  graph?: { mismatch?: boolean; reviewed?: boolean },
 ): Promise<{ url: string; close: () => void }> {
   const record = graph ? { ...runRecord, format: 'graph-yaml@1', member_count: 2 } : runRecord;
   const sessions = graph
@@ -58,7 +59,7 @@ function startFixtureBackend(
   };
   let dirPath: string;
   let exporting = false;
-  let importing = false;
+  let importing = 0;
   const server = http.createServer((req, res) => {
     if (graph) {
       const send = (value: unknown) => res.setHeader('Content-Type', 'application/json').end(JSON.stringify(value));
@@ -92,7 +93,7 @@ with zipfile.ZipFile(sys.stdout.buffer,'w') as z:
           .on('end', () => {
             dirPath = JSON.parse(body).dirPath;
             expect(JSON.parse(readFileSync(path.join(dirPath, 'workflow.json'), 'utf8')).data).toEqual(manifest.data);
-            importing = true;
+            importing = 3;
             send({ ok: true, jobId: 'job', runId: 'run-a' });
           });
         return;
@@ -102,7 +103,7 @@ with zipfile.ZipFile(sys.stdout.buffer,'w') as z:
           'tests passed',
         );
         const step = importing ? 'import' : 'done';
-        importing = false;
+        importing--;
         return send({
           job: {
             dirPath,
@@ -117,6 +118,21 @@ with zipfile.ZipFile(sys.stdout.buffer,'w') as z:
           },
         });
       }
+      if (req.url === '/api/observe/run/run-a/score-export' && req.method === 'GET') {
+        const card = sample.scorecard;
+        return send({
+          ...sample,
+          run: { ...sample.run, runId: 'run-a' },
+          scorecard: {
+            ...card,
+            subject: { kind: 'run', id: 'run-a' },
+            framework: { ...card.framework, totalScore: graph.reviewed ? 0.84 : 0.35 },
+            review: graph.reviewed ? { reviewer: 'llm', completedAt: card.computedAt, outcome: 'completed' } : null,
+          },
+        });
+      }
+      if (req.url === '/run/run-a?tab=turns&member=native-test') return res.end('tests passed');
+      if (req.url === '/run/run-a?tab=score') return res.end('scorecard');
       if (req.url === '/api/observe/run/run-a')
         return send({
           run: { runId: 'run-a', kind: 'run', import: { sourceDir: dirPath } },
@@ -489,7 +505,7 @@ http.createServer((req, res) => {
 });
 
 test('imports both Graph members and opens the full Insight run', async () => {
-  const graph = { mismatch: true };
+  const graph = { mismatch: true, reviewed: false };
   const backend = await startFixtureBackend(undefined, undefined, graph);
   const app = await launchWorkbench({
     executionUrl: backend.url,
@@ -497,6 +513,25 @@ test('imports both Graph members and opens the full Insight run', async () => {
     args: ['--no-sandbox', '--user-data-dir=' + test.info().outputPath('profile')],
   });
   try {
+    await app.evaluate(({ ipcMain }, createdAt) => {
+      ipcMain.removeHandler('execution:get-run-evidence');
+      ipcMain.handle('execution:get-run-evidence', () => ({
+        runId: 'run-a',
+        runCreatedAt: createdAt,
+        workspaceRoot: '/tmp/ws',
+        state: 'ready',
+        outcome: 'completed',
+        test: {
+          status: 'failed',
+          command: 'npm test',
+          output: 'failure',
+          exitCode: 1,
+          signal: null,
+          timedOut: false,
+          truncated: false,
+        },
+      }));
+    }, runRecord.created_at);
     const page = await workbenchPage(app);
     await page.getByRole('button', { name: '运行', exact: true }).click();
     await page.getByRole('option', { name: /workflow\.md/ }).click();
@@ -514,7 +549,28 @@ test('imports both Graph members and opens the full Insight run', async () => {
     await button.click();
     await expect(page.getByRole('button', { name: 'Controller 导出中 1/2' })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Insight 导入中 1/2' })).toBeDisabled();
-    await expect.poll(() => insightLoaded(app, backend.url + '/run/run-a')).toBe(true);
+    await expect.poll(() => insightLoaded(app, backend.url + '/run/run-a?tab=score')).toBe(true);
+    const back = page.getByRole('tab', { name: 'workflow.md', exact: true });
+    await back.click();
+    const summary = page.getByRole('region', { name: '评分摘要' });
+    for (const value of [
+      '规则评分 35',
+      '模型评审 未发起',
+      '验收 失败',
+      '完成度 无法判定',
+      '行为可信 100',
+      '质量 这类任务',
+    ])
+      await expect(summary).toContainText(value);
+    await summary.getByRole('button', { name: '完整评分卡' }).click();
+    await expect(page.locator('.insight-pane')).toBeVisible();
+    graph.reviewed = true;
+    await back.click();
+    await expect(summary).toContainText('总分 84');
+    await expect(summary).toContainText('模型评审 已完成');
+    await expect(summary).toContainText('规则评分 35');
+    await summary.getByRole('button', { name: '会话证据 s_test' }).click();
+    await expect.poll(() => insightLoaded(app, backend.url + '/run/run-a?tab=turns&member=native-test')).toBe(true);
   } finally {
     await app.close();
     backend.close();

@@ -1,3 +1,4 @@
+import { readWorkflowScore } from '../observability/workflowScore';
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import path from 'node:path';
 import type { RemoteEvidence } from './remoteEvidence';
@@ -309,6 +310,15 @@ export function registerExecutionBackendIpc(
   ipcMain.handle('execution:send-session-reply', (_event, sessionId: string, text: string) =>
     sendSessionReply(sessionId, text),
   );
+  const imports = new WeakMap<AbortSignal, Map<string, number>>();
+  ipcMain.handle('execution:workflow-score', async (event, root: string, id: string, createdAt: string) => {
+    guard(event);
+    const signal = executionWorkspaceSignal();
+    const target = insightTarget();
+    const count = imports.get(signal)?.get(JSON.stringify([root, target.url, id, createdAt]));
+    if (!count || root !== localWorkspaceRoot() || isRemoteBackend()) throw new Error('请先导入当前工作区的完整运行');
+    return readWorkflowScore(target.url, id, count, signal);
+  });
   ipcMain.handle('execution:import-workflow', async (event, root: string, id: string, createdAt: string) => {
     guard(event);
     if (!root || root !== localWorkspaceRoot() || isRemoteBackend()) throw new Error('The active workspace changed.');
@@ -321,6 +331,9 @@ export function registerExecutionBackendIpc(
         event.sender.send('execution:workflow-progress', id, progress);
     });
     signal.throwIfAborted();
+    const bindings = imports.get(signal) ?? new Map<string, number>();
+    bindings.set(JSON.stringify([root, target.url, id, createdAt]), result.members.length);
+    imports.set(signal, bindings);
     return result;
   });
   ipcMain.handle('execution:import-to-insight', async (_event, sessionId: string) => {

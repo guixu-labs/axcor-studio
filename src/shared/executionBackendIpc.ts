@@ -1,3 +1,4 @@
+import type { WorkflowScore } from './workflowScore';
 import type {
   ExperimentInsightDetails,
   ExperimentInsightOpenResult,
@@ -70,12 +71,13 @@ export interface ProviderTestResult {
 }
 
 export interface WorkflowProgress {
-  stage: 'export' | 'transfer' | 'import';
+  stage: 'export' | 'transfer' | 'import' | 'score';
   done?: number;
   total?: number;
 }
 
 export interface ExecutionBackendBridge {
+  readWorkflowScore(root: string, runId: string, createdAt: string): Promise<WorkflowScore>;
   importWorkflow(
     root: string,
     runId: string,
