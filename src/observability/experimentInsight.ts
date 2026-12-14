@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto';
 import type { InsightImportResult } from '../shared/executionBackendIpc';
-import type { ExperimentInsightStatus, SharedExperimentInsight } from '../shared/sharedExperiment';
+import type {
+  ExperimentInsightOpenResult,
+  ExperimentInsightStatus,
+  SharedExperimentInsight,
+} from '../shared/sharedExperiment';
 
 const explicitAuthDenial = /authentication failed|access denied|permission denied|could not read username/i;
 const httpAuthDenial = /returned error: (401|403)\b/i;
@@ -198,5 +202,35 @@ export async function openExperimentInsight(
   } catch (error) {
     signal.throwIfAborted();
     return { status: errorStatus(error) };
+  }
+}
+
+// The session reference points to a solo recording. Only the run endpoint can authorize a scorecard.
+export async function openExperimentScore(
+  url: string,
+  report: { runId: string; runCreatedAt: string },
+  workspace: AbortSignal,
+): Promise<ExperimentInsightOpenResult> {
+  const { runId, runCreatedAt } = report;
+  if (!/^[a-zA-Z0-9_-]+$/.test(runId)) return { status: 'unavailable' };
+  const signal = AbortSignal.any([workspace, AbortSignal.timeout(lakeReadTimeout)]);
+  try {
+    const response = await fetch(new URL('/api/observe/run/' + runId, url), { redirect: 'error', signal });
+    if (response.status === 401 || response.status === 403) return { status: 'unauthorized' };
+    const detail = await response.json();
+    signal.throwIfAborted();
+    if (response.status === 404 && detail?.reason === 'run-not-found') return { status: 'not-uploaded' };
+    if (
+      !response.ok ||
+      detail?.run?.kind !== 'run' ||
+      detail.run.runId !== runId ||
+      detail.viewModel?.runId !== runId ||
+      Date.parse(detail.run.startedAt) !== Date.parse(runCreatedAt)
+    )
+      return { status: 'unavailable' };
+    return { status: 'available', path: '/run/' + runId + '?tab=score' };
+  } catch {
+    workspace.throwIfAborted();
+    return { status: 'unavailable' };
   }
 }

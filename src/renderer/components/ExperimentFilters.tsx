@@ -9,6 +9,7 @@ interface ExperimentRow {
   workflow: string;
   source: string;
   acceptance: string;
+  score?: string;
   evaluation: string;
   timestamp: number;
 }
@@ -133,6 +134,9 @@ export function ExperimentFilters<T extends ExperimentRow>({
                 <strong className="sidebar-notice">
                   {labels.source} · {copies.map(item => item.source).join(' / ')}
                 </strong>
+              )}
+              {new Set(copies.map(item => item.score)).size > 1 && (
+                <p className="sidebar-notice">{labels.scoreDiff}</p>
               )}
               {copies.map(children)}
             </li>

@@ -118,7 +118,12 @@ export interface ExecutionBackendBridge {
     sessionId: string,
     submitter: string,
   ): Promise<SharedExperiment>;
-  openExperimentInsight(remote: string, id: string, tip: string): Promise<ExperimentInsightOpenResult>;
+  openExperimentInsight(
+    remote: string,
+    id: string,
+    tip: string,
+    target?: 'score',
+  ): Promise<ExperimentInsightOpenResult>;
   saveExperiment(runId: string, createdAt: string): Promise<RunEvidence>;
   retryExperiment(runId: string, createdAt: string): Promise<RunEvidence>;
   commitExperiment(runId: string, createdAt: string, message: string, experimentId?: string): Promise<RunEvidence>;

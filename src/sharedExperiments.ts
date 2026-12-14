@@ -1,3 +1,4 @@
+import type { ScoreSnapshot } from './shared/workflowScore';
 import { createHash } from 'node:crypto';
 import type { RunEvidence } from './shared/runEvidence';
 import type {
@@ -81,6 +82,57 @@ function requireReport(valid: unknown): asserts valid {
 
 const testStartupCode = /(?:^| )(EACCES|EAGAIN|EINVAL|EIO|EISDIR|EMFILE|ENFILE|ENOENT|ENOMEM|ENOTDIR|EPERM)$/;
 
+// The report crosses a Git trust boundary. Rebuild the public fields on both export and import.
+function publicScore(value: ScoreSnapshot, runId: string, runCreatedAt: string): ScoreSnapshot {
+  const percent = (n: number) => Number.isFinite(n) && n >= 0 && n <= 100;
+  const label = (s: unknown) => textWithin(s, 512) && !/[\r\n\0]/.test(s);
+  requireReport(value?.runId === runId && value.runCreatedAt === runCreatedAt && percent(value.total));
+  const { total, scoredAt, review, reviewer, totalTokens, durationMs, inputHash, models, config } = value;
+  requireReport(textWithin(scoredAt, 128) && Number.isFinite(Date.parse(scoredAt)));
+  requireReport(['none', 'completed', 'partial'].includes(review));
+  for (const n of [totalTokens, durationMs, config?.ruleItemVersion]) {
+    requireReport(n === undefined || (Number.isSafeInteger(n) && n >= 0));
+  }
+  requireReport(models === undefined || (Array.isArray(models) && models.every(label)));
+  requireReport(Array.isArray(value.dimensions) && value.dimensions.length === 6);
+  const dimensions = value.dimensions.map((item, index) => {
+    requireReport(item?.id === 'D' + (index + 1) && (item.score === null || percent(item.score)));
+    requireReport(typeof item.status === 'string' && /^[a-z-]{1,40}$/.test(item.status));
+    return { id: item.id, score: item.score, status: item.status };
+  });
+  requireReport(config && label(config.insightVersion) && label(config.scorerVersion));
+  const { insightVersion, scorerVersion, ruleItemVersion, profile, weights, definitionsHash, promptVersion } = config;
+  for (const hash of [inputHash, definitionsHash]) {
+    requireReport(hash === undefined || (typeof hash === 'string' && experimentId.test(hash)));
+  }
+  requireReport([reviewer, promptVersion].every(s => s === undefined || label(s)));
+  requireReport(profile === undefined || profile === null || (label(profile.id) && label(profile.name)));
+  requireReport(weights && typeof weights === 'object' && !Array.isArray(weights));
+  requireReport(Object.entries(weights).every(([id, n]) => /^D[1-9]\d*$/.test(id) && Number.isFinite(n) && n >= 0));
+  return {
+    runId,
+    runCreatedAt,
+    total,
+    scoredAt,
+    dimensions,
+    review,
+    reviewer,
+    totalTokens,
+    durationMs,
+    inputHash,
+    models,
+    config: {
+      insightVersion,
+      scorerVersion,
+      ruleItemVersion,
+      profile: profile && { id: profile.id, name: profile.name },
+      weights,
+      definitionsHash,
+      promptVersion,
+    },
+  };
+}
+
 function readReport(raw: string, expectedId: string): SharedExperimentReport {
   const data = JSON.parse(raw) as SharedExperimentReport;
   requireReport(data?.schemaVersion === 1 && typeof data.id === 'string' && experimentId.test(data.id));
@@ -125,6 +177,7 @@ function readReport(raw: string, expectedId: string): SharedExperimentReport {
     runId,
     runCreatedAt,
     outcome,
+    ...(data.scoreSnapshot !== undefined && { scoreSnapshot: publicScore(data.scoreSnapshot, runId, runCreatedAt) }),
     test:
       test.status === 'not-run'
         ? { status: test.status, reason: test.reason, ...(detail && { detail }) }
@@ -442,6 +495,7 @@ export async function previewSharedExperiment(
       runId: evidence.runId,
       runCreatedAt: evidence.runCreatedAt,
       outcome: evidence.outcome,
+      scoreSnapshot: evidence.scoreSnapshot,
       test: evidence.test,
       standaloneLogs: [],
     }),
@@ -464,7 +518,7 @@ export async function previewSharedExperiment(
 }
 
 export async function writeSharedExperimentTip(root: string, report: SharedExperimentReport): Promise<string> {
-  const raw = JSON.stringify(report);
+  const raw = JSON.stringify(readReport(JSON.stringify(report), report.id));
   requireReport(Buffer.byteLength(raw) <= reportLimit);
   const blob = await git(root, ['hash-object', '-w', '--stdin'], process.env, raw);
   const tree = await git(root, ['mktree'], process.env, `100644 blob ${blob}\t${reportFile}\n`);

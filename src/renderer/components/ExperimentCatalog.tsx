@@ -183,6 +183,11 @@ export function ExperimentCatalog({
                 timestamp: Date.parse(record.runCreatedAt),
                 workflow: record.workflowPath || labels.missing,
                 source: 'local' in entry ? source : entry.remote,
+                score: JSON.stringify(record.scoreSnapshot, (_, value) =>
+                  value && typeof value === 'object' && !Array.isArray(value)
+                    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+                    : value,
+                ),
                 acceptance:
                   'local' in entry && entry.local.summary?.status
                     ? messages.evidence.testStatus[entry.local.summary.status]

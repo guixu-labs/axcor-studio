@@ -14,6 +14,7 @@ import {
 import {
   getExperimentInsightStatus,
   openExperimentInsight,
+  openExperimentScore,
   uploadExperimentInsight,
 } from '../observability/experimentInsight';
 import type { ProviderKeyInput } from '../shared/executionBackendIpc';
@@ -250,16 +251,21 @@ export function registerExecutionBackendIpc(
       }
     },
   );
-  ipcMain.handle('execution:open-experiment-insight', async (event, remote: string, id: string, tip: string) => {
-    guard(event);
-    const signal = executionWorkspaceSignal();
-    const record = await getFetchedSharedExperiment(experimentWorkspace(), remote, id, tip);
-    signal.throwIfAborted();
-    if (!record.insight) return { status: 'not-uploaded' };
-    const target = insightTarget();
-    if (!(await readyForExperimentInsight(target, signal))) return { status: 'unavailable' };
-    return openExperimentInsight(target.url, record.insight, signal);
-  });
+  ipcMain.handle(
+    'execution:open-experiment-insight',
+    async (event, remote: string, id: string, tip: string, subject?: 'score') => {
+      guard(event);
+      const signal = executionWorkspaceSignal();
+      const record = await getFetchedSharedExperiment(experimentWorkspace(), remote, id, tip);
+      signal.throwIfAborted();
+      if (subject === 'score' ? !record.report.scoreSnapshot : !record.insight) return { status: 'not-uploaded' };
+      const target = insightTarget();
+      if (!(await readyForExperimentInsight(target, signal))) return { status: 'unavailable' };
+      return subject === 'score'
+        ? openExperimentScore(target.url, record.report, signal)
+        : openExperimentInsight(target.url, record.insight!, signal);
+    },
+  );
   ipcMain.handle('execution:start-run', async (_event, input: CreateRunInput) => {
     const prepared = await prepareRun(input);
     const remote = isRemoteBackend();

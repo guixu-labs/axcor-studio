@@ -272,7 +272,16 @@ export function ShareExperimentButton({
             ) : (
               !pending && !error && <p>{labels.noRemote}</p>
             )}
-            {preview && <ExperimentContents record={preview} messages={messages} />}
+            {preview && (
+              <>
+                {preview.report.scoreSnapshot ? (
+                  <ExperimentScore snapshot={preview.report.scoreSnapshot} messages={messages} />
+                ) : (
+                  <p>{messages.catalog.scoreMissing}</p>
+                )}
+                <ExperimentContents record={preview} messages={messages} />
+              </>
+            )}
             {preview && preview.optionalLogs.length > 0 && (
               <fieldset>
                 <legend>{labels.optionalLogs}</legend>
@@ -456,6 +465,40 @@ export function SharedExperimentDetails({
   const labels = messages.sharedExperiment;
   const reportError = useReportError();
   const [pending, setPending] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const insight = messages.experimentInsight;
+  const current = useRef(record.tip);
+  useEffect(() => {
+    current.current = record.tip;
+    return () => {
+      current.current = '';
+    };
+  }, [record.tip]);
+  const openScore = async () => {
+    setOpening(true);
+    try {
+      const { path, status } = await window.executionBackend.openExperimentInsight(
+        remote,
+        record.report.id,
+        record.tip,
+        'score',
+      );
+      if (current.current !== record.tip) return;
+      if (path) openInsight(path);
+      else
+        reportError(
+          status === 'not-uploaded'
+            ? insight.absentScore
+            : status === 'unauthorized'
+              ? insight.deniedScore
+              : insight.unavailableScore,
+        );
+    } catch (error) {
+      if (current.current === record.tip) reportError(error);
+    } finally {
+      setOpening(false);
+    }
+  };
   const checkoutSnapshot = async (): Promise<void> => {
     setPending(true);
     try {
@@ -501,6 +544,14 @@ export function SharedExperimentDetails({
         {remote} · {scoreLabel(record.report.scoreSnapshot, messages)} · {messages.catalog.teamRun}
       </p>
       <ExperimentScore snapshot={record.report.scoreSnapshot} messages={messages} />
+      {record.report.scoreSnapshot && (
+        <>
+          <p>{insight.traceHint}</p>
+          <button type="button" className="secondary-button" disabled={opening} onClick={() => void openScore()}>
+            {opening ? messages.sharedExperiment.loading : insight.openScore}
+          </button>
+        </>
+      )}
       <ExperimentContents
         key={record.tip}
         record={record}

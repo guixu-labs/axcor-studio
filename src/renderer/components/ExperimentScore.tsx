@@ -43,6 +43,16 @@ export function ExperimentScore({ snapshot, messages }: { snapshot?: ScoreSnapsh
             .map(([id, value]) => id + ' ' + value)
             .join(' · ') || copy.unavailable}
         </p>
+        {!!snapshot.models?.length && (
+          <p>
+            {messages.catalog.scoreModels} · {snapshot.models.join(' / ')}
+          </p>
+        )}
+        {snapshot.inputHash && (
+          <p>
+            {messages.catalog.inputHash} · SHA-256 · {snapshot.inputHash}
+          </p>
+        )}
         <p>SHA-256 · {config.definitionsHash ?? copy.unavailable}</p>
         <p>
           {copy.resources} · {snapshot.totalTokens ?? copy.unavailable} Token ·{' '}
