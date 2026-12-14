@@ -1,3 +1,4 @@
+import { readGraphSnapshot, type GraphSnapshot } from '../shared/runGraph';
 import { localControllerUrl } from '../localRuntime';
 import { EXECUTION_BACKEND_NAME } from '../shared/executionBackendConfig';
 import { findInsightSession, importInsightTranscript } from '../observability/insightService';
@@ -211,6 +212,11 @@ export async function listRuns(lookup?: WorkflowVersionLookup): Promise<Run[]> {
   const runs = await Promise.all(runsResponse.runs.map(record => mapRecordedRun(record, lookup)));
   context.throwIfAborted();
   return [...runs, ...sessions.map(mapSession)];
+}
+
+export async function getRunGraph(runId: string): Promise<GraphSnapshot> {
+  const state = await backendRequest<unknown>('GET', `/api/v1/runs/${encodeURIComponent(runId)}/state`);
+  return readGraphSnapshot(state);
 }
 
 export function getWorkflowRunDetails(runId: string): Promise<BackendRunDetailResponse> {

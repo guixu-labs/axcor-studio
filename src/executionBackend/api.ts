@@ -49,6 +49,7 @@ export interface BackendEventPage {
 }
 
 export interface BackendEvent {
+  context?: string | null;
   id: number;
   run_id: string;
   session_id?: string | null;
@@ -196,6 +197,7 @@ export function mapEvent(raw: BackendEvent): RunEvent {
     type: raw.event_type,
     timestamp: raw.timestamp,
     ...(raw.session_id ? { stepId: raw.session_id } : {}),
+    ...(raw.context ? { context: raw.context } : {}),
     source: raw.source,
     payload: parseEventData(raw.data),
   };

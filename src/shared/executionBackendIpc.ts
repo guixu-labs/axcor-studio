@@ -99,6 +99,7 @@ export interface ExecutionBackendBridge {
   openExperimentInsight(remote: string, id: string, tip: string): Promise<ExperimentInsightOpenResult>;
   commitExperiment(runId: string, createdAt: string, message: string): Promise<RunEvidence>;
   stopRun(runId: string): Promise<void>;
+  getRunGraph(runId: string): Promise<import('./runGraph').GraphSnapshot>;
   getRunSessions(runId: string): Promise<RunSession[]>;
   injectPrompt(runId: string, sessionId: string, prompt: string): Promise<void>;
   setSessionPaused(sessionId: string, paused: boolean): Promise<void>;

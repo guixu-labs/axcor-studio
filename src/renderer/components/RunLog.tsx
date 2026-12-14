@@ -1,6 +1,7 @@
 import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import type { RunEvent } from '../../shared/protocol';
 import { eventPayloadRecord as record, isSubagentTool, runEventKey, toolArgumentRecord } from '../../shared/run';
+import { contextNode, type GraphNode } from '../../shared/runGraph';
 import type { Messages } from '../i18n';
 
 type Labels = Messages['runDetail'];
@@ -104,7 +105,8 @@ function notificationText(data: Payload | undefined): string | undefined {
   return undefined;
 }
 
-function buildLog(events: RunEvent[], labels: Labels): LogEntry[] {
+function buildLog(events: RunEvent[], labels: Labels, graph: boolean): LogEntry[] {
+  const history = new Set<string>();
   const tools = new Map<string, ToolCall>();
   for (const event of events) {
     if (!isToolCall(event)) continue;
@@ -193,6 +195,19 @@ function buildLog(events: RunEvent[], labels: Labels): LogEntry[] {
       preview = [data?.agent_type, data?.agent_id].map(nonempty).filter(Boolean).join(' · ');
       blocks = [...contentBlocks(event, data?.messages), ...contentBlocks(event, data?.content)];
       if (!blocks.length) blocks = [{ text: payloadText(event.payload) }];
+    } else if (graph && event.type === 'node_history' && data) {
+      const reason = nonempty(data.failure_reason) ?? nonempty(data.verify_reason);
+      const key = JSON.stringify([data.node_id, data.gen, data.attempt, data.started_at, data.status, reason]);
+      if (history.has(key)) continue;
+      history.add(key);
+      kind =
+        data.status === 'failed'
+          ? labels.status.failed
+          : data.status === 'passed'
+            ? labels.status.completed
+            : (nonempty(data.status) ?? event.type);
+      const attempt = typeof data.attempt === 'number' ? labels.attempts + ' ' + data.attempt : '';
+      blocks = [{ text: [attempt, reason ?? nonempty(data.output)].filter(Boolean).join(' · ') }];
     } else if (visibleEvents.has(event.type)) {
       blocks = [{ text: payloadText(data?.line ?? data?.message ?? data?.error ?? event.payload) }];
       if (event.type === 'process_exit' && typeof data?.returncode === 'number') preview = `exit ${data.returncode}`;
@@ -244,7 +259,10 @@ const LogRow = memo(function LogRow({ row, labels }: { row: LogEntry; labels: La
   return (
     <div
       className={
-        'event' + (event.source === 'run_events' ? ' event-workflow' : '') + (row.subagent ? ' event-subagent' : '')
+        'event' +
+        (event.type === 'node_history' && row.kind === labels.status.failed ? ' event-failure' : '') +
+        (event.source === 'run_events' ? ' event-workflow' : '') +
+        (row.subagent ? ' event-subagent' : '')
       }
     >
       <time dateTime={event.timestamp} title={event.timestamp}>
@@ -279,34 +297,81 @@ const LogRow = memo(function LogRow({ row, labels }: { row: LogEntry; labels: La
   );
 });
 
+function groupLog(rows: LogEntry[], events: RunEvent[], sessions: Map<string, string>) {
+  // History can arrive after the conversation or refer to a previous attempt.
+  const owners = new Map(sessions);
+  for (const event of events) {
+    if (event.type !== 'node_history') continue;
+    const data = record(event.payload);
+    const node = nonempty(data?.node_id);
+    if (!node) continue;
+    for (const id of [data?.workflow_controller_session_id, data?.verify_session_id]) {
+      if (typeof id === 'string' && id) owners.set(id, node);
+    }
+  }
+  const groups = new Map<string, LogEntry[]>();
+  for (const row of rows) {
+    const { event } = row;
+    const node =
+      contextNode(event.context) ||
+      (event.stepId && owners.get(event.stepId)) ||
+      nonempty(record(event.payload)?.node_id) ||
+      '';
+    const group = groups.get(node);
+    if (group) group.push(row);
+    else groups.set(node, [row]);
+  }
+  return groups;
+}
+
 export function RunLog({
+  selectedNode,
+  graphSessions,
+  action,
   events,
   messages,
   children,
 }: {
   events: RunEvent[];
   messages: Messages;
+  selectedNode?: GraphNode;
+  graphSessions?: Map<string, string>;
+  action?: ReactNode;
   children?: ReactNode;
 }): JSX.Element {
   const log = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const labels = messages.runDetail;
-  const rows = useMemo(() => buildLog(events, labels), [events, labels]);
+  const graph = graphSessions !== undefined;
+  const rows = useMemo(() => buildLog(events, labels, graph), [events, labels, graph]);
+  const groups = useMemo(() => graphSessions && groupLog(rows, events, graphSessions), [rows, events, graphSessions]);
+  const visibleRows = selectedNode ? (groups?.get(selectedNode.id) ?? []) : rows;
+  const title = selectedNode ? labels.log + ' · ' + selectedNode.id : labels.log;
+  const follow = !graph || !!selectedNode;
   useLayoutEffect(() => {
-    if (log.current && following.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [rows.length]);
+    if (follow && log.current && following.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [visibleRows.length, follow]);
 
   return (
     <section className="run-log-panel">
       <header className="run-pane-heading">
-        <h2>{labels.log}</h2>
-        <span>{messages.eventsCaptured(rows.length)}</span>
+        <h2 title={title}>{title}</h2>
+        {action}
+        <span>{messages.eventsCaptured(visibleRows.length)}</span>
       </header>
+      {selectedNode && (selectedNode.detail || selectedNode.attempts > 1) && (
+        <details className="graph-detail">
+          <summary>
+            {labels.attempts} {selectedNode.attempts}
+          </summary>
+          {selectedNode.detail && <div>{selectedNode.detail}</div>}
+        </details>
+      )}
       <div
         className="event-list"
         ref={log}
         role="log"
-        aria-label={labels.log}
+        aria-label={title}
         aria-live="off"
         tabIndex={0}
         onScroll={event => {
@@ -314,10 +379,21 @@ export function RunLog({
           following.current = target.scrollHeight - target.clientHeight - target.scrollTop <= 24;
         }}
       >
-        {rows.length ? (
-          rows.map(row => <LogRow key={row.key} row={row} labels={labels} />)
+        {!selectedNode && groups?.size ? (
+          [...groups].map(([node, entries]) => (
+            <details className="node-log" key={node} open>
+              <summary>
+                {node || labels.otherLogs} · {entries.length}
+              </summary>
+              {entries.map(row => (
+                <LogRow key={row.key} row={row} labels={labels} />
+              ))}
+            </details>
+          ))
+        ) : visibleRows.length ? (
+          visibleRows.map(row => <LogRow key={row.key} row={row} labels={labels} />)
         ) : (
-          <p className="run-log-empty">{labels.waiting}</p>
+          <p className="run-log-empty">{selectedNode ? labels.noNodeLogs : labels.waiting}</p>
         )}
       </div>
       {children}

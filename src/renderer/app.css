@@ -2884,3 +2884,285 @@ h3.settings-field-title {
   top: auto;
   bottom: calc(100% + 4px);
 }
+
+.run-detail-body[data-monitor='true'] {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+}
+.run-detail-body[data-monitor='true'] .run-overview {
+  position: absolute;
+  inset: 8px 8px 8px auto;
+  width: min(340px, 90%);
+  z-index: 3;
+  box-shadow: 0 8px 36px #0004;
+}
+.run-overview[hidden],
+.graph-view[hidden] {
+  display: none;
+}
+.graph-monitor[data-maximized='true'] {
+  position: fixed;
+  inset: 44px 10px 10px;
+  z-index: 20;
+  box-shadow: 0 0 0 100vmax #0008;
+}
+.graph-view {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--surface-0);
+  --good: light-dark(#10734b, #52d7a6);
+  --bad: light-dark(#bd2643, #ff8493);
+}
+.graph-toolbar,
+.graph-footer,
+.graph-controls,
+.graph-counts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.graph-toolbar,
+.graph-footer {
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  background: var(--surface-2);
+}
+.graph-footer {
+  justify-content: space-between;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted);
+  padding-block: 3px;
+}
+.graph-footer > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
+}
+.graph-counts {
+  flex: 1;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.graph-counts > span:first-child {
+  color: var(--good);
+}
+.graph-toolbar h2 {
+  margin-right: 4px;
+}
+.graph-controls button,
+.graph-counts button {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  padding: 4px 7px;
+  min-height: 26px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.graph-controls button {
+  border-color: var(--border);
+}
+.graph-controls button:hover,
+.graph-counts button:hover {
+  background: var(--surface-3);
+  border-color: var(--muted);
+}
+.graph-counts button[data-status='running'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.graph-counts button[data-status='failed'] {
+  color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 12%, transparent);
+}
+.graph-scroll {
+  display: flex;
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  background: radial-gradient(color-mix(in srgb, var(--muted) 24%, transparent) 0.8px, transparent 1px) center / 18px
+    18px;
+}
+.graph-scroll:active {
+  cursor: grabbing;
+}
+.graph-canvas {
+  position: relative;
+  flex: none;
+  margin: auto;
+  color: var(--muted);
+}
+.graph-canvas svg {
+  display: block;
+}
+.graph-node {
+  --node-color: var(--muted);
+  position: absolute;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-content: center;
+  align-items: center;
+  gap: 4px 8px;
+  text-align: left;
+  padding: 0 10px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid color-mix(in srgb, var(--node-color) 42%, var(--border));
+  border-radius: 9px;
+  box-shadow: 0 2px 5px #0001;
+  cursor: pointer;
+  font-size: 13px;
+}
+.graph-node strong,
+.graph-node span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.graph-node b {
+  display: grid;
+  place-items: center;
+  height: 20px;
+  background: color-mix(in srgb, var(--node-color) 14%, transparent);
+  color: var(--node-color);
+  border-radius: 50%;
+  font-size: 14px;
+}
+.graph-node span {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 11px;
+}
+.graph-node:is([data-status='queued'], [data-status='pending']) {
+  border-style: dashed;
+}
+.graph-node[data-status='running'] {
+  --node-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+}
+.graph-node:is([data-status='passed'], [data-status='completed']) {
+  --node-color: var(--good);
+}
+.graph-node[data-status='failed'] {
+  --node-color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 10%, var(--surface-2));
+}
+.graph-node[data-status='retrying'] {
+  --node-color: light-dark(#a96711, #ffc56a);
+}
+.graph-node[data-status='skipped'] {
+  opacity: 0.65;
+}
+.graph-node:hover {
+  border-color: var(--node-color);
+}
+.graph-node[aria-pressed='true'] {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.graph-canvas g:is([data-status='passed'], [data-status='completed']) {
+  color: var(--good);
+}
+.graph-canvas g[data-status='running'] {
+  color: var(--accent);
+}
+.graph-canvas g[data-status='failed'] {
+  color: var(--bad);
+}
+.graph-canvas g:is([data-status='pending'], [data-status='running']) path:first-child {
+  stroke-dasharray: 5 5;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .graph-canvas g[data-status='running'] path:first-child {
+    animation: graph-flow 1s linear infinite;
+  }
+  @keyframes graph-flow {
+    to {
+      stroke-dashoffset: -20;
+    }
+  }
+}
+.graph-canvas [data-related='false'] {
+  opacity: 0.74;
+}
+.graph-canvas g[data-related='true'] path:first-child {
+  stroke-width: 2.5;
+}
+.graph-split {
+  display: grid;
+  place-items: center;
+  flex: none;
+  height: 8px;
+  cursor: row-resize;
+  touch-action: none;
+  background: var(--surface-1);
+}
+.graph-split::after {
+  content: '';
+  width: 40px;
+  height: 3px;
+  background: var(--muted);
+  border-radius: 3px;
+}
+.graph-split:hover::after,
+.graph-split:focus-visible::after {
+  background: var(--accent);
+}
+.graph-log-slot {
+  flex: none;
+  min-height: 0;
+}
+.graph-log-slot .run-log-panel {
+  height: 100%;
+  border-width: 1px 0 0;
+  border-radius: 0;
+}
+.graph-log-slot .run-pane-heading h2 {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.event.event-failure .event-kind {
+  color: light-dark(#bd2643, #ff8493);
+}
+.graph-detail summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.graph-detail {
+  max-height: 36%;
+  overflow: auto;
+  padding: 4px 10px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.node-log > summary {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px 10px;
+  cursor: pointer;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.node-log > summary:hover {
+  background: var(--surface-3);
+}
