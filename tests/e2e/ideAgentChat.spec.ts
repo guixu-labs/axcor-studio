@@ -15,7 +15,7 @@ test('Agent opens settings, streams replies and tool progress, recovers from int
   };
   const newer = { ...run, run_id: 'build-2', created_at: '2026-12-02T00:00:00Z' };
   const outside = { ...run, run_id: 'other', work_dir: workspace + '-other' };
-  let scenario = 'normal';
+  let scenario = 'startup';
   let release = () => {};
   const server = createServer(async (req, res) => {
     if (req.method === 'GET') {
@@ -134,6 +134,7 @@ test('Agent opens settings, streams replies and tool progress, recovers from int
       await page.getByLabel('询问 Agent').fill(question);
       await button('发送').click();
     }
+    scenario = 'normal';
     await ask();
     await expect(page.getByRole('log', { name: 'Agent' })).toContainText('list_workflow_runs');
     await expect(page.getByRole('log', { name: 'Agent' })).toContainText('正在');
@@ -149,13 +150,16 @@ test('Agent opens settings, streams replies and tool progress, recovers from int
     await expect(log).toContainText('查询结束');
     await log.getByRole('button', { name: /Build.*build-1.*completed/ }).click({ timeout: 4000 });
     await expect(page.locator('.run-detail')).toContainText('build-1');
+    await expect(button('发送')).toBeVisible();
     scenario = 'foreign';
     await ask('查询 other');
     await expect(log).toContainText('当前工作空间未找到该运行');
     await expect(log.getByRole('button', { name: /other/ })).toHaveCount(0);
+    await expect(button('发送')).toBeVisible();
     scenario = 'ambiguous';
     await ask('那个 Build 呢？');
     await expect(log).toContainText('请选择运行序号或提供运行 ID');
+    await expect(button('发送')).toBeVisible();
     scenario = 'offline';
     await ask();
     await expect(page.locator('#workbench-error-message')).toContainText('Axcor 连接');

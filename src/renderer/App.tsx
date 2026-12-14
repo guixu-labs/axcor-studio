@@ -143,6 +143,21 @@ export default function App(): JSX.Element {
     });
     activateTab(tab);
   };
+  const openAgentRun = async (id: string) => {
+    const scope = generation.current;
+    try {
+      const latest = await client.getRun(id);
+      if (scope !== generation.current) return;
+      setRuns(previous =>
+        previous.some(item => item.id === latest.id)
+          ? previous.map(item => (item.id === latest.id ? latest : item))
+          : [latest, ...previous],
+      );
+      openContentTab({ kind: 'run', resource: id });
+    } catch (error) {
+      if (scope === generation.current) reportError(error);
+    }
+  };
   const closeContentTab = (tab: ContentTab): void => {
     const key = tabKey(tab);
     const index = contentTabs.findIndex(item => tabKey(item) === key);
@@ -1034,7 +1049,7 @@ export default function App(): JSX.Element {
       body: (
         <AgentSidebar
           chat={chat}
-          openRun={id => openContentTab({ kind: 'run', resource: id })}
+          openRun={openAgentRun}
           workspace={workspace}
           english={english}
           settingsOpen={settingsOpen}
