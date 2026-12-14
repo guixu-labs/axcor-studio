@@ -592,8 +592,11 @@ test.describe('run configuration', () => {
           }
 
           const [ref] = git(bare, 'for-each-ref', '--format=%(refname)', 'refs/heads/experiments/').split('\n');
-          expect(ref).toMatch(/^refs\/heads\/experiments\/[a-f0-9]{64}$/);
+          expect(ref).toMatch(/^refs\/heads\/experiments\/[a-f0-9]{12}$/);
           const tip = git(bare, 'rev-parse', ref);
+          const reportId = JSON.parse(git(bare, 'show', tip + ':report.json')).id;
+          expect(reportId).toMatch(/^[a-f0-9]{64}$/);
+          expect(ref).toBe('refs/heads/experiments/' + reportId.slice(0, 12));
           const localBranch = await panel.getByText(/^experiments\/run-params-1-/).innerText();
           const localSnapshot = git(workspaceDir, 'rev-parse', localBranch);
           git(bare, 'update-ref', '-d', 'refs/heads/candidate');
@@ -645,9 +648,6 @@ test.describe('run configuration', () => {
         await openReview();
         const report = page.getByRole('tabpanel', { name: '共享实验' });
         await expect(page.getByRole('tab', { name: '实验 · run-params-1' })).toHaveAttribute('aria-selected', 'true');
-        await expect(report.locator('.experiment-sha')).toHaveCount(2);
-        await expect(report.locator('.experiment-overview')).toBeInViewport();
-        await expect(report).toContainText(acceptance === 'passed' ? '成功' : '失败');
         const row = page.locator('.version-experiment-row').filter({ hasText: 'run-params-1' });
         await expect(row.locator('strong')).toHaveCSS('font-size', '12px');
         await expect(row.locator('.experiment-row-status')).toHaveCSS('font-size', '11px');
@@ -659,6 +659,9 @@ test.describe('run configuration', () => {
           '运行时的工作流版本',
           '实验快照',
         ]);
+        await expect(report.locator('.experiment-sha')).toHaveCount(2);
+        await expect(report.locator('.experiment-overview')).toBeInViewport();
+        await expect(report).toContainText(acceptance === 'passed' ? '成功' : '失败');
         await expect(report).toContainText('acceptance-output');
         await expect(report).toContainText('added.txt');
         await report.getByText('notes.md', { exact: true }).click();
