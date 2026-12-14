@@ -189,6 +189,8 @@ export interface Messages {
   insightHint: string;
   insightLoadFailed: string;
   openInInsight: string;
+  workflowEvaluation: string;
+  workflowProgress: Record<'export' | 'transfer' | 'import', string>;
   noObservableSessions: string;
   backgroundImage: string;
   backgroundImageDescription: string;
@@ -786,6 +788,12 @@ export const messages: Record<LocaleId, Messages> = {
     insightHint: '正在加载 Context Insight。',
     insightLoadFailed: '无法加载观测视图。请确认 context-insight 可运行，然后重新打开观测页。',
     openInInsight: '在 Insight 中查看',
+    workflowEvaluation: '工作流评测',
+    workflowProgress: {
+      export: 'Controller 导出中',
+      transfer: '正在准备运行包',
+      import: 'Insight 导入中',
+    },
     noObservableSessions: '该运行没有可观测的会话',
     backgroundImage: '背景图',
     backgroundImageDescription: '文件区和运行区空态共用的背景图，支持常见图片格式（不超过 3MB）。',
@@ -1239,6 +1247,12 @@ export const messages: Record<LocaleId, Messages> = {
     insightHint: 'Loading Context Insight.',
     insightLoadFailed: 'Could not load Insight. Check that context-insight can run, then reopen the Insight view.',
     openInInsight: 'Open in Insight',
+    workflowEvaluation: 'Evaluate workflow',
+    workflowProgress: {
+      export: 'Exporting from Controller',
+      transfer: 'Preparing bundle',
+      import: 'Importing into Insight',
+    },
     noObservableSessions: 'This run has no observable sessions',
     backgroundImage: 'Background image',
     backgroundImageDescription: 'Background image for empty file and run views. Common image formats, up to 3MB.',

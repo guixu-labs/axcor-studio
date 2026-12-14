@@ -69,7 +69,19 @@ export interface ProviderTestResult {
   [key: string]: unknown;
 }
 
+export interface WorkflowProgress {
+  stage: 'export' | 'transfer' | 'import';
+  done?: number;
+  total?: number;
+}
+
 export interface ExecutionBackendBridge {
+  importWorkflow(
+    root: string,
+    runId: string,
+    createdAt: string,
+    onProgress: (progress: WorkflowProgress) => void,
+  ): Promise<{ runId: string; members: { memberId: string; sessionId: string | null }[] }>;
   startRun(input: CreateRunInput): Promise<Run>;
   listRuns(): Promise<Run[]>;
   getRun(runId: string): Promise<Run>;

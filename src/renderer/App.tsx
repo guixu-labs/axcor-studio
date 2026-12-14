@@ -1356,6 +1356,27 @@ export default function App(): JSX.Element {
                     run={run}
                     events={eventsByRun[run.id] ?? []}
                     evidenceActive={workspace?.kind === 'local' ? activeTabKey === tabKey(tab) : undefined}
+                    onEvaluate={
+                      workspace?.kind === 'local'
+                        ? async onProgress => {
+                            const scope = generation.current;
+                            if (changingWorkspace.current) return;
+                            try {
+                              const result = await window.executionBackend.importWorkflow(
+                                workspace.root,
+                                run.id,
+                                run.createdAt,
+                                onProgress,
+                              );
+                              if (scope !== generation.current || changingWorkspace.current) return;
+                              setInsightPath('/run/' + encodeURIComponent(result.runId));
+                              openContentTab(insightTab);
+                            } catch (error) {
+                              if (scope === generation.current) reportError(error);
+                            }
+                          }
+                        : undefined
+                    }
                     onOpenInsight={disconnected ? undefined : () => openInsightForRun(run)}
                     onStop={async () => {
                       if (disconnected || changingWorkspace.current) return;

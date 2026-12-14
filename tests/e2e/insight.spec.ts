@@ -1,6 +1,8 @@
 import { launchWorkbench, workbenchPage } from './launch';
 import { test, expect } from '@playwright/test';
 import { type ElectronApplication, type Page } from 'playwright';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -37,8 +39,101 @@ const sessionRecord = {
 function startFixtureBackend(
   isReady = () => true,
   isTranscriptReady = () => true,
+  graph?: { mismatch?: boolean },
 ): Promise<{ url: string; close: () => void }> {
+  const record = graph ? { ...runRecord, format: 'graph-yaml@1', member_count: 2 } : runRecord;
+  const sessions = graph
+    ? [{ ...sessionRecord, role: 'tester', session_id: 'test' }, sessionRecord]
+    : [sessionRecord];
+  const members = sessions.map(s => ({
+    kind: 'session',
+    id: 's_' + s.session_id,
+    sessionId: 'native-' + s.session_id,
+  }));
+  const manifest = {
+    startedAt: record.created_at,
+    id: 'run-a',
+    kind: 'workflow',
+    data: { members, exportDataComplete: true },
+  };
+  let dirPath: string;
+  let exporting = false;
+  let importing = false;
   const server = http.createServer((req, res) => {
+    if (graph) {
+      const send = (value: unknown) => res.setHeader('Content-Type', 'application/json').end(JSON.stringify(value));
+      if (req.url === '/api/v1/runs/run-a/export' && req.method === 'POST') {
+        exporting = true;
+        return send({ task_id: 't' });
+      }
+      if (req.url === '/api/v1/runs/run-a/export/t') {
+        const status = exporting ? 'running' : 'done';
+        exporting = false;
+        return send({ status, done: status === 'running' ? 1 : 2, total: 2 });
+      }
+      if (req.url === '/api/v1/runs/run-a/export/t/download') {
+        res.end(
+          execFileSync('python3', [
+            '-c',
+            `import sys, zipfile
+with zipfile.ZipFile(sys.stdout.buffer,'w') as z:
+  z.writestr("workflow.json",sys.argv[1])
+  z.writestr("sessions/native-test.native/native-test.jsonl","tests passed")
+  z.writestr("sessions/native-sess-1.native/native-sess-1.jsonl","main")`,
+            JSON.stringify(graph.mismatch ? { ...manifest, startedAt: '2023-01-01T00:00:00Z' } : manifest),
+          ]),
+        );
+        return;
+      }
+      if (req.url === '/api/ingest/import-bundle' && req.method === 'POST') {
+        let body = '';
+        req
+          .on('data', chunk => (body += chunk))
+          .on('end', () => {
+            dirPath = JSON.parse(body).dirPath;
+            expect(JSON.parse(readFileSync(path.join(dirPath, 'workflow.json'), 'utf8')).data).toEqual(manifest.data);
+            importing = true;
+            send({ ok: true, jobId: 'job', runId: 'run-a' });
+          });
+        return;
+      }
+      if (req.url === '/api/ingest/import-bundle/status?jobId=job') {
+        expect(readFileSync(path.join(dirPath, 'sessions/native-test.native/native-test.jsonl'), 'utf8')).toBe(
+          'tests passed',
+        );
+        const step = importing ? 'import' : 'done';
+        importing = false;
+        return send({
+          job: {
+            dirPath,
+            jobId: 'job',
+            step,
+            runId: 'run-a',
+            total: 2,
+            imported: step === 'done' ? 2 : 1,
+            existing: 0,
+            failed: 0,
+            missingFile: 0,
+          },
+        });
+      }
+      if (req.url === '/api/observe/run/run-a')
+        return send({
+          run: { runId: 'run-a', kind: 'run', import: { sourceDir: dirPath } },
+          viewModel: {
+            runId: 'run-a',
+            nodes: members.map(m => ({
+              pendingMembers: [],
+              attempts: [
+                { executeMember: { memberId: m.id, kind: m.kind, sessionId: m.sessionId }, verifyMember: null },
+              ],
+            })),
+          },
+        });
+      if (req.url === '/api/ingest/import-file') return send({ imported: true, taskId: 'sdk-session' });
+      if (req.url === '/run/solo:sdk-session') return res.end('executor');
+      if (req.url === '/run/run-a') return res.end('all members');
+    }
     if (req.method === 'GET' && req.url === '/api/v1/sessions') {
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify([]));
@@ -50,7 +145,7 @@ function startFixtureBackend(
         res.writeHead(503).end();
         return;
       }
-      res.end(JSON.stringify({ runs: [runRecord, otherRunRecord] }));
+      res.end(JSON.stringify({ runs: [record, otherRunRecord] }));
       return;
     }
     if (req.url === '/api/observe/data?pageSize=1') {
@@ -60,9 +155,7 @@ function startFixtureBackend(
     }
     if (req.method === 'GET' && (req.url === '/api/v1/runs/run-a' || req.url === '/api/v1/runs/run-b')) {
       res.setHeader('Content-Type', 'application/json');
-      res.end(
-        JSON.stringify({ run: req.url.endsWith('run-b') ? otherRunRecord : runRecord, sessions: [sessionRecord] }),
-      );
+      res.end(JSON.stringify({ run: req.url.endsWith('run-b') ? otherRunRecord : record, sessions }));
       return;
     }
     if (req.method === 'GET' && req.url?.match(/^\/api\/v1\/runs\/run-[ab]\/events/)) {
@@ -393,4 +486,37 @@ http.createServer((req, res) => {
       backend.close();
     }
   });
+});
+
+test('imports both Graph members and opens the full Insight run', async () => {
+  const graph = { mismatch: true };
+  const backend = await startFixtureBackend(undefined, undefined, graph);
+  const app = await launchWorkbench({
+    executionUrl: backend.url,
+    insightPort: Number(new URL(backend.url).port),
+    args: ['--no-sandbox', '--user-data-dir=' + test.info().outputPath('profile')],
+  });
+  try {
+    const page = await workbenchPage(app);
+    await page.getByRole('button', { name: '运行', exact: true }).click();
+    await page.getByRole('option', { name: /workflow\.md/ }).click();
+    const button = page.getByRole('button', { name: '工作流评测' });
+    await expect(button).toBeVisible();
+    await page.getByRole('button', { name: '在 Insight 中查看' }).click();
+    await expect.poll(() => insightLoaded(app, backend.url + '/run/solo:sdk-session')).toBe(true);
+    await page.getByRole('tab', { name: 'workflow.md', exact: true }).click();
+    await button.click();
+    const error = page.getByRole('dialog');
+    await expect(error).toContainText('不匹配');
+    expect(await insightLoaded(app, backend.url + '/run/run-a')).toBe(false);
+    await error.getByRole('button').click();
+    graph.mismatch = false;
+    await button.click();
+    await expect(page.getByRole('button', { name: 'Controller 导出中 1/2' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Insight 导入中 1/2' })).toBeDisabled();
+    await expect.poll(() => insightLoaded(app, backend.url + '/run/run-a')).toBe(true);
+  } finally {
+    await app.close();
+    backend.close();
+  }
 });
