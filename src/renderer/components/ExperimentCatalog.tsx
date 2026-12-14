@@ -109,11 +109,13 @@ export function ExperimentCatalog({
       const records = await window.executionBackend.listLocalExperiments(workspace.kind === 'ssh').catch(fail);
       if (!current) return;
       if (!records && workspace.kind === 'ssh') return;
-      if (records) setPersonal(records);
+      if (records && workspace.kind === 'local') setPersonal(records);
       const data = await loadCatalog(workspace, requested, fail);
       if (!current) return;
-      if (workspace.kind === 'ssh' && records && !data.failed && !data.unreadable.length) {
-        setCache(cacheSummaries(localStorage, workspace, records, data.entries));
+      if (workspace.kind === 'ssh' && records && !data.failed) {
+        // Closing the window as soon as a score appears must leave the synced snapshot available offline.
+        if (!data.unreadable.length) setCache(cacheSummaries(localStorage, workspace, records, data.entries));
+        setPersonal(records);
       }
       if (!data.failed || workspace.kind === 'local') setTeam(data);
       lastRefresh.current = refresh;

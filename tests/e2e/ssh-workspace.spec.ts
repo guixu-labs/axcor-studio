@@ -795,6 +795,15 @@ net.createServer(socket => {
     ).toHaveCount(0);
     expect(await readFile(file, 'utf8')).toBe('name: external edit');
 
+    // A slow remote listing must not let a new score appear before its offline snapshot is saved.
+    // This project has no Git remotes until the sharing step after restart.
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('execution:experiment-remotes');
+      ipcMain.handle('execution:experiment-remotes', async () => {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        return [];
+      });
+    });
     await experiments.click();
     await expect(page.locator('.version-experiment-row').filter({ hasText: '规则评分 35' })).toBeVisible();
     await app.close();
