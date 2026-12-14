@@ -2605,6 +2605,9 @@ h3.settings-field-title {
 }
 .version-experiment-row {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 0.75rem;
+  line-height: 1.45;
   gap: 2px;
   width: 100%;
   padding: 7px 8px;
@@ -2621,8 +2624,19 @@ h3.settings-field-title {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.version-experiment-row strong {
+  font-weight: 600;
+}
 .version-experiment-row small {
+  font-size: 0.6875rem;
   color: var(--muted);
+}
+.version-experiment-row .experiment-row-status {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 6px;
+  white-space: normal;
 }
 .version-detail-pane {
   overflow: auto;
@@ -2750,6 +2764,7 @@ h3.settings-field-title {
   color: var(--muted);
 }
 .experiment-report .shared-experiment-metadata dd {
+  overflow-wrap: anywhere;
   margin: 0;
   user-select: text;
 }

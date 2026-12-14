@@ -50,6 +50,8 @@ export interface Messages {
     shareUnverified: string;
     shareUnreadable: string;
     run: string;
+    runCreated: string;
+    workflowFile: string;
     version: string;
     snapshot: string;
     snapshotLogs: string;
@@ -273,7 +275,7 @@ export interface Messages {
     truncated: string;
     fileChange: { added: string; modified: string; deleted: string };
     omitted: { binary: string; limit: string };
-    testStatus: { passed: string; failed: string; interrupted: string; 'not-run': string };
+    testStatus: { unconfigured: string; passed: string; failed: string; interrupted: string; 'not-run': string };
     testReason: {
       unconfigured: string;
       'run-not-completed': string;
@@ -415,8 +417,10 @@ export const messages: Record<LocaleId, Messages> = {
       shareConflict: '共享冲突。同一实验 ID 的远端快照或报告与本地不同，双方记录均已保留。',
       shareUnverified: '暂时无法核对远端实验。再次确认可重新核对同一实验。',
       shareUnreadable: '远端已有同一实验 ID，但无法读取其报告。双方记录均已保留。',
-      run: '来源运行',
-      version: '来源工作流版本',
+      run: '运行 ID',
+      runCreated: '运行创建时间',
+      workflowFile: '工作流文件',
+      version: '运行时的工作流版本',
       snapshot: '实验快照',
       snapshotLogs: '快照内日志（随快照发布）',
       optionalLogs: '独立日志（勾选后共享）',
@@ -493,6 +497,7 @@ export const messages: Record<LocaleId, Messages> = {
         failed: '失败',
         interrupted: '中断',
         'not-run': '未执行',
+        unconfigured: '未配置',
       },
       testReason: {
         unconfigured: '未填写验收测试命令。',
@@ -820,8 +825,10 @@ export const messages: Record<LocaleId, Messages> = {
       shareUnverified: 'The remote experiment could not be verified. Confirm again to check the same experiment.',
       shareUnreadable:
         'The report on the remote could not be read for this experiment ID. Both records remain intact.',
-      run: 'Source run',
-      version: 'Source workflow version',
+      run: 'Run ID',
+      runCreated: 'Run created',
+      workflowFile: 'Workflow file',
+      version: 'Workflow version at run time',
       snapshot: 'Experiment snapshot',
       snapshotLogs: 'Logs included in the snapshot',
       optionalLogs: 'Standalone logs (select to share)',
@@ -905,6 +912,7 @@ export const messages: Record<LocaleId, Messages> = {
         failed: 'Failed',
         interrupted: 'Interrupted',
         'not-run': 'Not run',
+        unconfigured: 'Not configured',
       },
       testReason: {
         unconfigured: 'No acceptance test command was configured.',

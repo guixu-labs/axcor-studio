@@ -648,6 +648,17 @@ test.describe('run configuration', () => {
         await expect(report.locator('.experiment-sha')).toHaveCount(2);
         await expect(report.locator('.experiment-overview')).toBeInViewport();
         await expect(report).toContainText(acceptance === 'passed' ? '成功' : '失败');
+        const row = page.locator('.version-experiment-row').filter({ hasText: 'run-params-1' });
+        await expect(row.locator('strong')).toHaveCSS('font-size', '12px');
+        await expect(row.locator('.experiment-row-status')).toHaveCSS('font-size', '11px');
+        await expect(row).toContainText(acceptance === 'passed' ? '验收测试 · 成功' : '验收测试 · 失败');
+        await expect(report.locator('dt')).toHaveText([
+          '运行 ID',
+          '运行创建时间',
+          '工作流文件',
+          '运行时的工作流版本',
+          '实验快照',
+        ]);
         await expect(report).toContainText('acceptance-output');
         await expect(report).toContainText('added.txt');
         await report.getByText('notes.md', { exact: true }).click();

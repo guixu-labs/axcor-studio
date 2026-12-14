@@ -3,7 +3,7 @@ import type { ExperimentSharePreview, SharedExperiment } from '../../shared/shar
 import type { Workspace } from '../../shared/workspace';
 import type { Messages } from '../i18n';
 import { ExperimentInsight } from './ExperimentInsight';
-import { EvidenceTests } from './EvidenceTests';
+import { acceptanceStatus, EvidenceTests } from './EvidenceTests';
 import { useReportError } from './WorkbenchErrorDialog';
 
 function SnapshotFile({
@@ -90,16 +90,22 @@ function ExperimentContents({
       <dl className="shared-experiment-metadata">
         <dt>{labels.run}</dt>
         <dd>
-          {report.runId} ·{' '}
+          <code>{report.runId}</code>
+        </dd>
+        <dt>{labels.runCreated}</dt>
+        <dd>
           <time dateTime={report.runCreatedAt} title={report.runCreatedAt}>
             {localRunTime(report.runCreatedAt)}
           </time>
         </dd>
+        {report.workflowPath && (
+          <>
+            <dt>{labels.workflowFile}</dt>
+            <dd>{report.workflowPath}</dd>
+          </>
+        )}
         <dt>{labels.version}</dt>
-        <dd>
-          {report.workflowPath && <span>{report.workflowPath} </span>}
-          {revision(report.sourceCommit)}
-        </dd>
+        <dd>{revision(report.sourceCommit)}</dd>
         <dt>{labels.snapshot}</dt>
         <dd>{revision(report.snapshotCommit)}</dd>
       </dl>
@@ -393,9 +399,13 @@ export function SharedExperimentsSection({
               >
                 <strong>{sharedExperimentName(record)}</strong>
                 <small>{localRunTime(record.report.runCreatedAt)}</small>
-                <small>
-                  {messages.evidence.testStatus[record.report.test.status]} ·{' '}
-                  {record.report.sourceCommit.slice(0, 12)}
+                <small className="experiment-row-status">
+                  <span>
+                    {messages.evidence.tests} · {acceptanceStatus(record.report.test, messages.evidence)}
+                  </span>
+                  <code title={labels.version + ' · ' + record.report.sourceCommit}>
+                    {record.report.sourceCommit.slice(0, 8)}
+                  </code>
                 </small>
               </button>
             </li>
@@ -469,7 +479,7 @@ export function SharedExperimentDetails({
       <div className="experiment-overview">
         <div>
           <span>{messages.evidence.tests}</span>
-          <strong>{messages.evidence.testStatus[record.report.test.status]}</strong>
+          <strong>{acceptanceStatus(record.report.test, messages.evidence)}</strong>
         </div>
         <div>
           <span>{messages.evidence.files}</span>
