@@ -6,7 +6,7 @@ import type {
   ExperimentSharePreview,
   SharedExperiment,
 } from './sharedExperiment';
-import type { RunEvidence } from './runEvidence';
+import type { LocalExperiment, RunEvidence } from './runEvidence';
 import type { CreateRunInput, ReviewerThinkingMode, Run, RunEvent } from './protocol';
 
 export interface RunSession {
@@ -85,6 +85,7 @@ export interface ExecutionBackendBridge {
   startRun(input: CreateRunInput): Promise<Run>;
   listRuns(): Promise<Run[]>;
   getRun(runId: string): Promise<Run>;
+  listLocalExperiments(): Promise<LocalExperiment[]>;
   getRunEvidence(runId: string, createdAt: string): Promise<RunEvidence | undefined>;
   listExperimentRemotes(): Promise<string[]>;
   previewExperiment(runId: string, createdAt: string, remote: string): Promise<ExperimentSharePreview>;
@@ -109,6 +110,7 @@ export interface ExecutionBackendBridge {
     submitter: string,
   ): Promise<SharedExperiment>;
   openExperimentInsight(remote: string, id: string, tip: string): Promise<ExperimentInsightOpenResult>;
+  retryExperiment(runId: string, createdAt: string): Promise<RunEvidence>;
   commitExperiment(runId: string, createdAt: string, message: string): Promise<RunEvidence>;
   stopRun(runId: string): Promise<void>;
   getRunGraph(runId: string): Promise<import('./runGraph').GraphSnapshot>;

@@ -12,6 +12,23 @@ export interface Messages {
   noWorkspace: string;
   workspaceReady: string;
   workbench: string;
+  experiments: string;
+  catalog: {
+    local: string;
+    privateSource: string;
+    personal: string;
+    empty: string;
+    missing: string;
+    openRun: string;
+    noRun: string;
+    teamRun: string;
+    scoreMissing: string;
+    refresh: string;
+    tree: string;
+    logs: string;
+    artifacts: string;
+    remote: string;
+  };
   versions: string;
   experimentInsight: {
     title: string;
@@ -256,6 +273,8 @@ export interface Messages {
     experimentScope: string;
     experimentMessage: string;
     experimentSaving: string;
+    snapshotSaved: string;
+    retrySave: string;
     experimentSaved: string;
     experimentUnavailable: string;
     viewChange: string;
@@ -484,6 +503,8 @@ export const messages: Record<LocaleId, Messages> = {
       experimentScope: '将保存运行结束时整棵工作树中已跟踪和未被 Git 忽略的文件到本地实验分支。',
       experimentMessage: '提交说明',
       experimentSaving: '正在提交…',
+      snapshotSaved: '实验快照已保存',
+      retrySave: '重试保存实验',
       experimentSaved: '实验记录已提交',
       experimentUnavailable: '无法保存此运行的 Git 文件树。',
       viewChange: '查看',
@@ -639,6 +660,23 @@ export const messages: Record<LocaleId, Messages> = {
     noWorkspace: '未选择工作区',
     workspaceReady: '工作区已就绪',
     workbench: '工作台',
+    experiments: '实验',
+    catalog: {
+      privateSource: '本地记录',
+      local: '本地执行',
+      personal: '本地实验',
+      empty: '暂无实验。请先完成隔离运行，或在「版本」中获取远端更新。',
+      missing: '此记录未保存该信息',
+      openRun: '打开原运行',
+      noRun: '当前工作区的运行历史中找不到原运行。',
+      teamRun: '团队报告不含原运行，请通过 Insight 查看已上传的会话。',
+      scoreMissing: '评分 · 未记录',
+      refresh: '刷新实验',
+      tree: '文件树已保存，尚未创建快照提交',
+      logs: '独立日志',
+      artifacts: '产物',
+      remote: '请打开本地项目克隆查看实验。',
+    },
     versions: '版本',
     versionPage: {
       views: '版本视图',
@@ -923,6 +961,8 @@ export const messages: Record<LocaleId, Messages> = {
         'Saves all tracked and non-ignored files from the finished worktree on a local experiment branch.',
       experimentMessage: 'Commit message',
       experimentSaving: 'Committing…',
+      snapshotSaved: 'Experiment snapshot saved',
+      retrySave: 'Retry saving experiment',
       experimentSaved: 'Experiment committed',
       experimentUnavailable: 'Could not preserve this run’s Git tree.',
       viewChange: 'View',
@@ -1079,6 +1119,23 @@ export const messages: Record<LocaleId, Messages> = {
     noWorkspace: 'No workspace selected',
     workspaceReady: 'Workspace ready',
     workbench: 'Workbench',
+    experiments: 'Experiments',
+    catalog: {
+      privateSource: 'Local record',
+      local: 'Local execution',
+      personal: 'Local experiment',
+      empty: 'No experiments. Complete an isolated run or fetch updates in Versions.',
+      missing: 'Not saved in this record',
+      openRun: 'Open original run',
+      noRun: 'Original run not found in this workspace history.',
+      teamRun: 'Team reports omit the original run. Open uploaded sessions in Insight.',
+      scoreMissing: 'Score · Not recorded',
+      refresh: 'Refresh experiments',
+      tree: 'File tree saved without a snapshot commit',
+      logs: 'Standalone logs',
+      artifacts: 'Artifacts',
+      remote: 'Open a local project clone to view experiments.',
+    },
     versions: 'Versions',
     versionPage: {
       views: 'Version views',

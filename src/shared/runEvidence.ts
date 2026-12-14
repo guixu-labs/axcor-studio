@@ -44,7 +44,15 @@ export interface RunEvidence {
   changes?: EvidenceFileChange[];
   test?: EvidenceTest;
   error?: string;
+  retryable?: boolean;
+  experimentId?: string;
+  sourceCommit?: string;
+  snapshotTree?: string;
   experiment?: RunExperiment;
   workflowPath?: string;
   standaloneLogs?: ExperimentLog[];
+}
+
+export interface LocalExperiment extends RunEvidence {
+  experimentId: string;
 }

@@ -182,16 +182,33 @@ test('captures isolated changes and distinguishes test results for each run', as
     await delay(25);
   }
   assert.equal(git(source, 'worktree', 'list', '--porcelain').match(/^worktree /gm)?.length, 1);
+  assert.equal(git(source, 'branch', '--list').split('\n').length, 1);
+  git(source, 'gc', '--prune=now');
   const restarted = new RunEvidenceCollector(reports, async () => undefined);
   assert.equal((await restarted.read(source, 'pass', created))?.test?.status, 'passed');
   assert.equal((await restarted.read(source, 'fail', created))?.test?.status, 'failed');
   assert.equal(await restarted.read(root, 'pass', created), undefined);
   assert.equal(await restarted.read(source, 'pass', '2026-12-02T10:00:00.000Z'), undefined);
   assert.equal((await restarted.read(source, 'pass', created))?.experiment?.state, 'ready');
+  const ids = new Set<string>();
+  for (const { id } of scenarios) {
+    const report = await restarted.read(source, id, created);
+    assert.ok(report?.experimentId);
+    ids.add(report.experimentId);
+    assert.equal(report.sourceCommit, commit);
+    assert.ok(report.snapshotTree);
+    assert.equal(git(source, 'show', report.snapshotTree + ':workflow.yaml'), id);
+    if (id === 'pass') assert.equal(git(source, 'show', report.snapshotTree + ':acceptance.txt'), 'verified');
+  }
+  assert.equal(ids.size, scenarios.length);
   await assert.rejects(restarted.commitExperiment(source, 'pass', created, ''), /commit message/);
   const saved = await restarted.commitExperiment(source, 'pass', created, 'Experiment baseline check');
   const experiment = saved.experiment;
   assert.equal(experiment?.state, 'committed');
+  const records = await restarted.listExperiments(source);
+  assert.equal(records.find(record => record.runId === 'pass')?.sourceCommit, commit);
+  assert.equal(records.find(record => record.runId === 'fail')?.test?.status, 'failed');
+  assert.deepEqual(await restarted.listExperiments(root), []);
   assert.equal(git(source, 'rev-parse', experiment.branch + '^'), commit);
   assert.equal(git(source, 'show', experiment.branch + ':workflow.yaml'), 'pass');
   assert.equal(git(source, 'show', experiment.branch + ':acceptance.txt'), 'verified');
@@ -279,4 +296,62 @@ test('keeps a session baseline until an explicit, acknowledged end', async t => 
   );
   assert.equal(stops, 1);
   assert.equal(await fs.readFile(path.join(source, 'notes.txt'), 'utf8'), 'original\n');
+});
+
+test('retries a failed Git snapshot after restart without repeating acceptance', async t => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'retry-evidence-')));
+  const source = path.join(root, 'source');
+  const reports = path.join(root, 'reports');
+  await fs.mkdir(source);
+  await fs.writeFile(path.join(source, 'file'), 'original');
+  commitFixture(source);
+  const collector = new RunEvidenceCollector(reports, async () => undefined);
+  const restarted = new RunEvidenceCollector(reports, async () => undefined);
+  const session = {
+    id: 'retry',
+    created_at_iso: '2026-12-03T08:00:00Z',
+    state: 'idle',
+    stop_reason: 'max_iterations',
+    project_dir: '',
+  };
+  t.after(async () => {
+    collector.close();
+    restarted.close();
+    if (session.project_dir) await fs.rm(session.project_dir, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  const run = await collector.start(
+    {
+      runtime: 'session',
+      workflowId: '',
+      workspacePath: source,
+      evidence: { testCommand: 'echo verified >> result.txt' },
+    },
+    async (input, accepted) => {
+      session.project_dir = input.workspacePath!;
+      accepted(session.id);
+      return mapSession(session);
+    },
+  );
+  const lock = path.join(git(session.project_dir, 'rev-parse', '--absolute-git-dir'), 'index.lock');
+  await fs.writeFile(lock, '');
+  await collector.endSession(source, session, async () => {});
+  let report = await collector.read(source, run.id, run.createdAt);
+  for (let i = 0; i < 150 && report?.state === 'collecting'; i++) {
+    await delay(20);
+    report = await collector.read(source, run.id, run.createdAt);
+  }
+  assert.equal(report?.state, 'incomplete');
+  assert.match(report.error ?? '', /index.lock/);
+  assert.ok(report.experimentId);
+  assert.equal(report.test?.status, 'passed');
+  await fs.unlink(lock);
+  collector.close();
+  const retry = await restarted.retryExperiment(source, run.id, run.createdAt);
+  assert.equal(retry.state, 'ready');
+  assert.equal(retry.experimentId, report.experimentId);
+  assert.deepEqual(retry.changes, []);
+  assert.equal(git(source, 'show', retry.snapshotTree + ':result.txt'), 'verified');
+  await assert.rejects(fs.stat(session.project_dir), { code: 'ENOENT' });
+  assert.deepEqual(await restarted.retryExperiment(source, run.id, run.createdAt), retry);
 });

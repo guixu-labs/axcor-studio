@@ -11,10 +11,12 @@ import { ShareExperimentButton } from './SharedExperimentPanel';
 function ExperimentCommit({
   evidence,
   messages,
+  onRetry,
   onCommit,
 }: {
   evidence: RunEvidence;
   messages: Messages;
+  onRetry: () => Promise<void>;
   onCommit: (message: string) => Promise<void>;
 }): JSX.Element | null {
   const labels = messages.evidence;
@@ -39,6 +41,23 @@ function ExperimentCommit({
       </div>
     );
   }
+  if (evidence.retryable) {
+    return (
+      <button
+        className="secondary-button"
+        type="button"
+        disabled={pending}
+        onClick={() => {
+          setPending(true);
+          void onRetry()
+            .catch(reportError)
+            .finally(() => setPending(false));
+        }}
+      >
+        {pending ? labels.experimentSaving : labels.retrySave}
+      </button>
+    );
+  }
   if (experiment?.state === 'unavailable') {
     return (
       <p>
@@ -49,6 +68,8 @@ function ExperimentCommit({
   if (experiment?.state !== 'ready') return null;
   return (
     <div className="experiment-summary">
+      <strong role="status">{labels.snapshotSaved}</strong>
+      {evidence.snapshotTree && <code title={evidence.snapshotTree}>{evidence.snapshotTree.slice(0, 12)}</code>}
       <button
         type="button"
         className="secondary-button"
@@ -108,14 +129,16 @@ function ExperimentCommit({
   );
 }
 
-function EvidenceReport({
+export function EvidenceReport({
   evidence,
   messages,
+  onRetry,
   onCommit,
 }: {
   evidence: RunEvidence;
   messages: Messages;
-  onCommit: (message: string) => Promise<void>;
+  onRetry?: () => Promise<void>;
+  onCommit?: (message: string) => Promise<void>;
 }): JSX.Element {
   const labels = messages.evidence;
   const [limit, setLimit] = useState(100);
@@ -141,7 +164,9 @@ function EvidenceReport({
           {labels.incomplete} {evidence.error}
         </p>
       )}
-      <ExperimentCommit evidence={evidence} messages={messages} onCommit={onCommit} />
+      {onCommit && onRetry && (
+        <ExperimentCommit evidence={evidence} messages={messages} onRetry={onRetry} onCommit={onCommit} />
+      )}
       {evidence.test && <EvidenceTests test={evidence.test} labels={labels} />}
       {changes && (
         <div>
@@ -209,6 +234,7 @@ export function useRunEvidence(run: Run, active = false) {
         if (cancelled) return;
         lastReadError = undefined;
         setReport(evidence);
+        if (evidence?.retryable && evidence.error) reportError(evidence.error);
         if (evidence?.state === 'collecting' || evidence?.state === 'awaiting-end') {
           timer = setTimeout(() => void refresh(), 1000);
         }
@@ -229,6 +255,11 @@ export function useRunEvidence(run: Run, active = false) {
 
   return {
     report: report?.runId === id && report.runCreatedAt === createdAt ? report : undefined,
+    retryExperiment: async () => {
+      const updated = await window.executionBackend.retryExperiment(id, createdAt);
+      setReport(updated);
+      if (updated.retryable && updated.error) reportError(updated.error);
+    },
     commitExperiment: async (message: string): Promise<void> => {
       setReport(await window.executionBackend.commitExperiment(id, createdAt, message));
     },
@@ -238,10 +269,12 @@ export function useRunEvidence(run: Run, active = false) {
 export function EvidencePanel({
   report,
   messages,
+  onRetry,
   onCommit,
 }: {
   report?: RunEvidence;
   messages: Messages;
+  onRetry: () => Promise<void>;
   onCommit: (message: string) => Promise<void>;
 }): JSX.Element | null {
   const headingId = useId();
@@ -254,7 +287,7 @@ export function EvidencePanel({
           {labels.title}
         </summary>
         <div className="evidence-scroll" tabIndex={0} aria-label={labels.details} role="region">
-          <EvidenceReport evidence={report} messages={messages} onCommit={onCommit} />
+          <EvidenceReport evidence={report} messages={messages} onRetry={onRetry} onCommit={onCommit} />
         </div>
       </details>
     </section>

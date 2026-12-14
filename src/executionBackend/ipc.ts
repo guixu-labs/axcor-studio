@@ -76,10 +76,21 @@ export function registerExecutionBackendIpc(
       throw new Error('Invalid workspace caller.');
     }
   };
+  ipcMain.handle('execution:list-local-experiments', event => {
+    guard(event);
+    const root = localWorkspaceRoot();
+    return root && !isRemoteBackend() ? evidence.listExperiments(root) : [];
+  });
   ipcMain.handle('execution:get-run-evidence', (event, runId: string, createdAt: string) => {
     guard(event);
     const root = localWorkspaceRoot();
     return root ? evidence.read(root, runId, createdAt) : undefined;
+  });
+  ipcMain.handle('execution:retry-experiment', (event, runId: string, createdAt: string) => {
+    guard(event);
+    const root = localWorkspaceRoot();
+    if (!root || isRemoteBackend()) throw new Error('Experiment recovery requires a local workspace.');
+    return evidence.retryExperiment(root, runId, createdAt);
   });
   ipcMain.handle('execution:commit-experiment', (event, runId: string, createdAt: string, message: string) => {
     guard(event);

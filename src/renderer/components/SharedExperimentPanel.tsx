@@ -15,7 +15,8 @@ function SnapshotFile({
   onRead: (path: string) => Promise<string | undefined>;
   messages: Messages;
 }): JSX.Element {
-  const [state, setState] = useState<{ text?: string; error?: string }>();
+  const reportError = useReportError();
+  const [state, setState] = useState<{ text?: string }>();
   const [loading, setLoading] = useState(false);
   return (
     <details
@@ -26,7 +27,7 @@ function SnapshotFile({
           .then(
             text => setState({ text }),
             error => {
-              setState({ error: errorMessage(error, messages) });
+              reportError(errorMessage(error, messages));
             },
           )
           .finally(() => setLoading(false));
@@ -34,9 +35,7 @@ function SnapshotFile({
     >
       <summary>{path}</summary>
       {loading && <p role="status">{messages.sharedExperiment.loading}</p>}
-      {state?.error && <p role="alert">{state.error}</p>}
       {state &&
-        !state.error &&
         (state.text !== undefined ? (
           <pre className="evidence-payload">{state.text}</pre>
         ) : (
@@ -46,13 +45,13 @@ function SnapshotFile({
   );
 }
 
-function localRunTime(timestamp: string): string {
+export function localRunTime(timestamp: string): string {
   const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) return timestamp;
   return date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-function CommitReference({ commit, copyLabel }: { commit: string; copyLabel: string }): JSX.Element {
+export function CommitReference({ commit, copyLabel }: { commit: string; copyLabel: string }): JSX.Element {
   const reportError = useReportError();
   return (
     <button
@@ -98,10 +97,10 @@ function ExperimentContents({
             {localRunTime(report.runCreatedAt)}
           </time>
         </dd>
-        {report.workflowPath && (
+        {(report.workflowPath || onRead) && (
           <>
             <dt>{labels.workflowFile}</dt>
-            <dd>{report.workflowPath}</dd>
+            <dd>{report.workflowPath || messages.catalog.missing}</dd>
           </>
         )}
         <dt>{labels.version}</dt>
@@ -494,6 +493,9 @@ export function SharedExperimentDetails({
           onUpdate={onUpdate}
         />
       </div>
+      <p>
+        {messages.catalog.local} · {messages.catalog.scoreMissing} · {messages.catalog.teamRun}
+      </p>
       <ExperimentContents
         key={record.tip}
         record={record}
