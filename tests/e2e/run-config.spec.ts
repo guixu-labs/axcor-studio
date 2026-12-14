@@ -467,11 +467,27 @@ test.describe('run configuration', () => {
     await expect(isolationHelp).toBeHidden();
     await expect(isolation).not.toBeChecked();
     await isolation.check();
-    const command = `${JSON.stringify(process.execPath)} -e "console.log('acceptance output')"`;
+    const script = [
+      "const dir = require('child_process').execFileSync('git',['rev-parse','--absolute-git-dir']).toString().trim()",
+      "require('fs').writeFileSync(dir + '/index.lock', '')",
+      "console.log('acceptance output')",
+    ].join(';');
+    const command = `${JSON.stringify(process.execPath)} -e "${script}"`;
     await window.getByRole('textbox', { name: /验收测试命令/ }).fill(command);
     await window.getByRole('button', { name: '运行工作流' }).click();
 
     const panel = window.getByRole('region', { name: '运行产物详情' });
+    const failedSave = window.getByRole('dialog', { name: '操作失败', exact: true });
+    await expect(failedSave).toHaveAccessibleDescription(/index.lock/, { timeout: 5000 });
+    await failedSave.getByRole('button', { name: '关闭', exact: true }).click();
+    const gitDir = execFileSync(
+      'git',
+      ['-C', String(capturedBodies[0].work_dir), 'rev-parse', '--absolute-git-dir'],
+      { encoding: 'utf8' },
+    ).trim();
+    await fs.unlink(path.join(gitDir, 'index.lock'));
+    await panel.getByRole('button', { name: '重试保存实验' }).click();
+    await expect(panel.getByText('实验快照已保存', { exact: true })).toBeVisible();
     await expect(panel.getByRole('heading', { name: '验收测试 · 成功' })).toBeVisible();
     await expect(panel).toContainText('acceptance output');
     await expect(panel).toContainText('快照时间');

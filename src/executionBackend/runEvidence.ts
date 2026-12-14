@@ -111,6 +111,7 @@ interface Capture {
 
 export class RunEvidenceCollector {
   private readonly stop = new AbortController();
+  private readonly failedCaptures = new Map<string, Capture>();
   private readonly active = new Map<string, RunEvidence>();
   private readonly endingSessions = new Set<string>();
   private readonly savingExperiments = new Set<string>();
@@ -261,7 +262,6 @@ export class RunEvidenceCollector {
       );
       const outcome = run.status === 'completed' || run.status === 'failed' ? run.status : 'cancelled';
       void this.finish(key, collecting, { ...saved, before: new Map(saved.before) }, outcome)
-        .then(() => fs.rm(this.sessionBaseline(key), { force: true }))
         .catch(error => console.error('[evidence] session capture failed', error))
         .finally(() => this.endingSessions.delete(key));
     } catch (error) {
@@ -282,9 +282,11 @@ export class RunEvidenceCollector {
     if (this.active.has(key)) return this.active.get(key);
     try {
       const evidence = JSON.parse(await fs.readFile(path.join(this.reports, key + '.json'), 'utf8')) as RunEvidence;
-      return evidence.state === 'collecting' ? { ...evidence, state: 'incomplete' } : evidence;
+      if (evidence.retryable) return (await this.recovery(key))?.evidence ?? evidence;
+      if (evidence.state !== 'collecting') return evidence;
+      return (await this.recovery(key))?.evidence ?? { ...evidence, state: 'incomplete' };
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return (await this.recovery(key))?.evidence;
       throw error;
     }
   }
@@ -414,37 +416,106 @@ export class RunEvidenceCollector {
     }
   }
 
+  private async recovery(key: string) {
+    try {
+      const data = JSON.parse(await fs.readFile(path.join(this.reports, key + '.retry.json'), 'utf8')) as {
+        evidence: RunEvidence;
+        capture: Omit<Capture, 'before'> & { before: Array<[string, FileState]> };
+      };
+      return { evidence: data.evidence, capture: { ...data.capture, before: new Map(data.capture.before) } };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw error;
+    }
+  }
+
+  async retryExperiment(root: string, runId: string, createdAt: string): Promise<RunEvidence> {
+    const key = this.key(await fs.realpath(root), runId, createdAt);
+    if (this.savingExperiments.has(key)) throw new Error('The experiment is already being saved.');
+    this.savingExperiments.add(key);
+    try {
+      const evidence = await this.read(root, runId, createdAt);
+      if (evidence?.state === 'ready') return evidence;
+      const capture = this.failedCaptures.get(key) ?? (await this.recovery(key))?.capture;
+      if (
+        !capture ||
+        !evidence?.retryable ||
+        evidence.experimentId !== key ||
+        !evidence.outcome ||
+        capture.root !== evidence.workspaceRoot ||
+        capture.baselineAt !== evidence.baselineAt
+      ) {
+        throw new Error('No recoverable experiment for this run.');
+      }
+      return await this.finish(key, evidence, capture, evidence.outcome);
+    } finally {
+      this.savingExperiments.delete(key);
+    }
+  }
+
   private async finish(
     key: string,
     pending: RunEvidence,
     capture: Capture,
     outcome: NonNullable<RunEvidence['outcome']>,
-  ): Promise<void> {
-    const evidence: RunEvidence = { ...pending, state: 'ready', outcome, workflowPath: capture.workflowPath };
+  ): Promise<RunEvidence> {
+    const evidence: RunEvidence = {
+      ...pending,
+      experimentId: key,
+      sourceCommit: capture.baseCommit,
+      state: 'incomplete',
+      retryable: true,
+      outcome,
+    };
+    if (capture.workflowPath) evidence.workflowPath = capture.workflowPath;
+    delete evidence.error;
+    this.active.set(key, { ...evidence, state: 'collecting', retryable: false });
+    const file = path.join(this.reports, key + '.retry.json');
+    const checkpoint = async () => {
+      const data = { evidence, capture: { ...capture, before: evidence.changes ? [] : [...capture.before] } };
+      await fs.mkdir(this.reports, { recursive: true, mode: 0o700 });
+      await fs.writeFile(file + '.tmp', JSON.stringify(data), { mode: 0o600 });
+      await fs.rename(file + '.tmp', file);
+    };
     try {
-      const after = await snapshotWorkspace(capture.directory);
-      evidence.capturedAt = new Date().toISOString();
-      evidence.changes = compareSnapshots(capture.before, after);
-    } catch (error) {
-      evidence.state = 'incomplete';
-      evidence.error = error instanceof Error ? error.message : String(error);
-    }
-    if (!capture.command) evidence.test = { status: 'not-run', reason: 'unconfigured' };
-    else if (outcome !== 'completed') evidence.test = { status: 'not-run', reason: 'run-not-completed' };
-    else if (!evidence.changes) evidence.test = { status: 'not-run', reason: 'capture-failed' };
-    else {
-      evidence.test = await runTest(capture.command, capture.directory, this.stop.signal, this.testTimeoutMs).catch(
-        (error): EvidenceTest => ({
-          status: 'not-run',
-          reason: 'start-failed',
-          detail: (error as NodeJS.ErrnoException).code,
-        }),
-      );
-    }
-
-    if (capture.worktree && capture.baseCommit) {
-      try {
-        await retainExperimentTree(capture.worktree, key);
+      if (!evidence.changes) {
+        const after = await snapshotWorkspace(capture.directory);
+        evidence.capturedAt = new Date().toISOString();
+        evidence.changes = compareSnapshots(capture.before, after);
+      }
+      if (!evidence.test || (evidence.test.status === 'not-run' && evidence.test.reason === 'capture-failed')) {
+        if (!capture.command) evidence.test = { status: 'not-run', reason: 'unconfigured' };
+        else if (outcome !== 'completed') evidence.test = { status: 'not-run', reason: 'run-not-completed' };
+        else {
+          // If the app exits during acceptance, never execute the command a second time.
+          evidence.test = {
+            status: 'interrupted',
+            command: capture.command,
+            output: '',
+            truncated: false,
+            timedOut: false,
+            signal: null,
+            exitCode: null,
+          };
+          await checkpoint().catch(error => {
+            delete evidence.test;
+            throw error;
+          });
+          evidence.test = await runTest(
+            capture.command,
+            capture.directory,
+            this.stop.signal,
+            this.testTimeoutMs,
+          ).catch((error): EvidenceTest => ({
+            status: 'not-run',
+            reason: 'start-failed',
+            detail: (error as NodeJS.ErrnoException).code,
+          }));
+        }
+      }
+      await checkpoint();
+      if (capture.worktree && capture.baseCommit) {
+        evidence.snapshotTree = await retainExperimentTree(capture.worktree, key, capture.baseCommit);
         evidence.standaloneLogs = await collectStandaloneLogs(capture.worktree.directory).catch(error => {
           console.error('[evidence] could not collect optional standalone logs', error);
           return [];
@@ -454,14 +525,40 @@ export class RunEvidenceCollector {
           repository: capture.worktree.repository,
           baseCommit: capture.baseCommit,
         };
-      } catch (error) {
-        evidence.experiment = { state: 'unavailable', error: error instanceof Error ? error.message : String(error) };
       }
+      evidence.state = 'ready';
+      delete evidence.retryable;
+      await this.save(key, evidence);
+      this.failedCaptures.delete(key);
+    } catch (error) {
+      evidence.state = 'incomplete';
+      evidence.retryable = true;
+      evidence.error = error instanceof Error ? error.message : String(error);
+      evidence.experiment = { state: 'unavailable', error: evidence.error };
+      if (!evidence.changes) evidence.test = { status: 'not-run', reason: 'capture-failed' };
+      try {
+        await checkpoint();
+        this.failedCaptures.delete(key);
+        await this.save(key, evidence);
+        this.active.delete(key);
+      } catch (saveError) {
+        console.error('[evidence] recovery persistence failed', saveError);
+        this.failedCaptures.set(key, capture);
+        this.active.set(key, evidence);
+      }
+      return evidence;
     }
 
-    await this.publish(key, evidence);
-    if (capture.worktree) await removeGitWorktree(capture.worktree);
-    else await fs.rm(capture.directory, { recursive: true, force: true });
+    try {
+      if (capture.worktree) await removeGitWorktree(capture.worktree);
+      else await fs.rm(capture.directory, { recursive: true, force: true });
+      await fs.rm(file, { force: true });
+      if (evidence.sessionEnded) await fs.rm(this.sessionBaseline(key), { force: true });
+    } catch (error) {
+      console.error('[evidence] cleanup failed', error);
+    }
+    this.active.delete(key);
+    return evidence;
   }
 
   private async publish(key: string, evidence: RunEvidence): Promise<void> {

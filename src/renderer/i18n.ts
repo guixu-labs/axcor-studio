@@ -254,6 +254,8 @@ export interface Messages {
     experimentScope: string;
     experimentMessage: string;
     experimentSaving: string;
+    snapshotSaved: string;
+    retrySave: string;
     experimentSaved: string;
     experimentUnavailable: string;
     viewChange: string;
@@ -482,6 +484,8 @@ export const messages: Record<LocaleId, Messages> = {
       experimentScope: '将保存运行结束时整棵工作树中已跟踪和未被 Git 忽略的文件到本地实验分支。',
       experimentMessage: '提交说明',
       experimentSaving: '正在提交…',
+      snapshotSaved: '实验快照已保存',
+      retrySave: '重试保存实验',
       experimentSaved: '实验记录已提交',
       experimentUnavailable: '无法保存此运行的 Git 文件树。',
       viewChange: '查看',
@@ -915,6 +919,8 @@ export const messages: Record<LocaleId, Messages> = {
         'Saves all tracked and non-ignored files from the finished worktree on a local experiment branch.',
       experimentMessage: 'Commit message',
       experimentSaving: 'Committing…',
+      snapshotSaved: 'Experiment snapshot saved',
+      retrySave: 'Retry saving experiment',
       experimentSaved: 'Experiment committed',
       experimentUnavailable: 'Could not preserve this run’s Git tree.',
       viewChange: 'View',

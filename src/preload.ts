@@ -98,6 +98,7 @@ const executionBackend: ExecutionBackendBridge = {
     ipcRenderer.invoke('execution:upload-experiment-insight', remote, id, tip, sessionId, submitter),
   openExperimentInsight: (remote, id, tip) =>
     ipcRenderer.invoke('execution:open-experiment-insight', remote, id, tip),
+  retryExperiment: (runId, createdAt) => ipcRenderer.invoke('execution:retry-experiment', runId, createdAt),
   commitExperiment: (runId, createdAt, message) =>
     ipcRenderer.invoke('execution:commit-experiment', runId, createdAt, message),
   stopRun: runId => ipcRenderer.invoke('execution:stop-run', runId),

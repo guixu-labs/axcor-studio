@@ -93,7 +93,7 @@ export async function removeGitWorktree(worktree: GitWorktree): Promise<void> {
 
 const experimentRef = (key: string): string => 'refs/axcor/experiments/' + key;
 
-export async function retainExperimentTree(worktree: GitWorktree, key: string): Promise<void> {
+export async function retainExperimentTree(worktree: GitWorktree, key: string, baseCommit: string): Promise<string> {
   const root = await realpath(await git(worktree.directory, ['rev-parse', '--show-toplevel']));
   if (root !== worktree.directory) throw new Error('The experiment directory is no longer an isolated Git worktree.');
   const gitDir = ['rev-parse', '--path-format=absolute', '--git-common-dir'];
@@ -105,7 +105,17 @@ export async function retainExperimentTree(worktree: GitWorktree, key: string): 
 
   await git(worktree.directory, ['add', '--all', '--', '.']);
   const tree = await git(worktree.directory, ['write-tree']);
-  await git(worktree.repository, ['update-ref', experimentRef(key), tree, '']);
+  // Keep both objects reachable even if the source branch is later rewritten.
+  const sourceRef = 'refs/axcor/experiment-sources/' + key;
+  const transaction = `create ${experimentRef(key)} ${tree}\ncreate ${sourceRef} ${baseCommit}\n`;
+  await git(worktree.repository, ['update-ref', '--stdin'], process.env, transaction).catch(async error => {
+    // The previous attempt may have installed the refs before report persistence failed.
+    const verify = `verify ${experimentRef(key)} ${tree}\nverify ${sourceRef} ${baseCommit}\n`;
+    await git(worktree.repository, ['update-ref', '--stdin'], process.env, verify).catch(() => {
+      throw error;
+    });
+  });
+  return tree;
 }
 
 export async function createExperimentCommit(
@@ -160,6 +170,7 @@ export async function createExperimentCommit(
 
 export async function releaseExperimentTree(repository: string, key: string): Promise<void> {
   await git(repository, ['update-ref', '-d', experimentRef(key)]);
+  await git(repository, ['update-ref', '-d', 'refs/axcor/experiment-sources/' + key]);
 }
 
 export async function prepareGitCheckout(
