@@ -13,6 +13,26 @@ export interface Messages {
   workspaceReady: string;
   workbench: string;
   experiments: string;
+  comparison: {
+    title: string;
+    clear: string;
+    delta: string;
+    unknown: string;
+    context: string;
+    input: string;
+    models: string;
+    env: string;
+    different: string;
+    artifacts: string;
+    noFiles: string;
+    unverified: string;
+    changed: string;
+    same: string;
+    absent: string;
+    only: string;
+    sameLog: string;
+    diffLog: string;
+  };
   catalog: {
     local: string;
     edit: string;
@@ -717,6 +737,26 @@ export const messages: Record<LocaleId, Messages> = {
     workspaceReady: '工作区已就绪',
     workbench: '工作台',
     experiments: '实验',
+    comparison: {
+      title: '对比实验',
+      clear: '清空选择',
+      delta: '总分差（B − A）',
+      unknown: '评分口径不同或无法核实，仅展示原始分数。',
+      context: '未记录评测集版本和用例，无法判断版本改动效果。',
+      input: '输入',
+      models: '执行模型',
+      env: '执行环境',
+      different: '不同',
+      artifacts: '查看产物',
+      noFiles: '未保存产物清单',
+      unverified: '仅有文件清单，无法核实内容',
+      changed: '文件差异不同',
+      same: '文件差异一致',
+      absent: '清单中无此项',
+      only: '仅见于',
+      sameLog: '日志内容一致',
+      diffLog: '日志内容不同',
+    },
     catalog: {
       edit: '编辑实验',
       name: '实验名称',
@@ -1230,6 +1270,26 @@ export const messages: Record<LocaleId, Messages> = {
     workspaceReady: 'Workspace ready',
     workbench: 'Workbench',
     experiments: 'Experiments',
+    comparison: {
+      title: 'Compare experiments',
+      clear: 'Clear selection',
+      delta: 'Total difference (B − A)',
+      unknown: 'Different or unverified scoring settings. Only saved scores are shown.',
+      context: 'Evaluation set version and case are unknown. Version impact cannot be inferred.',
+      input: 'Inputs',
+      models: 'Execution models',
+      env: 'Environment',
+      different: ' differs',
+      artifacts: 'View artifacts',
+      noFiles: 'Artifact list not saved',
+      unverified: 'Only file metadata available. Contents unverified.',
+      changed: 'Patches differ',
+      same: 'Matching patches',
+      absent: 'Absent from list',
+      only: 'Only in',
+      sameLog: 'Matching log contents',
+      diffLog: 'Log contents differ',
+    },
     catalog: {
       edit: 'Edit experiment',
       name: 'Experiment name',

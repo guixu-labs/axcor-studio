@@ -1038,6 +1038,21 @@ export default function App(): JSX.Element {
         ? activeNavigation
         : undefined;
   const sidebarEntry = navigationSchema.find(entry => entry.id === activeNavigation);
+  const experimentScore = async (runId: string, runCreatedAt: string, update: boolean) => {
+    if (!workspace) return;
+
+    const scope = generation.current;
+    const imported = await window.executionBackend.importWorkflow(workspace.id, runId, runCreatedAt, () => {});
+    if (scope !== generation.current || changingWorkspace.current) return;
+    if (!imported.complete) throw new Error(t.workflowScore.incompleteHelp);
+    if (update) {
+      await window.executionBackend.updateExperimentScore(workspace.id, runId, runCreatedAt);
+      if (scope === generation.current && !changingWorkspace.current) await refreshSnapshots();
+    } else {
+      setInsightPath('/run/' + encodeURIComponent(runId) + '?tab=score');
+      openContentTab(insightTab);
+    }
+  };
   const openTeamExperiment = (remote: string, record: SharedExperiment) => {
     if (!workspace) return;
     openContentTab({
@@ -1076,6 +1091,40 @@ export default function App(): JSX.Element {
     experiments: {
       body: (
         <ExperimentCatalog
+          runActions={entry => {
+            if ('remote' in entry)
+              return {
+                score: entry.record.report.scoreSnapshot
+                  ? async () => {
+                      const scope = generation.current;
+                      const result = await window.executionBackend.openExperimentInsight(
+                        entry.remote,
+                        entry.record.report.id,
+                        entry.record.tip,
+                        'score',
+                      );
+                      if (scope !== generation.current || changingWorkspace.current) return;
+                      if (result.status !== 'available' || !result.path)
+                        throw new Error(
+                          result.status === 'not-uploaded'
+                            ? t.experimentInsight.absentScore
+                            : result.status === 'unauthorized'
+                              ? t.experimentInsight.deniedScore
+                              : t.experimentInsight.unavailableScore,
+                        );
+                      setInsightPath(result.path);
+                      openContentTab(insightTab);
+                    }
+                  : undefined,
+              };
+            const { runId, runCreatedAt } = entry.local;
+            const original = runs.find(run => run.id === runId && run.createdAt === runCreatedAt);
+            return {
+              run: original ? () => openContentTab({ kind: 'run', resource: runId }) : undefined,
+              score:
+                original?.graphRun && !disconnected ? () => experimentScore(runId, runCreatedAt, false) : undefined,
+            };
+          }}
           scoreRevision={scoreRevision}
           key={workspace?.id}
           workspace={workspace}
@@ -1512,25 +1561,7 @@ export default function App(): JSX.Element {
                     active={activeTabKey === tabKey(tab)}
                     scoreAction={
                       original?.graphRun && workspace && !disconnected
-                        ? async update => {
-                            const scope = generation.current;
-                            const imported = await window.executionBackend.importWorkflow(
-                              workspace.id,
-                              runId,
-                              runCreatedAt,
-                              () => {},
-                            );
-                            if (scope !== generation.current || changingWorkspace.current) return;
-                            if (!imported.complete) throw new Error(t.workflowScore.incompleteHelp);
-                            if (update) {
-                              await window.executionBackend.updateExperimentScore(workspace.id, runId, runCreatedAt);
-                              if (scope === generation.current && !changingWorkspace.current)
-                                await refreshSnapshots();
-                            } else {
-                              setInsightPath('/run/' + encodeURIComponent(runId) + '?tab=score');
-                              openContentTab(insightTab);
-                            }
-                          }
+                        ? update => experimentScore(runId, runCreatedAt, update)
                         : undefined
                     }
                     workspaceId={tab.workspaceId}

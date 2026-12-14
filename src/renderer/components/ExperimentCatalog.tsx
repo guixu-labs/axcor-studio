@@ -1,3 +1,5 @@
+import { useExperimentEvidence } from './useExperimentEvidence';
+import { ExperimentComparison, type ComparisonActions } from './ExperimentComparison';
 import { ExperimentSummary } from './OfflineExperiments';
 import { ExperimentScore, scoreLabel } from './ExperimentScore';
 import { cacheSummaries, readSummaries } from '../workbench/experimentCache';
@@ -60,6 +62,7 @@ async function loadCatalog(workspace: Workspace, refresh: boolean, reportError: 
 }
 
 export function ExperimentCatalog({
+  runActions,
   scoreRevision,
   workspace,
   messages,
@@ -68,8 +71,7 @@ export function ExperimentCatalog({
   scoreRevision: number;
   workspace?: Workspace;
   messages: Messages;
-  open: (entry: CatalogEntry) => void;
-}): JSX.Element {
+} & ComparisonActions): JSX.Element {
   useNotesRevision();
   const labels = messages.catalog;
   const reportError = useReportError();
@@ -111,6 +113,10 @@ export function ExperimentCatalog({
       current = false;
     };
   }, [scoreRevision, workspace, refresh, reportError]);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [comparing, setComparing] = useState(false);
+  const selected = picked.flatMap(key => result?.entries.filter(entry => identity(entry).key === key) ?? []);
+  const keys = selected.map(entry => identity(entry).key);
   if (!workspace) return <p className="sidebar-notice">{messages.noWorkspace}</p>;
   const environment = workspace.kind === 'local' ? labels.local : workspace.config.container ? 'Docker' : 'SSH';
   const source = workspace.kind === 'local' ? labels.privateSource : environment;
@@ -134,93 +140,125 @@ export function ExperimentCatalog({
         <p className="sidebar-notice">{labels.empty}</p>
       )}
       {!!result?.entries.length && (
-        <ExperimentFilters
-          labels={labels}
-          rows={result.entries.map(entry => {
-            const record = metadata(entry);
-            const { name, tags } = experimentNotes(
-              workspace.id,
-              record,
-              'remote' in entry ? entry.remote : undefined,
-            );
-            return {
-              entry,
-              name,
-              tags,
-              ...identity(entry),
-              timestamp: Date.parse(record.runCreatedAt),
-              workflow: record.workflowPath || labels.missing,
-              source: 'local' in entry ? source : entry.remote,
-              acceptance:
-                'local' in entry && entry.local.summary?.status
-                  ? messages.evidence.testStatus[entry.local.summary.status]
-                  : record.test
-                    ? acceptanceStatus(record.test, messages.evidence)
-                    : labels.missing,
-              evaluation: record.scoreSnapshot
-                ? record.scoreSnapshot.review === 'none'
-                  ? messages.workflowScore.rule
-                  : messages.workflowScore.review + ' · ' + messages.workflowScore[record.scoreSnapshot.review]
-                : labels.unscored,
-            };
-          })}
-        >
-          {({ entry, name, tags, snapshot, key, acceptance }) => {
-            const { scoreSnapshot, runCreatedAt, sourceCommit, standaloneLogs } = metadata(entry);
-            const local = 'local' in entry;
-            const changes = local ? entry.local.changes : entry.record.changes;
-            return (
-              <button
-                type="button"
-                key={key}
-                className="version-experiment-row"
-                title={name}
-                onClick={() => open(entry)}
-              >
-                <strong>{name}</strong>
-                {tags.length > 0 && <small>#{tags.join(' #')}</small>}
-                <small>
-                  <time dateTime={runCreatedAt} title={runCreatedAt}>
-                    {localRunTime(runCreatedAt)}
-                  </time>
-                </small>
-                <small>
-                  {local
-                    ? environment + ' · ' + (workspace.kind === 'local' ? labels.privateSource : workspace.root)
-                    : messages.sharedExperiment.team + ' · ' + entry.remote}
-                </small>
-                <small className="experiment-row-status">
-                  <span>
-                    {messages.evidence.tests} · {acceptance}
-                  </span>
-                  <code title={sourceCommit}>{sourceCommit?.slice(0, 8) || labels.missing}</code>
-                </small>
-                {snapshot && (
-                  <small title={snapshot}>
-                    {messages.sharedExperiment.snapshot} · {snapshot.slice(0, 12)}
-                  </small>
-                )}
-                {scoreSnapshot && (
-                  <small title={scoreSnapshot.scoredAt}>
-                    {localRunTime(scoreSnapshot.scoredAt)} · {messages.workflowScore.review}{' '}
-                    {messages.workflowScore[scoreSnapshot.review]}
-                  </small>
-                )}
-                <small className="experiment-row-status">
-                  <span>{scoreLabel(scoreSnapshot, messages)}</span>
-                  <span>
-                    {labels.artifacts} ·{' '}
-                    {changes
-                      ? changes.length + (standaloneLogs?.length ?? 0)
-                      : local && entry.local.summary?.artifacts !== undefined
-                        ? entry.local.summary.artifacts
-                        : labels.missing}
-                  </span>
-                </small>
+        <>
+          <div className="comparison-actions">
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={selected.length !== 2}
+              onClick={() => setComparing(true)}
+            >
+              {messages.comparison.title} ({selected.length}/2)
+            </button>
+            {!!selected.length && (
+              <button className="secondary-button" onClick={() => setPicked([])}>
+                {messages.comparison.clear}
               </button>
-            );
-          }}
-        </ExperimentFilters>
+            )}
+          </div>
+          {comparing && selected.length === 2 && (
+            <ExperimentComparison
+              entries={selected}
+              workspace={workspace}
+              open={open}
+              messages={messages}
+              runActions={runActions}
+              close={() => setComparing(false)}
+            />
+          )}
+          <ExperimentFilters
+            labels={labels}
+            rows={result.entries.map(entry => {
+              const record = metadata(entry);
+              const { name, tags } = experimentNotes(
+                workspace.id,
+                record,
+                'remote' in entry ? entry.remote : undefined,
+              );
+              return {
+                entry,
+                name,
+                tags,
+                ...identity(entry),
+                timestamp: Date.parse(record.runCreatedAt),
+                workflow: record.workflowPath || labels.missing,
+                source: 'local' in entry ? source : entry.remote,
+                acceptance:
+                  'local' in entry && entry.local.summary?.status
+                    ? messages.evidence.testStatus[entry.local.summary.status]
+                    : record.test
+                      ? acceptanceStatus(record.test, messages.evidence)
+                      : labels.missing,
+                evaluation: record.scoreSnapshot
+                  ? record.scoreSnapshot.review === 'none'
+                    ? messages.workflowScore.rule
+                    : messages.workflowScore.review + ' · ' + messages.workflowScore[record.scoreSnapshot.review]
+                  : labels.unscored,
+              };
+            })}
+          >
+            {({ entry, name, tags, snapshot, key, acceptance }) => {
+              const { scoreSnapshot, runCreatedAt, sourceCommit, standaloneLogs } = metadata(entry);
+              const local = 'local' in entry;
+              const changes = local ? entry.local.changes : entry.record.changes;
+              return (
+                <div key={key} className="comparison-pick">
+                  <input
+                    type="checkbox"
+                    aria-label={messages.comparison.title + ' · ' + name + ' · ' + (local ? source : entry.remote)}
+                    checked={keys.includes(key)}
+                    disabled={keys.length === 2 && !keys.includes(key)}
+                    onChange={event =>
+                      setPicked(event.target.checked ? [...keys, key] : keys.filter(item => item !== key))
+                    }
+                  />
+                  <button type="button" className="version-experiment-row" title={name} onClick={() => open(entry)}>
+                    <strong>{name}</strong>
+                    {tags.length > 0 && <small>#{tags.join(' #')}</small>}
+                    <small>
+                      <time dateTime={runCreatedAt} title={runCreatedAt}>
+                        {localRunTime(runCreatedAt)}
+                      </time>
+                    </small>
+                    <small>
+                      {local
+                        ? environment + ' · ' + (workspace.kind === 'local' ? labels.privateSource : workspace.root)
+                        : messages.sharedExperiment.team + ' · ' + entry.remote}
+                    </small>
+                    <small className="experiment-row-status">
+                      <span>
+                        {messages.evidence.tests} · {acceptance}
+                      </span>
+                      <code title={sourceCommit}>{sourceCommit?.slice(0, 8) || labels.missing}</code>
+                    </small>
+                    {snapshot && (
+                      <small title={snapshot}>
+                        {messages.sharedExperiment.snapshot} · {snapshot.slice(0, 12)}
+                      </small>
+                    )}
+                    {scoreSnapshot && (
+                      <small title={scoreSnapshot.scoredAt}>
+                        {localRunTime(scoreSnapshot.scoredAt)} · {messages.workflowScore.review}{' '}
+                        {messages.workflowScore[scoreSnapshot.review]}
+                      </small>
+                    )}
+                    <small className="experiment-row-status">
+                      <span>{scoreLabel(scoreSnapshot, messages)}</span>
+                      <span>
+                        {labels.artifacts} ·{' '}
+                        {changes
+                          ? changes.length + (standaloneLogs?.length ?? 0)
+                          : local && entry.local.summary?.artifacts !== undefined
+                            ? entry.local.summary.artifacts
+                            : labels.missing}
+                      </span>
+                    </small>
+                  </button>
+                </div>
+              );
+            }}
+          </ExperimentFilters>
+        </>
       )}
       <ul className="sidebar-list">
         {result?.unreadable.map(key => (
@@ -237,41 +275,7 @@ export function LocalExperimentDetails(
   props: Parameters<typeof ExperimentDetail>[0] & { offline: boolean; active: boolean },
 ) {
   const { record, offline, active, messages } = props;
-  const [full, setFull] = useState<LocalExperiment>();
-  const [retry, setRetry] = useState(0);
-  const [failed, setFailed] = useState(false);
-  const reportError = useReportError();
-  useEffect(() => {
-    if (!record.summary || offline || !active) {
-      setFull(undefined);
-      return;
-    }
-    let current = true;
-    setFailed(false);
-    setFull(undefined);
-    void window.executionBackend
-      .getRunEvidence(record.runId, record.runCreatedAt)
-      .then(data => {
-        if (!current) return;
-        if (
-          !data ||
-          data.experimentId !== record.experimentId ||
-          data.runId !== record.runId ||
-          data.runCreatedAt !== record.runCreatedAt
-        )
-          throw new Error(messages.catalog.missing);
-        setFull({ ...data, experimentId: record.experimentId });
-      })
-      .catch(error => {
-        if (current) {
-          setFailed(true);
-          reportError(error);
-        }
-      });
-    return () => {
-      current = false;
-    };
-  }, [active, offline, record, retry, reportError, messages.catalog.missing]);
+  const { full, failed, retry } = useExperimentEvidence(record, offline || !active, messages);
   if (!record.summary) return <ExperimentDetail {...props} />;
   if (!offline && full) return <ExperimentDetail {...props} record={full} />;
   return (
@@ -280,7 +284,7 @@ export function LocalExperimentDetails(
         {offline ? (
           messages.catalog.offline
         ) : failed ? (
-          <button className="secondary-button" onClick={() => setRetry(retry + 1)}>
+          <button className="secondary-button" onClick={retry}>
             {messages.catalog.refresh}
           </button>
         ) : (

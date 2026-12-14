@@ -3244,3 +3244,50 @@ h3.settings-field-title {
   flex-wrap: wrap;
   gap: 8px;
 }
+.comparison-pick {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+}
+.comparison-pick input {
+  margin: 9px 4px;
+}
+.comparison-actions,
+.experiment-comparison header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-block: 5px;
+}
+.experiment-comparison header {
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  background: var(--surface-1);
+}
+.workbench-dialog.experiment-comparison {
+  width: min(960px, 92vw);
+  max-height: 86vh;
+  overflow: auto;
+  font-size: 13px;
+  padding-top: 0;
+}
+.experiment-comparison table {
+  width: 100%;
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+  border-collapse: collapse;
+}
+.experiment-comparison th:first-child {
+  width: 21%;
+}
+.experiment-comparison :is(th, td) {
+  text-align: left;
+  vertical-align: top;
+  padding: 8px;
+  border: 1px solid var(--border);
+}
+.comparison-changed {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
