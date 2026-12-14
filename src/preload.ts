@@ -148,3 +148,9 @@ contextBridge.exposeInMainWorld('insight', {
     };
   },
 });
+
+const ideAgent: Window['ideAgent'] = {
+  read: () => ipcRenderer.invoke('ide-agent:read'),
+  testAndSave: draft => ipcRenderer.invoke('ide-agent:test-save', draft),
+};
+contextBridge.exposeInMainWorld('ideAgent', ideAgent);

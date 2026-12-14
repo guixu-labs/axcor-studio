@@ -1,3 +1,4 @@
+import { agentModel } from './main/ideAgentModel';
 import { app, BrowserWindow, ipcMain, nativeTheme, screen, type WebContents } from 'electron';
 import path from 'node:path';
 import sshAskpass from '../remote/ssh-askpass.sh?raw';
@@ -158,6 +159,16 @@ function createWorkbench(sender: WebContents): void {
 }
 
 app.whenReady().then(() => {
+  ipcMain.handle('ide-agent:read', event => {
+    if (event.sender !== workbenchWindow?.webContents || event.senderFrame !== event.sender.mainFrame)
+      throw Error('Forbidden');
+    return agentModel.read();
+  });
+  ipcMain.handle('ide-agent:test-save', (event, draft) => {
+    if (event.sender !== workbenchWindow?.webContents || event.senderFrame !== event.sender.mainFrame)
+      throw Error('Forbidden');
+    return agentModel.testAndSave(draft);
+  });
   ipcMain.on('appearance:color-scheme', (event, scheme: unknown) => {
     if (event.sender !== workbenchWindow?.webContents || event.senderFrame !== event.sender.mainFrame) return;
     if (scheme === 'light' || scheme === 'dark') nativeTheme.themeSource = scheme;

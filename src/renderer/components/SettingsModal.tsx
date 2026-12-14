@@ -1,3 +1,4 @@
+import { AgentSettingsPanel } from './AgentSettingsPanel';
 import { DEFAULT_EXECUTION_BACKEND_URL } from '../../shared/executionBackendConfig';
 import {
   defaultFont,
@@ -652,7 +653,7 @@ function ProvidersPanel({ messages }: { messages: Messages }): JSX.Element {
   );
 }
 
-const categories = ['general', 'appearance', 'providers'] as const;
+const categories = ['general', 'appearance', 'providers', 'ideAgent'] as const;
 const themeOptions = ['dark', 'light'].flatMap(group => themes.filter(theme => theme.group === group));
 
 export function SettingsModal({
@@ -674,6 +675,7 @@ export function SettingsModal({
     appearance: messages.appearance,
     general: messages.general,
     providers: messages.providers,
+    ideAgent: 'IDE Agent',
   };
   const categoryLabel = categoryLabels[activeCategory];
   return (
@@ -824,6 +826,8 @@ export function SettingsModal({
                   onSelect={value => onLocaleChange(value as LocaleId)}
                 />
               </div>
+            ) : activeCategory === 'ideAgent' ? (
+              <AgentSettingsPanel messages={messages} locale={locale} />
             ) : (
               <ProvidersPanel messages={messages} />
             )}

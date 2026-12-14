@@ -1,0 +1,119 @@
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { test, expect } from '@playwright/test';
+import { launchWorkbench, workbenchPage } from './launch';
+
+test('IDE Agent saves a tested streaming model independently of the workflow service', async () => {
+  let scenario = 'success';
+  let receivedKey = false;
+  const server = createServer(async (req, res) => {
+    let body = '';
+    for await (const part of req) body += part;
+    const input = JSON.parse(body);
+    receivedKey = req.headers.authorization === 'Bearer fixture-secret';
+    if (scenario === 'auth') {
+      await new Promise(resolve => setTimeout(resolve, 600));
+      res
+        .writeHead(401)
+        .end(JSON.stringify({ error: { message: 'Invalid token fixture-secret ' + 'x'.repeat(10000) } }));
+      return;
+    }
+    if (scenario === 'malformed') {
+      res.writeHead(200, { 'content-type': 'text/event-stream' }).end('data: {"choices":[{"delta":null}]}\n\n');
+      return;
+    }
+    if (scenario === 'offline') {
+      req.socket.destroy();
+      return;
+    }
+    if (
+      req.url != '/v1/chat/completions' ||
+      !input.stream ||
+      input.tools?.length !== 1 ||
+      input.model !== 'fixture'
+    ) {
+      res.writeHead(400).end();
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const chunk = (delta: unknown, finish_reason: string | null = null) =>
+      res.write('data: ' + JSON.stringify({ choices: [{ delta, finish_reason }] }) + '\n\n');
+    chunk({
+      tool_calls: [
+        { index: 0, id: 'call1', type: 'function', function: { name: input.tools[0].function.name, arguments: '{' } },
+      ],
+    });
+    chunk({ tool_calls: [{ index: 0, function: { arguments: '}' } }] }, 'tool_calls');
+    res.end('data: [DONE]\n\n');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw Error();
+  const app = await launchWorkbench({
+    args: ['--no-sandbox', '--user-data-dir=' + test.info().outputPath('profile')],
+  });
+  try {
+    const page = await workbenchPage(app);
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach(w => w.setSize(1024, 720)));
+    async function open() {
+      await page.locator('.rail-settings').click();
+      await page.getByRole('button', { name: 'IDE Agent' }).click({ timeout: 4000 });
+    }
+    await open();
+    await page.getByLabel('地址', { exact: true }).fill('http://127.0.0.1:' + address.port + '/v1');
+    await page.getByLabel('模型', { exact: true }).fill('fixture');
+    const save = page.getByRole('button', { name: '测试并保存' });
+    const key = page.getByLabel('API 密钥', { exact: true });
+    const error = page.locator('#workbench-error-message');
+    const close = page.locator('.workbench-dialog[open] .workbench-dialog-actions button');
+    const before = await save.boundingBox();
+    scenario = 'auth';
+    await save.click();
+    const busy = page.getByRole('button', { name: '测试中…' });
+    await expect(busy).toBeDisabled();
+    expect(await busy.boundingBox()).toEqual(before);
+    await expect(error).toContainText('认证失败');
+    await expect(error).not.toContainText('fixture-secret');
+    await close.click();
+    for (const [failure, message] of [
+      ['offline', '无法连接'],
+      ['malformed', '流式工具调用'],
+    ]) {
+      scenario = failure;
+      await save.click();
+      await expect(error).toContainText(message);
+      await close.click();
+      expect(await save.boundingBox()).toEqual(before);
+    }
+    scenario = 'success';
+    await save.click();
+    await expect(page.getByText('连接成功，已保存。')).toBeVisible();
+    await page.reload();
+    await open();
+    await expect(page.getByLabel('模型', { exact: true })).toHaveValue('fixture');
+    if (
+      await app.evaluate(
+        ({ safeStorage }) =>
+          safeStorage.isEncryptionAvailable() &&
+          (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
+      )
+    ) {
+      await key.fill('fixture-secret');
+      await save.click();
+      await expect(key).toHaveValue('');
+      expect(receivedKey).toBe(true);
+      await save.click();
+      await expect(page.getByText('连接成功，已保存。')).toBeVisible();
+      expect(receivedKey).toBe(true);
+      await page.getByLabel('地址', { exact: true }).fill('http://127.0.0.1:' + address.port + '/v2');
+      scenario = 'auth';
+      await save.click();
+      await expect(error).toContainText('认证失败');
+      expect(receivedKey).toBe(false);
+    }
+  } finally {
+    server.close();
+    await app.close();
+  }
+});
