@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import sample from './fixtures/workflowScore.json';
+import { parseWorkflowScore } from '../src/observability/workflowScore';
+
+test('reads a two-member Insight 1.0.10 rule card without turning missing scores into zero', () => {
+  const score = parseWorkflowScore(sample, 'e57e5103215a', 2);
+  assert.equal(score.total, 35);
+  assert.deepEqual(
+    score.dimensions.map(d => d.score),
+    [null, 100, null, 100, null, null],
+  );
+  assert.equal(score.dimensions[0].reason, '无法判定');
+  assert.match(score.dimensions[2].reason!, /基准测试/);
+  assert.equal(score.review, 'none');
+  assert.equal(score.config.ruleItemVersion, 7);
+});
+
+test('rejects stale, unrelated, incomplete and failed score exports', () => {
+  const id = sample.run.runId;
+  const card = sample.scorecard;
+  for (const override of [
+    { version: 1 },
+    { schema: 'old' },
+    { run: { ...sample.run, runId: 'wrong' } },
+    { scorecard: { ...card, subject: { kind: 'run', id: 'wrong' } } },
+    { scorecard: { ...card, status: 'aborted' } },
+    { scorecard: { ...card, dimensions: [] } },
+    { scorecard: { ...card, meta: { ...card.meta, sessionCount: 1 } } },
+  ])
+    assert.throws(() => parseWorkflowScore({ ...sample, ...override }, id, 2), /评分/);
+  assert.throws(
+    () => parseWorkflowScore({ ...sample, scorecard: null, scorecardError: 'not ready' }, id, 2),
+    /not ready/,
+  );
+});
