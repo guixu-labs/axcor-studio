@@ -430,6 +430,39 @@ test('reopens legacy committed experiments after switching worktrees without inv
   const [incomplete] = await restarted.listExperiments(switched);
   assert.equal(incomplete.experiment?.state, 'unavailable');
   assert.equal(incomplete.sourceCommit, baseCommit);
+  const otherId = createHash('sha256')
+    .update(JSON.stringify([switched, runId, runCreatedAt]))
+    .digest('hex');
+  await fs.writeFile(path.join(reports, otherId + '.json'), JSON.stringify({ ...record, workspaceRoot: switched }));
+  const selected = await restarted.commitExperiment(source, runId, runCreatedAt, 'open', false, otherId);
+  assert.deepEqual(selected.experiment, experiment);
+  await assert.rejects(restarted.commitExperiment(source, runId, runCreatedAt, 'open', false, 'f'.repeat(64)));
+});
+
+test('keeps worktree experiments in the original project after removal and path reuse', async t => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'saved-worktree-')));
+  const source = path.join(root, 'source');
+  const linked = path.join(root, 'worktree');
+  const reports = path.join(root, 'reports');
+  const collector = new RunEvidenceCollector(reports, async () => undefined);
+  t.after(async () => {
+    collector.close();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  await fs.mkdir(source);
+  await fs.writeFile(path.join(source, 'flow.yaml'), 'workflow');
+  commitFixture(source);
+  git(source, 'worktree', 'add', '-q', '--detach', linked);
+  const session = { id: 'manual', created_at_iso: '2026-12-03T08:00:00Z', project_dir: linked, state: 'idle' };
+  const saved = await collector.saveManual(linked, session.id, session.created_at_iso, async () => session);
+  git(source, 'worktree', 'remove', linked);
+  git(source, 'clone', '-q', source, linked);
+  assert.deepEqual(
+    (await collector.listExperiments(source)).map(item => item.experimentId),
+    [saved.experimentId],
+  );
+  assert.deepEqual(await collector.listExperiments(linked), []);
+  assert.equal(await collector.read(linked, session.id, session.created_at_iso), undefined);
 });
 
 test('the first evaluation sticks across reloads in either save order until explicit update', async t => {

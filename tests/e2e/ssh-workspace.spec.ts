@@ -722,7 +722,17 @@ net.createServer(socket => {
     expect(await readFile(controllerPidFile, 'utf8')).toBe(originalControllerPid);
     expect((await stat(helperPath)).ino).toBe(helperInode);
     expect(posts).toHaveLength(2);
-    await reopened.getByRole('tab', { name: 'Isolated', exact: true }).click();
+    await reopened.getByRole('button', { name: '实验', exact: true }).click();
+    await reopened.getByRole('button', { name: '刷新实验' }).click();
+    const catalog = reopened.locator('.version-experiment-row');
+    await expect(catalog).toHaveCount(3);
+    await expect(catalog.first()).toContainText(docker ? 'Docker' : 'SSH');
+    await catalog.filter({ hasText: session.id }).click();
+    const experiment = reopened.getByRole('tabpanel', { name: '远程实验' });
+    await expect(experiment).toContainText(session.id);
+    await expect(experiment).toContainText('实验已保存');
+    await catalog.filter({ hasText: '产物 · 1' }).click();
+    await expect(experiment).toContainText('generated.txt');
     await reopened.getByRole('button', { name: '打开实验快照', exact: true }).click();
     await expect(reopened.getByRole('button', { name: 'result.txt', exact: true })).toBeVisible();
     const restored = await reopened.evaluate(async () => (await window.workbench.getWorkspace())?.root);

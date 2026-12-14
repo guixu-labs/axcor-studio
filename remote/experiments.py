@@ -114,6 +114,8 @@ def experiment(root, request):
     store.mkdir(parents=True, exist_ok=True, mode=0o700)
     run = request.get('runId'), request.get('runCreatedAt')
     key = hashlib.sha256(json.dumps([scope, *run]).encode()).hexdigest()
+    if operation == 'commit' and request.get('experimentId', key) != key:
+        raise ValueError('The selected workspace points to a different experiment.')
     file = store / (key + '.json')
 
     def with_score(report, entry=file):

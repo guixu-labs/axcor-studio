@@ -20,11 +20,16 @@ export function useNotesRevision() {
 
 export function experimentNotes(workspaceId: string, record: RecordData, remote?: string) {
   const id = 'id' in record ? record.id : record.experimentId;
-  const key =
-    'experiment-notes:' +
-    JSON.stringify([workspaceId, remote, id, record.sourceCommit, record.runId, record.runCreatedAt]);
+  const owner =
+    'workspaceRoot' in record && !record.executionEnvironment ? 'local:' + record.workspaceRoot : workspaceId;
+  const base =
+    'experiment-notes:' + JSON.stringify([owner, remote, id, record.sourceCommit, record.runId, record.runCreatedAt]);
+  const key = 'snapshotCommit' in record ? base + ':' + record.snapshotCommit : base;
   const workflow = record.workflowPath?.split('/').at(-1) || record.runId;
-  const saved = loadWorkbenchState<{ name: string; notes: string; tags: string[] } | null>(key, null);
+  type Notes = { name: string; notes: string; tags: string[] };
+  const saved =
+    loadWorkbenchState<Notes | null>(key, null) ??
+    (key === base ? null : loadWorkbenchState<Notes | null>(base, null));
   return {
     key,
     name: saved?.name || workflow + ' · ' + localRunTime(record.runCreatedAt),

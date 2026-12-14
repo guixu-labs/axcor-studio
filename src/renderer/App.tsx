@@ -718,12 +718,13 @@ export default function App(): JSX.Element {
         if (exists) openContentTab({ kind: 'file', resource: file });
       }
     });
-  const checkoutExperiment = (runId: string, createdAt: string) =>
+  const checkoutExperiment = (runId: string, createdAt: string, experimentId?: string) =>
     checkoutToEditor('local-experiment', async () => {
       const saved = await window.executionBackend.commitExperiment(
         runId,
         createdAt,
         t.evidence.experimentDefaultMessage + ' ' + runId,
+        experimentId,
       );
       if (saved.experiment?.state !== 'committed') throw new Error(t.evidence.experimentUnavailable);
       return saved.experiment.commit;
@@ -1026,7 +1027,7 @@ export default function App(): JSX.Element {
     if (!workspace) return;
     openContentTab({
       kind: 'experiment',
-      resource: JSON.stringify([workspace.id, remote, record.report.id]),
+      resource: JSON.stringify([workspace.id, remote, record.report.id, record.tip]),
       workspaceId: workspace.id,
       remote,
       record,
@@ -1069,7 +1070,7 @@ export default function App(): JSX.Element {
               openContentTab({
                 kind: 'localExperiment',
                 workspaceId: workspace.id,
-                resource: entry.local.experimentId,
+                resource: JSON.stringify([workspace.id, entry.local.experimentId]),
                 record: entry.local,
                 returnTo: activeTabKey,
               });
@@ -1261,7 +1262,9 @@ export default function App(): JSX.Element {
                       : tab.kind === 'experiment'
                         ? experimentTabTitle(tab.record, t)
                         : tab.kind === 'localExperiment'
-                          ? t.catalog.personal + ' · ' + tab.record.runId.slice(0, 12)
+                          ? (tab.record.executionEnvironment ? t.catalog.remote : t.catalog.personal) +
+                            ' · ' +
+                            tab.record.runId.slice(0, 12)
                           : t.insight;
               const title = tab.kind === 'file' ? tab.resource : run ? `${label} · ${run.id}` : label;
               const selected = key === activeTabKey;
@@ -1484,7 +1487,7 @@ export default function App(): JSX.Element {
                   hidden={activeTabKey !== tabKey(tab)}
                   className="version-detail-pane"
                   role="tabpanel"
-                  aria-label={t.catalog.personal}
+                  aria-label={tab.record.executionEnvironment ? t.catalog.remote : t.catalog.personal}
                 >
                   <LocalExperimentDetails
                     workspaceId={tab.workspaceId}

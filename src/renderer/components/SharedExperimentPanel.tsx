@@ -165,10 +165,12 @@ function errorMessage(error: unknown, messages: Messages): string {
 export function ShareExperimentButton({
   runId,
   createdAt,
+  experimentId,
   messages,
 }: {
   runId: string;
   createdAt: string;
+  experimentId?: string;
   messages: Messages;
 }): JSX.Element {
   const labels = messages.sharedExperiment;
@@ -204,13 +206,19 @@ export function ShareExperimentButton({
     try {
       if (preview) {
         setResult(
-          await window.executionBackend.shareExperiment(runId, createdAt, remote, {
-            fingerprint: preview.fingerprint,
-            logs,
-          }),
+          await window.executionBackend.shareExperiment(
+            runId,
+            createdAt,
+            remote,
+            {
+              fingerprint: preview.fingerprint,
+              logs,
+            },
+            experimentId,
+          ),
         );
       } else {
-        setPreview(await window.executionBackend.previewExperiment(runId, createdAt, remote));
+        setPreview(await window.executionBackend.previewExperiment(runId, createdAt, remote, experimentId));
       }
     } catch (error) {
       setError(errorMessage(error, messages));
@@ -348,8 +356,8 @@ export function SharedExperimentsSection({
   const labels = messages.sharedExperiment;
   const reportError = useReportError();
   const [result, setResult] = useState<{ refresh: object; records: SharedExperiment[]; unreadable: string[] }>();
-  const [selectedId, setSelectedId] = useState<string>();
-  const selected = result?.records.find(record => record.report.id === selectedId);
+  const [selectedTip, setSelectedTip] = useState<string>();
+  const selected = result?.records.find(record => record.tip === selectedTip);
   const refreshing = result?.refresh !== refresh;
   useEffect(() => {
     let current = true;
@@ -382,14 +390,14 @@ export function SharedExperimentsSection({
         )}
         <ul className="sidebar-list">
           {result?.records.map(record => (
-            <li key={record.report.id}>
+            <li key={record.tip}>
               <button
                 type="button"
                 className="version-experiment-row"
                 aria-label={sharedExperimentName(record)}
-                aria-pressed={selectedId === record.report.id}
+                aria-pressed={selectedTip === record.tip}
                 disabled={disabled || refreshing}
-                onClick={() => setSelectedId(record.report.id)}
+                onClick={() => setSelectedTip(record.tip)}
               >
                 <strong>{sharedExperimentName(record)}</strong>
                 <small>{localRunTime(record.report.runCreatedAt)}</small>

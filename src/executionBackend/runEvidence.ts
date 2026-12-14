@@ -115,6 +115,19 @@ interface Capture {
   workflowPath?: string;
 }
 
+// A linked checkout can disappear or its path can be reused by an unrelated clone.
+async function projectIdentity(root: string) {
+  try {
+    const common = await git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+    const prefix = await git(root, ['rev-parse', '--show-prefix']);
+    return createHash('sha256')
+      .update(JSON.stringify([await fs.realpath(common), prefix]))
+      .digest('hex');
+  } catch {
+    return undefined;
+  }
+}
+
 export class RunEvidenceCollector {
   private readonly stop = new AbortController();
   private readonly failedCaptures = new Map<string, Capture>();
@@ -327,6 +340,7 @@ export class RunEvidenceCollector {
     if (this.active.has(key)) return this.active.get(key);
     try {
       const evidence = JSON.parse(await fs.readFile(path.join(this.reports, key + '.json'), 'utf8')) as RunEvidence;
+      if (evidence.projectIdentity && evidence.projectIdentity !== (await projectIdentity(root))) return;
       if (evidence.retryable) return (await this.recovery(key))?.evidence ?? evidence;
       if (evidence.state !== 'collecting') return evidence;
       return (await this.recovery(key))?.evidence ?? { ...evidence, state: 'incomplete' };
@@ -424,6 +438,7 @@ export class RunEvidenceCollector {
       throw error;
     });
     const roots = await this.projectRoots(canonical);
+    const project = await projectIdentity(canonical);
     const records: LocalExperiment[] = [];
     for (const file of files) {
       if (!/^[a-f0-9]{64}\.json$/.test(file)) continue;
@@ -434,7 +449,8 @@ export class RunEvidenceCollector {
       } catch {
         continue;
       }
-      if (!roots.has(record?.workspaceRoot) || !['ready', 'incomplete'].includes(record.state)) continue;
+      if (!record?.workspaceRoot || !['ready', 'incomplete'].includes(record.state)) continue;
+      if (record.projectIdentity ? record.projectIdentity !== project : !roots.has(record.workspaceRoot)) continue;
       const experimentId = this.key(record.workspaceRoot, record.runId, record.runCreatedAt);
       if (file !== experimentId + '.json') continue;
       const { experiment } = record;
@@ -463,24 +479,35 @@ export class RunEvidenceCollector {
     return records;
   }
 
+  private async selectedExperiment(root: string, runId: string, createdAt: string, id: string) {
+    return (await this.listExperiments(root)).find(
+      item => item.experimentId === id && item.runId === runId && item.runCreatedAt === createdAt,
+    );
+  }
+
   async commitExperiment(
     root: string,
     runId: string,
     createdAt: string,
     message: string,
     preview = false,
+    experimentId?: string,
   ): Promise<RunEvidence> {
-    const savedRoot = await this.savedRoot(root, runId, createdAt);
+    const selected =
+      experimentId === undefined ? undefined : await this.selectedExperiment(root, runId, createdAt, experimentId);
+    if (experimentId !== undefined && !selected) throw new Error('The selected experiment is unavailable.');
+    const savedRoot = selected?.workspaceRoot ?? (await this.savedRoot(root, runId, createdAt));
     const key = this.key(savedRoot, runId, createdAt);
     if (this.savingExperiments.has(key)) throw new Error('The experiment commit is already in progress.');
     this.savingExperiments.add(key);
     try {
-      const evidence = await this.read(savedRoot, runId, createdAt);
+      const evidence = selected ?? (await this.read(savedRoot, runId, createdAt));
       if (evidence?.experiment?.state === 'committed') return evidence;
       if (!evidence || evidence.experiment?.state !== 'ready') {
         throw new Error('This run does not have a saved Git tree to commit.');
       }
-      const { repository, baseCommit } = evidence.experiment;
+      const { baseCommit } = evidence.experiment;
+      const repository = root;
       const committed = await createExperimentCommit(repository, key, baseCommit, runId, createdAt, message, preview);
       const updated: RunEvidence = { ...evidence, experiment: { state: 'committed', ...committed } };
       if (preview) return updated;
@@ -494,9 +521,7 @@ export class RunEvidenceCollector {
   }
 
   async authoredExperiment(root: string, report: SharedExperimentReport): Promise<RunEvidence | undefined> {
-    const canonical = await this.savedRoot(root, report.runId, report.runCreatedAt);
-    if (this.key(canonical, report.runId, report.runCreatedAt) !== report.id) return;
-    const evidence = await this.read(canonical, report.runId, report.runCreatedAt);
+    const evidence = await this.selectedExperiment(root, report.runId, report.runCreatedAt, report.id);
     if (evidence?.experiment?.state === 'committed' && evidence.experiment.commit === report.snapshotCommit) {
       return evidence;
     }
@@ -510,10 +535,11 @@ export class RunEvidenceCollector {
     recoverVersion: () => Promise<Run>,
     currentWorkspace: () => boolean,
     confirmation?: ExperimentShareConfirmation,
+    experimentId?: string,
   ) {
     const canonical = await fs.realpath(root);
     const message = 'Record experiment run ' + runId;
-    const evidence = await this.commitExperiment(canonical, runId, createdAt, message, true);
+    const evidence = await this.commitExperiment(canonical, runId, createdAt, message, true, experimentId);
     if (evidence.experiment?.state !== 'committed') throw new Error('Missing experiment snapshot.');
     const id = this.key(evidence.workspaceRoot, runId, createdAt);
     let workflowPath = evidence.workflowPath;
@@ -528,7 +554,7 @@ export class RunEvidenceCollector {
     if (!currentWorkspace()) throw new Error('The active workspace changed.');
     if (confirmation === undefined) return preview;
     if (confirmation.fingerprint !== preview.fingerprint) throw new Error('Review the updated sharing preview.');
-    const saved = await this.commitExperiment(canonical, runId, createdAt, message);
+    const saved = await this.commitExperiment(canonical, runId, createdAt, message, false, id);
     if (saved.experiment?.state !== 'committed' || saved.experiment.commit !== preview.report.snapshotCommit)
       throw new Error('The experiment changed during sharing.');
     if (!currentWorkspace()) throw new Error('The active workspace changed.');
@@ -542,6 +568,9 @@ export class RunEvidenceCollector {
   private async save(key: string, evidence: RunEvidence): Promise<void> {
     await fs.mkdir(this.reports, { recursive: true, mode: 0o700 });
     const report = path.join(this.reports, key + '.json');
+    if (!evidence.projectIdentity && (evidence.state === 'ready' || evidence.state === 'incomplete')) {
+      evidence.projectIdentity = await projectIdentity(evidence.workspaceRoot);
+    }
     await fs.writeFile(report + '.tmp', JSON.stringify(evidence), { mode: 0o600 });
     await fs.rename(report + '.tmp', report);
   }

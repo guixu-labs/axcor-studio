@@ -47,8 +47,8 @@ export class RemoteEvidence {
   read(runId: string, runCreatedAt: string) {
     return this.request<RunEvidence | undefined>('read', { runId, runCreatedAt });
   }
-  commit(runId: string, runCreatedAt: string, message: string) {
-    return this.request<RunEvidence>('commit', { runId, runCreatedAt, message });
+  commit(runId: string, runCreatedAt: string, message: string, experimentId?: string) {
+    return this.request<RunEvidence>('commit', { runId, runCreatedAt, message, experimentId });
   }
   async retry(runId: string, runCreatedAt: string) {
     let report = await this.request<RunEvidence>('retry', { runId, runCreatedAt });

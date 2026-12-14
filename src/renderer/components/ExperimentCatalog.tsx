@@ -16,7 +16,25 @@ function metadata(entry: CatalogEntry) {
   return 'local' in entry ? entry.local : entry.record.report;
 }
 
-async function loadCatalog(id: string, refresh: boolean, reportError: (error: unknown) => void) {
+function identity(entry: CatalogEntry) {
+  const record = metadata(entry);
+  const id = 'id' in record ? record.id : record.experimentId;
+  const snapshot =
+    'snapshotCommit' in record
+      ? record.snapshotCommit
+      : record.experiment?.state === 'committed'
+        ? record.experiment.commit
+        : undefined;
+  const key = 'local' in entry ? id : JSON.stringify([entry.remote, entry.record.tip]);
+  // An uncommitted tree cannot establish that two reports refer to the same snapshot.
+  const groupKey =
+    record.sourceCommit && snapshot
+      ? JSON.stringify([id, record.runId, record.runCreatedAt, record.sourceCommit, snapshot])
+      : key;
+  return { key, groupKey, id, snapshot };
+}
+
+async function loadCatalog(workspace: Workspace, refresh: boolean, reportError: (error: unknown) => void) {
   const entries: CatalogEntry[] = [];
   const unreadable: string[] = [];
   const local = await window.executionBackend.listLocalExperiments().catch(error => {
@@ -24,6 +42,8 @@ async function loadCatalog(id: string, refresh: boolean, reportError: (error: un
     return [];
   });
   for (const record of local) entries.push({ local: record });
+  if (workspace.kind === 'ssh') return { entries, unreadable };
+  const { id } = workspace;
   const versions = await window.workbench.listVersions(id).catch(reportError);
   for (const { name } of versions?.remotes ?? []) {
     if (refresh) await window.workbench.fetchWorkspaceVersions(id, name).catch(reportError);
@@ -52,10 +72,10 @@ export function ExperimentCatalog({
   const [result, setResult] = useState<Awaited<ReturnType<typeof loadCatalog>>>();
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (workspace?.kind !== 'local') return;
+    if (!workspace || (workspace.kind === 'ssh' && !workspace.connected)) return;
     let current = true;
     setBusy(true);
-    void loadCatalog(workspace.id, refresh > 0, error => {
+    void loadCatalog(workspace, refresh > 0, error => {
       if (current) reportError(error);
     })
       .then(data => {
@@ -67,15 +87,16 @@ export function ExperimentCatalog({
     return () => {
       current = false;
     };
-  }, [workspace?.id, workspace?.kind, refresh, reportError]);
-  if (workspace?.kind !== 'local')
-    return <p className="sidebar-notice">{workspace ? labels.remote : messages.noWorkspace}</p>;
+  }, [workspace, refresh, reportError]);
+  if (!workspace) return <p className="sidebar-notice">{messages.noWorkspace}</p>;
+  const environment = workspace.kind === 'local' ? labels.local : workspace.config.container ? 'Docker' : 'SSH';
+  const source = workspace.kind === 'local' ? labels.privateSource : environment;
   return (
     <>
       <button
         type="button"
         className="secondary-button sidebar-button"
-        disabled={busy}
+        disabled={busy || (workspace.kind === 'ssh' && !workspace.connected)}
         onClick={() => setRefresh(refresh + 1)}
       >
         {busy ? messages.sharedExperiment.loading : labels.refresh}
@@ -97,22 +118,27 @@ export function ExperimentCatalog({
               entry,
               name,
               tags,
-              key:
-                'local' in entry ? entry.local.experimentId : JSON.stringify([entry.remote, entry.record.report.id]),
+              ...identity(entry),
               timestamp: Date.parse(record.runCreatedAt),
               workflow: record.workflowPath || labels.missing,
-              source: 'local' in entry ? labels.privateSource : entry.remote,
+              source: 'local' in entry ? source : entry.remote,
               acceptance: record.test ? acceptanceStatus(record.test, messages.evidence) : labels.missing,
               evaluation: labels.unscored,
             };
           })}
         >
-          {({ entry, name, tags }) => {
+          {({ entry, name, tags, snapshot, key }) => {
             const { runCreatedAt, test, sourceCommit, standaloneLogs } = metadata(entry);
             const local = 'local' in entry;
             const changes = local ? entry.local.changes : entry.record.changes;
             return (
-              <button type="button" className="version-experiment-row" title={name} onClick={() => open(entry)}>
+              <button
+                type="button"
+                key={key}
+                className="version-experiment-row"
+                title={name}
+                onClick={() => open(entry)}
+              >
                 <strong>{name}</strong>
                 {tags.length > 0 && <small>#{tags.join(' #')}</small>}
                 <small>
@@ -121,8 +147,9 @@ export function ExperimentCatalog({
                   </time>
                 </small>
                 <small>
-                  {labels.local} ·{' '}
-                  {local ? labels.privateSource : messages.sharedExperiment.team + ' · ' + entry.remote}
+                  {local
+                    ? environment + ' · ' + (workspace.kind === 'local' ? labels.privateSource : workspace.root)
+                    : messages.sharedExperiment.team + ' · ' + entry.remote}
                 </small>
                 <small className="experiment-row-status">
                   <span>
@@ -130,6 +157,11 @@ export function ExperimentCatalog({
                   </span>
                   <code title={sourceCommit}>{sourceCommit?.slice(0, 8) || labels.missing}</code>
                 </small>
+                {snapshot && (
+                  <small title={snapshot}>
+                    {messages.sharedExperiment.snapshot} · {snapshot.slice(0, 12)}
+                  </small>
+                )}
                 <small className="experiment-row-status">
                   <span>{labels.scoreMissing}</span>
                   <span>
@@ -174,7 +206,8 @@ export function LocalExperimentDetails({
       <header className="version-detail-heading">
         <div>
           <span>
-            {messages.catalog.personal} · {messages.catalog.scoreMissing}
+            {record.executionEnvironment ? messages.catalog.remote : messages.catalog.personal} ·{' '}
+            {messages.catalog.scoreMissing}
           </span>
           <ExperimentNotes workspaceId={workspaceId} record={record} messages={messages} />
         </div>

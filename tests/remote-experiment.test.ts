@@ -77,6 +77,11 @@ test(
     assert.equal(report.sourceCommit, source);
     assert.equal(request('list').length, 1);
     assert.equal(request('read', { scope: 'another' }), null);
+    assert.throws(
+      () => request('commit', { experimentId: manual.experimentId, message: 'wrong environment' }),
+      /different experiment/,
+    );
+    assert.deepEqual(request('list', { environment: 'docker' }), [manual]);
     assert.equal(git('worktree', 'list', '--porcelain').includes(started.directory), false);
     assert.equal(git('branch', '--list', 'experiments/*'), '');
     const session = { runId: 'session' };
