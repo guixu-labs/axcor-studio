@@ -97,6 +97,7 @@ export interface ExecutionBackendBridge {
     submitter: string,
   ): Promise<SharedExperiment>;
   openExperimentInsight(remote: string, id: string, tip: string): Promise<ExperimentInsightOpenResult>;
+  retryExperiment(runId: string, createdAt: string): Promise<RunEvidence>;
   commitExperiment(runId: string, createdAt: string, message: string): Promise<RunEvidence>;
   stopRun(runId: string): Promise<void>;
   getRunGraph(runId: string): Promise<import('./runGraph').GraphSnapshot>;

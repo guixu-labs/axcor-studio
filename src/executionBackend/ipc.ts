@@ -80,6 +80,12 @@ export function registerExecutionBackendIpc(
     const root = localWorkspaceRoot();
     return root ? evidence.read(root, runId, createdAt) : undefined;
   });
+  ipcMain.handle('execution:retry-experiment', (event, runId: string, createdAt: string) => {
+    guard(event);
+    const root = localWorkspaceRoot();
+    if (!root || isRemoteBackend()) throw new Error('Experiment recovery requires a local workspace.');
+    return evidence.retryExperiment(root, runId, createdAt);
+  });
   ipcMain.handle('execution:commit-experiment', (event, runId: string, createdAt: string, message: string) => {
     guard(event);
     const root = localWorkspaceRoot();
