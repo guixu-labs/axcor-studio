@@ -20,6 +20,7 @@ import { errorMessage, useReportError } from './WorkbenchErrorDialog';
 export type ThemeId = string;
 
 interface SettingsModalProps {
+  initialAgent?: boolean;
   theme: ThemeId;
   typography: Typography;
   onThemeChange: (theme: ThemeId) => void;
@@ -657,6 +658,7 @@ const categories = ['general', 'appearance', 'providers', 'ideAgent'] as const;
 const themeOptions = ['dark', 'light'].flatMap(group => themes.filter(theme => theme.group === group));
 
 export function SettingsModal({
+  initialAgent,
   theme,
   typography,
   locale,
@@ -670,7 +672,9 @@ export function SettingsModal({
   onClose,
   messages,
 }: SettingsModalProps): JSX.Element {
-  const [activeCategory, setActiveCategory] = useState<(typeof categories)[number]>('appearance');
+  const [activeCategory, setActiveCategory] = useState<(typeof categories)[number]>(
+    initialAgent ? 'ideAgent' : 'appearance',
+  );
   const categoryLabels: Record<(typeof categories)[number], string> = {
     appearance: messages.appearance,
     general: messages.general,

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import type { LocaleId, Messages } from '../i18n';
 import { useReportError } from './WorkbenchErrorDialog';
 
-const labels = {
+export const agentLabels = {
   'zh-CN': {
     intro: '各工作空间共用此模型，不影响工作流。填写 OpenAI 兼容地址，测试流式工具调用后保存。',
     save: '测试并保存',
@@ -34,7 +34,7 @@ const labels = {
   },
 };
 export function AgentSettingsPanel({ messages, locale }: { messages: Messages; locale: LocaleId }) {
-  const t = labels[locale];
+  const t = agentLabels[locale];
   const report = useReportError();
   const [settings, setSettings] = useState({ endpoint: '', model: '', hasKey: false });
   const [apiKey, setKey] = useState('');

@@ -151,6 +151,15 @@ contextBridge.exposeInMainWorld('insight', {
 
 const ideAgent: Window['ideAgent'] = {
   read: () => ipcRenderer.invoke('ide-agent:read'),
+  send: request => ipcRenderer.invoke('ide-agent:send', request),
+  stop: id => ipcRenderer.invoke('ide-agent:stop', id),
+  subscribe(listener) {
+    const handler = (_: Electron.IpcRendererEvent, ...args: Parameters<typeof listener>) => listener(...args);
+    ipcRenderer.on('ide-agent:event', handler);
+    return () => {
+      ipcRenderer.removeListener('ide-agent:event', handler);
+    };
+  },
   testAndSave: draft => ipcRenderer.invoke('ide-agent:test-save', draft),
 };
 contextBridge.exposeInMainWorld('ideAgent', ideAgent);

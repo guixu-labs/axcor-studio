@@ -99,11 +99,9 @@ async function* chat(
       const data = line.slice(5).trim();
       if (data === '[DONE]') {
         if (finish !== (calls.size ? 'tool_calls' : 'stop')) throw invalid();
-        const ids = new Set<string>();
         for (let i = 0; i < calls.size; i++) {
           const call = calls.get(i);
-          if (!call?.id || !call.name || !call.arguments || ids.has(call.id)) throw invalid();
-          ids.add(call.id);
+          if (!call?.id || !call.name || !call.arguments) throw invalid();
         }
         for (let i = 0; i < calls.size; i++) yield calls.get(i)!;
         yield { type: 'done' };

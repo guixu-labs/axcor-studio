@@ -3166,3 +3166,49 @@ h3.settings-field-title {
 .node-log > summary:hover {
   background: var(--surface-3);
 }
+.agent-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-height: 0;
+  flex: 1;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.agent-sidebar small,
+.agent-sidebar [role='status'] {
+  color: var(--muted);
+}
+.agent-sidebar small {
+  display: block;
+  max-height: 6em;
+  overflow: auto;
+}
+.agent-sidebar button {
+  overflow-wrap: anywhere;
+}
+.agent-sidebar [role='log'] {
+  overflow: auto;
+  flex: 1;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+.agent-sidebar .user {
+  background: var(--accent-soft);
+  border-radius: 8px;
+  padding: 8px;
+}
+.agent-sidebar textarea {
+  resize: none;
+  border: 1px solid var(--border);
+  background: var(--surface-0);
+  color: inherit;
+  font: inherit;
+  padding: 8px;
+  border-radius: 8px;
+}
+.agent-sidebar footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}

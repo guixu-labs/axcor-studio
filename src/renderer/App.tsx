@@ -1,3 +1,4 @@
+import { AgentSidebar, useAgentChat } from './components/AgentSidebar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { WorkbenchExecutionClient } from './services/executionClient';
 import type { SessionModelOption } from '../shared/executionBackendIpc';
@@ -170,6 +171,7 @@ export default function App(): JSX.Element {
   };
   const [explorerWidth, setExplorerWidth] = useState(220);
   const [layout, setLayout] = useState(() => loadWorkbenchState('workbench.layout', createWorkbenchLayout()));
+  const [agentSettings, setAgentSettings] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [theme, setTheme] = useState<ThemeId>(() =>
     migrateLegacyThemeId(loadWorkbenchState('workbench.theme', defaultTheme.id)),
@@ -213,6 +215,7 @@ export default function App(): JSX.Element {
   const importedToInsight = useRef(new Set<string>());
   const t = messages[locale];
   const english = locale === 'en-US';
+  const chat = useAgentChat(workspace?.id, locale, reportError);
   const remoteCopy = remoteWorkspaceCopy(english);
   const remote = workspace?.kind === 'ssh';
   const disconnected = remote && !workspace.connected;
@@ -1009,6 +1012,20 @@ export default function App(): JSX.Element {
         : undefined;
   const sidebarEntry = navigationSchema.find(entry => entry.id === activeNavigation);
   const sidebarViews: SidebarViews = {
+    agent: {
+      body: (
+        <AgentSidebar
+          chat={chat}
+          workspace={workspace}
+          english={english}
+          settingsOpen={settingsOpen}
+          configure={() => {
+            setAgentSettings(true);
+            setSettingsOpen(true);
+          }}
+        />
+      ),
+    },
     workbench: {
       actions: remote && !disconnected && (
         <SidebarAction
@@ -1526,6 +1543,7 @@ export default function App(): JSX.Element {
       />
       {settingsOpen && (
         <SettingsModal
+          initialAgent={agentSettings}
           theme={theme}
           typography={typography}
           locale={locale}
@@ -1536,7 +1554,10 @@ export default function App(): JSX.Element {
           onThemeChange={setTheme}
           onTypographyChange={setTypography}
           onLocaleChange={setLocale}
-          onClose={() => setSettingsOpen(false)}
+          onClose={() => {
+            setSettingsOpen(false);
+            setAgentSettings(false);
+          }}
           messages={t}
         />
       )}

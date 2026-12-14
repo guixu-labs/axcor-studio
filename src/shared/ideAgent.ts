@@ -1,7 +1,15 @@
 export type AgentSettings = { endpoint: string; model: string; hasKey: boolean };
 export type AgentDraft = Omit<AgentSettings, 'hasKey'> & { apiKey: string; removeKey: boolean };
 export type AgentFailure = 'invalid' | 'storage' | 'network' | 'auth' | 'protocol' | 'timeout';
+export type AgentRequest = { id: string; prompt: string; workspaceId?: string };
+export type TurnStatus = AgentFailure | 'done' | 'cancelled' | 'limit' | 'busy' | 'duplicate';
 export interface AgentSettingsBridge {
+  send(request: AgentRequest): Promise<TurnStatus>;
+  stop(id: string): Promise<void>;
+  subscribe(listener: (id: string, event: AgentEvent) => void): () => void;
   read(): Promise<AgentSettings>;
   testAndSave(draft: AgentDraft): Promise<AgentSettings | AgentFailure>;
 }
+export type AgentEvent =
+  | { type: 'text'; text: string }
+  | { type: 'tool'; id: string; name: string; state: 'running' | 'failed' | 'done'; result?: string };

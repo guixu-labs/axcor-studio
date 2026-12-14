@@ -11,6 +11,7 @@ export interface Messages {
   toggleSidebar: string;
   noWorkspace: string;
   workspaceReady: string;
+  agent: string;
   workbench: string;
   versions: string;
   experimentInsight: {
@@ -636,6 +637,7 @@ export const messages: Record<LocaleId, Messages> = {
     toggleSidebar: '切换侧边栏',
     noWorkspace: '未选择工作区',
     workspaceReady: '工作区已就绪',
+    agent: 'Agent',
     workbench: '工作台',
     versions: '版本',
     versionPage: {
@@ -1070,6 +1072,7 @@ export const messages: Record<LocaleId, Messages> = {
     toggleSidebar: 'Toggle sidebar',
     noWorkspace: 'No workspace selected',
     workspaceReady: 'Workspace ready',
+    agent: 'Agent',
     workbench: 'Workbench',
     versions: 'Versions',
     versionPage: {

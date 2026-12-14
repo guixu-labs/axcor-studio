@@ -27,6 +27,7 @@ export const navigationSchema = [
     layout: 'fill',
     icon: <span className="workspace-glyph">&#xea68;</span>,
   },
+  { id: 'agent', kind: 'sidebar', label: 'agent', title: 'agent', layout: 'fill', icon: '✦' },
   { id: 'runs', kind: 'sidebar', label: 'runs', title: 'runs', icon: '▶' },
   {
     id: 'insight',
