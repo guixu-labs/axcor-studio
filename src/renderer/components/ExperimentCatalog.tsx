@@ -1,3 +1,5 @@
+import { ExperimentFilters } from './ExperimentFilters';
+import { ExperimentNotes, experimentNotes, useNotesRevision, localRunTime } from './ExperimentNotes';
 import { useEffect, useState } from 'react';
 import type { LocalExperiment } from '../../shared/runEvidence';
 import type { SharedExperiment } from '../../shared/sharedExperiment';
@@ -5,7 +7,7 @@ import type { Workspace } from '../../shared/workspace';
 import type { Messages } from '../i18n';
 import { EvidenceReport } from './EvidencePanel';
 import { acceptanceStatus } from './EvidenceTests';
-import { CommitReference, localRunTime } from './SharedExperimentPanel';
+import { CommitReference } from './SharedExperimentPanel';
 import { useReportError } from './WorkbenchErrorDialog';
 
 export type CatalogEntry = { local: LocalExperiment } | { remote: string; record: SharedExperiment };
@@ -30,7 +32,7 @@ async function loadCatalog(id: string, refresh: boolean, reportError: (error: un
     for (const record of team.records) entries.push({ remote: name, record });
     for (const key of team.unreadable) unreadable.push(name + ' · ' + key.slice(0, 12));
   }
-  entries.sort((a, b) => Date.parse(metadata(b).runCreatedAt) - Date.parse(metadata(a).runCreatedAt));
+
   return { entries, unreadable };
 }
 
@@ -43,6 +45,7 @@ export function ExperimentCatalog({
   messages: Messages;
   open: (entry: CatalogEntry) => void;
 }): JSX.Element {
+  useNotesRevision();
   const labels = messages.catalog;
   const reportError = useReportError();
   const [refresh, setRefresh] = useState(0);
@@ -80,21 +83,38 @@ export function ExperimentCatalog({
       {result && !result.entries.length && !result.unreadable.length && (
         <p className="sidebar-notice">{labels.empty}</p>
       )}
-      <ul className="sidebar-list">
-        {result?.entries.map(entry => {
-          const { workflowPath, runId, runCreatedAt, test, sourceCommit, standaloneLogs } = metadata(entry);
-          const local = 'local' in entry;
-          const changes = local ? entry.local.changes : entry.record.changes;
-          const name = workflowPath?.split('/').at(-1) || runId;
-          return (
-            <li key={local ? entry.local.experimentId : JSON.stringify([entry.remote, entry.record.report.id])}>
-              <button
-                type="button"
-                className="version-experiment-row"
-                title={workflowPath || runId}
-                onClick={() => open(entry)}
-              >
+      {!!result?.entries.length && (
+        <ExperimentFilters
+          labels={labels}
+          rows={result.entries.map(entry => {
+            const record = metadata(entry);
+            const { name, tags } = experimentNotes(
+              workspace.id,
+              record,
+              'remote' in entry ? entry.remote : undefined,
+            );
+            return {
+              entry,
+              name,
+              tags,
+              key:
+                'local' in entry ? entry.local.experimentId : JSON.stringify([entry.remote, entry.record.report.id]),
+              timestamp: Date.parse(record.runCreatedAt),
+              workflow: record.workflowPath || labels.missing,
+              source: 'local' in entry ? labels.privateSource : entry.remote,
+              acceptance: record.test ? acceptanceStatus(record.test, messages.evidence) : labels.missing,
+              evaluation: labels.unscored,
+            };
+          })}
+        >
+          {({ entry, name, tags }) => {
+            const { runCreatedAt, test, sourceCommit, standaloneLogs } = metadata(entry);
+            const local = 'local' in entry;
+            const changes = local ? entry.local.changes : entry.record.changes;
+            return (
+              <button type="button" className="version-experiment-row" title={name} onClick={() => open(entry)}>
                 <strong>{name}</strong>
+                {tags.length > 0 && <small>#{tags.join(' #')}</small>}
                 <small>
                   <time dateTime={runCreatedAt} title={runCreatedAt}>
                     {localRunTime(runCreatedAt)}
@@ -117,9 +137,11 @@ export function ExperimentCatalog({
                   </span>
                 </small>
               </button>
-            </li>
-          );
-        })}
+            );
+          }}
+        </ExperimentFilters>
+      )}
+      <ul className="sidebar-list">
         {result?.unreadable.map(key => (
           <li className="sidebar-notice" key={key}>
             {messages.sharedExperiment.unreadable} · {key}
@@ -132,10 +154,12 @@ export function ExperimentCatalog({
 
 export function LocalExperimentDetails({
   record,
+  workspaceId,
   messages,
   openRun,
   onCheckout,
 }: {
+  workspaceId: string;
   record: LocalExperiment;
   messages: Messages;
   onCheckout: (runId: string, createdAt: string) => Promise<void>;
@@ -152,7 +176,7 @@ export function LocalExperimentDetails({
           <span>
             {messages.catalog.personal} · {messages.catalog.scoreMissing}
           </span>
-          <h2>{workflowPath?.split('/').at(-1) || runId}</h2>
+          <ExperimentNotes workspaceId={workspaceId} record={record} messages={messages} />
         </div>
         {openRun && (
           <button type="button" className="primary-button" onClick={openRun}>

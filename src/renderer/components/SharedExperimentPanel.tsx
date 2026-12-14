@@ -1,3 +1,4 @@
+import { ExperimentNotes, localRunTime } from './ExperimentNotes';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ExperimentSharePreview, SharedExperiment } from '../../shared/sharedExperiment';
 import type { Workspace } from '../../shared/workspace';
@@ -43,12 +44,6 @@ function SnapshotFile({
         ))}
     </details>
   );
-}
-
-export function localRunTime(timestamp: string): string {
-  const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) return timestamp;
-  return date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 export function CommitReference({ commit, copyLabel }: { commit: string; copyLabel: string }): JSX.Element {
@@ -469,7 +464,7 @@ export function SharedExperimentDetails({
           <span>
             {labels.title} · {remote}
           </span>
-          <h2>{sharedExperimentName(record)}</h2>
+          <ExperimentNotes remote={remote} workspaceId={workspaceId} record={record.report} messages={messages} />
         </div>
         <button type="button" className="primary-button" disabled={pending} onClick={() => void checkoutSnapshot()}>
           {labels.checkout}

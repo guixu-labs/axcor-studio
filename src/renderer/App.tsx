@@ -66,7 +66,7 @@ const client = new WorkbenchExecutionClient();
 const parentDirectory = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 type ContentTab =
   | { kind: 'file' | 'run' | 'insight'; resource: string }
-  | { kind: 'localExperiment'; resource: string; record: LocalExperiment; returnTo?: string }
+  | { kind: 'localExperiment'; workspaceId: string; resource: string; record: LocalExperiment; returnTo?: string }
   | { kind: 'version'; resource: string; version: VersionSummary; returnTo?: string }
   | {
       kind: 'experiment';
@@ -1064,9 +1064,11 @@ export default function App(): JSX.Element {
           workspace={workspace}
           messages={t}
           open={entry => {
+            if (!workspace) return;
             if ('local' in entry)
               openContentTab({
                 kind: 'localExperiment',
+                workspaceId: workspace.id,
                 resource: entry.local.experimentId,
                 record: entry.local,
                 returnTo: activeTabKey,
@@ -1481,6 +1483,7 @@ export default function App(): JSX.Element {
                   aria-label={t.catalog.personal}
                 >
                   <LocalExperimentDetails
+                    workspaceId={tab.workspaceId}
                     onCheckout={checkoutExperiment}
                     messages={t}
                     record={tab.record}
