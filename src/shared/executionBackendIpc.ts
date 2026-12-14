@@ -83,7 +83,7 @@ export interface ExecutionBackendBridge {
     runId: string,
     createdAt: string,
     onProgress: (progress: WorkflowProgress) => void,
-  ): Promise<{ runId: string; members: { memberId: string; sessionId: string | null }[] }>;
+  ): Promise<{ runId: string; complete: boolean; members: { memberId: string; sessionId: string | null }[] }>;
   startRun(input: CreateRunInput): Promise<Run>;
   listRuns(): Promise<Run[]>;
   getRun(runId: string): Promise<Run>;

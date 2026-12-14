@@ -18,7 +18,7 @@ interface RunDetailProps {
   onEvaluate?: (
     onProgress: (progress: WorkflowProgress) => void,
     refresh: boolean,
-  ) => Promise<{ score: WorkflowScore; members?: ScoreMember[] } | undefined>;
+  ) => Promise<{ score?: WorkflowScore; members?: ScoreMember[] } | undefined>;
   onOpenScore?: (member?: string) => void;
   active: boolean;
   run: Run;
@@ -236,6 +236,7 @@ export function RunDetail({
   messages,
 }: RunDetailProps): JSX.Element {
   const [progress, setProgress] = useState<WorkflowProgress>();
+  const [incomplete, setIncomplete] = useState(false);
   const [score, setScore] = useState<WorkflowScore>();
   const [rule, setRule] = useState<number | null>();
   const [members, setMembers] = useState<ScoreMember[]>([]);
@@ -252,8 +253,10 @@ export function RunDetail({
     try {
       const result = await onEvaluate(setProgress, refresh);
       if (!result) return;
-      setScore(result.score);
       if (result.members) setMembers(result.members);
+      setIncomplete(!result.score);
+      if (!result.score) return;
+      setScore(result.score);
       if (result.score.review === 'none') setRule(result.score.total);
       if (!refresh) openScore();
     } finally {
@@ -370,26 +373,32 @@ export function RunDetail({
           )}
           {(!isSession || awaitingEnd) && stopButton}
         </div>
-        {score && (
+        {(score || incomplete) && (
           <section className="workflow-score" aria-label={copy.summary}>
-            <strong>
-              {copy.total} {score.total ?? copy.unavailable}
-            </strong>
-            <span>
-              {copy.rule} {rule ?? copy.unavailable}
-            </span>
-            <span>
-              {copy.review} {copy[score.review]} {score.reviewer}
-            </span>
-            <span>
-              {copy.execution} {labels.status[run.status]}
-            </span>
-            <span>
-              {copy.acceptance} {report?.test ? messages.evidence.testStatus[report.test.status] : copy.unavailable}
-            </span>
-            <button type="button" className="secondary-button" disabled={!!progress} onClick={openScore}>
-              {copy.card}
-            </button>
+            {incomplete && <strong>{copy.incomplete}</strong>}
+            {score && (
+              <>
+                <strong>
+                  {copy.total} {score.total ?? copy.unavailable}
+                </strong>
+                <span>
+                  {copy.rule} {rule ?? copy.unavailable}
+                </span>
+                <span>
+                  {copy.review} {copy[score.review]} {score.reviewer}
+                </span>
+                <span>
+                  {copy.execution} {labels.status[run.status]}
+                </span>
+                <span>
+                  {copy.acceptance}{' '}
+                  {report?.test ? messages.evidence.testStatus[report.test.status] : copy.unavailable}
+                </span>
+                <button type="button" className="secondary-button" disabled={!!progress} onClick={openScore}>
+                  {copy.card}
+                </button>
+              </>
+            )}
             {members.map(
               ({ memberId, sessionId }) =>
                 sessionId && (
@@ -404,13 +413,15 @@ export function RunDetail({
                   </button>
                 ),
             )}
-            <div>
-              {score.dimensions.map((d, i) => (
-                <span key={d.id}>
-                  {copy.names[i]} {d.score ?? d.reason ?? (d.status === 'error' ? copy.error : copy.notApplicable)}
-                </span>
-              ))}
-            </div>
+            {score && (
+              <div>
+                {score.dimensions.map((d, i) => (
+                  <span key={d.id}>
+                    {copy.names[i]} {d.score ?? d.reason ?? (d.status === 'error' ? copy.error : copy.notApplicable)}
+                  </span>
+                ))}
+              </div>
+            )}
           </section>
         )}
       </header>

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import sample from './fixtures/workflowScore.json';
-import { parseWorkflowScore } from '../src/observability/workflowScore';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { executionWorkspaceSignal, setRemoteBackend } from '../src/executionBackend/http';
+import { parseWorkflowScore, readWorkflowScore } from '../src/observability/workflowScore';
 
 test('reads a two-member Insight 1.0.10 rule card without turning missing scores into zero', () => {
   const score = parseWorkflowScore(sample, 'e57e5103215a', 2);
@@ -33,4 +36,24 @@ test('rejects stale, unrelated, incomplete and failed score exports', () => {
     () => parseWorkflowScore({ ...sample, scorecard: null, scorecardError: 'not ready' }, id, 2),
     /not ready/,
   );
+});
+
+test('a workspace change discards a delayed score response for the same run', async () => {
+  const server = createServer();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const url = 'http://127.0.0.1:' + address.port;
+    const request = once(server, 'request');
+    const oldScore = readWorkflowScore(url, sample.run.runId, 2, executionWorkspaceSignal());
+    const [, response] = await request;
+    setRemoteBackend(false, undefined, true);
+    response.end(JSON.stringify(sample));
+    await assert.rejects(oldScore, { name: 'AbortError' });
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
 });

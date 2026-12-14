@@ -211,6 +211,8 @@ export interface Messages {
   insightLoadFailed: string;
   openInInsight: string;
   workflowScore: {
+    incomplete: string;
+    incompleteHelp: string;
     member: string;
     names: string[];
     summary: string;
@@ -855,6 +857,8 @@ export const messages: Record<LocaleId, Messages> = {
     openInInsight: '在 Insight 中查看',
     workflowScore: {
       names: ['完成度', '行为可信', '质量', '效率', '冗余度', '自主性'],
+      incomplete: '评测证据不完整',
+      incompleteHelp: '评测证据不完整。请检查运行包和成员转录，补齐后再次点击「工作流评测」。已有会话证据仍可查看。',
       member: '会话证据',
       summary: '评分摘要',
       total: '总分',
@@ -1356,6 +1360,8 @@ export const messages: Record<LocaleId, Messages> = {
     openInInsight: 'Open in Insight',
     workflowScore: {
       names: ['Completion', 'Trust', 'Quality', 'Efficiency', 'Redundancy', 'Autonomy'],
+      incomplete: 'Incomplete evaluation evidence',
+      incompleteHelp: 'Incomplete evaluation evidence. Check the export and restore missing transcripts, then retry.',
       member: 'Session evidence',
       summary: 'Score summary',
       total: 'Total',
