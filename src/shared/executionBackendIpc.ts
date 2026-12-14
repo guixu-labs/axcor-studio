@@ -90,12 +90,18 @@ export interface ExecutionBackendBridge {
   listLocalExperiments(): Promise<LocalExperiment[]>;
   getRunEvidence(runId: string, createdAt: string): Promise<RunEvidence | undefined>;
   listExperimentRemotes(): Promise<string[]>;
-  previewExperiment(runId: string, createdAt: string, remote: string): Promise<ExperimentSharePreview>;
+  previewExperiment(
+    runId: string,
+    createdAt: string,
+    remote: string,
+    experimentId?: string,
+  ): Promise<ExperimentSharePreview>;
   shareExperiment(
     runId: string,
     createdAt: string,
     remote: string,
     confirmation: ExperimentShareConfirmation,
+    experimentId?: string,
   ): Promise<'published' | 'already-shared'>;
   experimentInsightDetails(
     remote: string,
@@ -114,7 +120,7 @@ export interface ExecutionBackendBridge {
   openExperimentInsight(remote: string, id: string, tip: string): Promise<ExperimentInsightOpenResult>;
   saveExperiment(runId: string, createdAt: string): Promise<RunEvidence>;
   retryExperiment(runId: string, createdAt: string): Promise<RunEvidence>;
-  commitExperiment(runId: string, createdAt: string, message: string): Promise<RunEvidence>;
+  commitExperiment(runId: string, createdAt: string, message: string, experimentId?: string): Promise<RunEvidence>;
   stopRun(runId: string): Promise<void>;
   getRunGraph(runId: string): Promise<import('./runGraph').GraphSnapshot>;
   getRunSessions(runId: string): Promise<RunSession[]>;

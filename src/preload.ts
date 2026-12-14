@@ -87,10 +87,10 @@ const executionBackend: ExecutionBackendBridge = {
   listLocalExperiments: () => ipcRenderer.invoke('execution:list-local-experiments'),
   getRunEvidence: (runId, createdAt) => ipcRenderer.invoke('execution:get-run-evidence', runId, createdAt),
   listExperimentRemotes: () => ipcRenderer.invoke('execution:experiment-remotes'),
-  previewExperiment: (runId, createdAt, remote) =>
-    ipcRenderer.invoke('execution:preview-experiment', runId, createdAt, remote),
-  shareExperiment: (runId, createdAt, remote, confirmation) =>
-    ipcRenderer.invoke('execution:share-experiment', runId, createdAt, remote, confirmation),
+  previewExperiment: (runId, createdAt, remote, experimentId) =>
+    ipcRenderer.invoke('execution:preview-experiment', runId, createdAt, remote, experimentId),
+  shareExperiment: (runId, createdAt, remote, confirmation, experimentId) =>
+    ipcRenderer.invoke('execution:share-experiment', runId, createdAt, remote, confirmation, experimentId),
   experimentInsightDetails: (remote, id, tip, retry) =>
     ipcRenderer.invoke('execution:experiment-insight-details', remote, id, tip, retry),
   prepareExperimentInsight: (remote, id, tip) =>
@@ -101,8 +101,8 @@ const executionBackend: ExecutionBackendBridge = {
     ipcRenderer.invoke('execution:open-experiment-insight', remote, id, tip),
   saveExperiment: (runId, createdAt) => ipcRenderer.invoke('execution:save-experiment', runId, createdAt),
   retryExperiment: (runId, createdAt) => ipcRenderer.invoke('execution:retry-experiment', runId, createdAt),
-  commitExperiment: (runId, createdAt, message) =>
-    ipcRenderer.invoke('execution:commit-experiment', runId, createdAt, message),
+  commitExperiment: (runId, createdAt, message, experimentId) =>
+    ipcRenderer.invoke('execution:commit-experiment', runId, createdAt, message, experimentId),
   stopRun: runId => ipcRenderer.invoke('execution:stop-run', runId),
   getRunGraph: runId => ipcRenderer.invoke('execution:get-run-graph', runId),
   getRunSessions: runId => ipcRenderer.invoke('execution:get-run-sessions', runId),

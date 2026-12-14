@@ -106,6 +106,20 @@ test('adds an Insight reference to the same experiment without replacing its rep
     await git(bare, ['update-ref', shortRef, after.tip]);
     await fetchProjectGitRemote(reader, 'origin');
     assert.equal((await listSharedExperiments(reader, 'origin')).records.length, 1);
+    await git(author, ['commit', '--allow-empty', '-m', 'alternate source']);
+    const alternate = await git(author, ['rev-parse', 'HEAD']);
+    await git(author, ['commit', '--allow-empty', '-m', 'alternate snapshot']);
+    const other = await writeSharedExperimentTip(author, {
+      ...report,
+      sourceCommit: alternate,
+      snapshotCommit: await git(author, ['rev-parse', 'HEAD']),
+    });
+    await git(author, ['push', '--force', 'origin', other + ':' + shortRef]);
+    await fetchProjectGitRemote(reader, 'origin');
+    const conflicts = (await listSharedExperiments(reader, 'origin')).records;
+    assert.deepEqual(new Set(conflicts.map(item => item.tip)), new Set([other, after.tip]));
+    assert.equal((await getFetchedSharedExperiment(reader, 'origin', id, other)).report.sourceCommit, alternate);
+    await git(bare, ['update-ref', shortRef, after.tip]);
     await git(bare, ['update-ref', '-d', ref]);
     await fetchProjectGitRemote(reader, 'origin');
     const [short] = (await listSharedExperiments(reader, 'origin')).records;

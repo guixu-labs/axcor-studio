@@ -106,13 +106,16 @@ export function registerExecutionBackendIpc(
     if (!root) throw new Error('Experiment recovery requires a local workspace.');
     return evidence.retryExperiment(root, runId, createdAt);
   });
-  ipcMain.handle('execution:commit-experiment', (event, runId: string, createdAt: string, message: string) => {
-    guard(event);
-    if (isRemoteBackend()) return remoteEvidence().commit(runId, createdAt, message);
-    const root = localWorkspaceRoot();
-    if (!root) throw new Error('Experiment commits require a local workspace.');
-    return evidence.commitExperiment(root, runId, createdAt, message);
-  });
+  ipcMain.handle(
+    'execution:commit-experiment',
+    (event, runId: string, createdAt: string, message: string, experimentId?: string) => {
+      guard(event);
+      if (isRemoteBackend()) return remoteEvidence().commit(runId, createdAt, message, experimentId);
+      const root = localWorkspaceRoot();
+      if (!root) throw new Error('Experiment commits require a local workspace.');
+      return evidence.commitExperiment(root, runId, createdAt, message, false, experimentId);
+    },
+  );
   function experimentWorkspace(): string {
     const root = localWorkspaceRoot();
     if (!root || isRemoteBackend()) throw new Error('Sharing experiments requires a local workspace.');
@@ -122,21 +125,33 @@ export function registerExecutionBackendIpc(
     guard(event);
     return listProjectGitRemotes(experimentWorkspace());
   });
-  ipcMain.handle('execution:preview-experiment', (event, runId: string, createdAt: string, remote: string) => {
-    guard(event);
-    const root = experimentWorkspace();
-    return evidence.shareExperiment(
-      root,
-      runId,
-      createdAt,
-      remote,
-      () => getRun(runId, workflowVersionLookup()),
-      () => experimentWorkspace() === root,
-    );
-  });
+  ipcMain.handle(
+    'execution:preview-experiment',
+    (event, runId: string, createdAt: string, remote: string, experimentId?: string) => {
+      guard(event);
+      const root = experimentWorkspace();
+      return evidence.shareExperiment(
+        root,
+        runId,
+        createdAt,
+        remote,
+        () => getRun(runId, workflowVersionLookup()),
+        () => experimentWorkspace() === root,
+        undefined,
+        experimentId,
+      );
+    },
+  );
   ipcMain.handle(
     'execution:share-experiment',
-    (event, runId: string, createdAt: string, remote: string, confirmation: ExperimentShareConfirmation) => {
+    (
+      event,
+      runId: string,
+      createdAt: string,
+      remote: string,
+      confirmation: ExperimentShareConfirmation,
+      experimentId?: string,
+    ) => {
       guard(event);
       if (!confirmation) throw new Error('Review and confirm the sharing preview first.');
       const root = experimentWorkspace();
@@ -148,6 +163,7 @@ export function registerExecutionBackendIpc(
         () => getRun(runId, workflowVersionLookup()),
         () => experimentWorkspace() === root,
         confirmation,
+        experimentId,
       );
     },
   );
