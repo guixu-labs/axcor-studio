@@ -17,7 +17,7 @@ function ExperimentActions({
   evidence: RunEvidence;
   messages: Messages;
   onRetry?: () => Promise<void>;
-  onCheckout: (runId: string, createdAt: string) => Promise<void>;
+  onCheckout: (runId: string, createdAt: string, experimentId?: string) => Promise<void>;
 }): JSX.Element | null {
   const labels = messages.evidence;
   const [pending, setPending] = useState(false);
@@ -62,7 +62,7 @@ function ExperimentActions({
         disabled={pending}
         onClick={() => {
           setPending(true);
-          void onCheckout(evidence.runId, evidence.runCreatedAt)
+          void onCheckout(evidence.runId, evidence.runCreatedAt, evidence.experimentId)
             .catch(reportError)
             .finally(() => setPending(false));
         }}
@@ -70,7 +70,12 @@ function ExperimentActions({
         {messages.sharedExperiment.checkout}
       </button>
       {!evidence.executionEnvironment && (
-        <ShareExperimentButton runId={evidence.runId} createdAt={evidence.runCreatedAt} messages={messages} />
+        <ShareExperimentButton
+          experimentId={evidence.experimentId}
+          runId={evidence.runId}
+          createdAt={evidence.runCreatedAt}
+          messages={messages}
+        />
       )}
     </div>
   );
@@ -85,7 +90,7 @@ export function EvidenceReport({
   evidence: RunEvidence;
   messages: Messages;
   onRetry?: () => Promise<void>;
-  onCheckout?: (runId: string, createdAt: string) => Promise<void>;
+  onCheckout?: (runId: string, createdAt: string, experimentId?: string) => Promise<void>;
 }): JSX.Element {
   const labels = messages.evidence;
   const [limit, setLimit] = useState(100);
@@ -246,7 +251,7 @@ export function EvidencePanel({
   report?: RunEvidence;
   messages: Messages;
   onRetry?: () => Promise<void>;
-  onCheckout: (runId: string, createdAt: string) => Promise<void>;
+  onCheckout: (runId: string, createdAt: string, experimentId?: string) => Promise<void>;
 }): JSX.Element | null {
   const headingId = useId();
   if (!report) return null;

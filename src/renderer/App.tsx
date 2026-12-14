@@ -718,12 +718,13 @@ export default function App(): JSX.Element {
         if (exists) openContentTab({ kind: 'file', resource: file });
       }
     });
-  const checkoutExperiment = (runId: string, createdAt: string) =>
+  const checkoutExperiment = (runId: string, createdAt: string, experimentId?: string) =>
     checkoutToEditor('local-experiment', async () => {
       const saved = await window.executionBackend.commitExperiment(
         runId,
         createdAt,
         t.evidence.experimentDefaultMessage + ' ' + runId,
+        experimentId,
       );
       if (saved.experiment?.state !== 'committed') throw new Error(t.evidence.experimentUnavailable);
       return saved.experiment.commit;
