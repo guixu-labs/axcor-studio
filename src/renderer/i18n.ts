@@ -35,6 +35,7 @@ export interface Messages {
     all: string;
     clear: string;
     noMatch: string;
+    conflict: string;
     privateSource: string;
     personal: string;
     empty: string;
@@ -723,6 +724,7 @@ export const messages: Record<LocaleId, Messages> = {
       all: '全部',
       clear: '清空筛选',
       noMatch: '没有符合条件的实验。',
+      conflict: '同一实验的版本或快照不一致，已分开列出。',
       privateSource: '本地记录',
       local: '本地执行',
       personal: '本地实验',
@@ -736,7 +738,7 @@ export const messages: Record<LocaleId, Messages> = {
       tree: '文件树已保存，尚未创建快照提交',
       logs: '独立日志',
       artifacts: '产物',
-      remote: '请打开本地项目克隆查看实验。',
+      remote: '远程实验',
     },
     versions: '版本',
     versionPage: {
@@ -1222,6 +1224,7 @@ export const messages: Record<LocaleId, Messages> = {
       all: 'All',
       clear: 'Clear filters',
       noMatch: 'No matching experiments.',
+      conflict: 'Different versions or snapshots for this experiment are listed separately.',
       privateSource: 'Local record',
       local: 'Local execution',
       personal: 'Local experiment',
@@ -1235,7 +1238,7 @@ export const messages: Record<LocaleId, Messages> = {
       tree: 'File tree saved without a snapshot commit',
       logs: 'Standalone logs',
       artifacts: 'Artifacts',
-      remote: 'Open a local project clone to view experiments.',
+      remote: 'Remote experiment',
     },
     versions: 'Versions',
     versionPage: {

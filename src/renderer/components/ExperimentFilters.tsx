@@ -2,7 +2,8 @@ import { useState } from 'react';
 import type { Messages } from '../i18n';
 
 interface ExperimentRow {
-  key: string;
+  id: string;
+  groupKey: string;
   name: string;
   tags: string[];
   workflow: string;
@@ -49,6 +50,19 @@ export function ExperimentFilters<T extends ExperimentRow>({
     if (order === 'name') return a.name.localeCompare(b.name);
     return order === 'oldest' ? a.timestamp - b.timestamp : b.timestamp - a.timestamp;
   });
+  const groups = new Map<string, T[]>();
+  const variants = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const keys = variants.get(row.id) ?? new Set<string>();
+    keys.add(row.groupKey);
+    variants.set(row.id, keys);
+  }
+  for (const row of visible) {
+    const copies = groups.get(row.groupKey) ?? [];
+    copies.push(row);
+    groups.set(row.groupKey, copies);
+  }
+  const items = [...groups.values()];
   const select = (field: 'tag' | 'workflow' | 'source' | 'acceptance' | 'evaluation') => {
     const values = new Set(rows.flatMap(row => (field === 'tag' ? row.tags : row[field])));
     // A refresh or edit may remove the last matching record.
@@ -107,14 +121,23 @@ export function ExperimentFilters<T extends ExperimentRow>({
         {!visible.length && <p className="sidebar-notice">{labels.noMatch}</p>}
       </div>
       <ul className="sidebar-list">
-        {visible.map((row, index) => (
-          <li key={row.key}>
-            {group && visible[index - 1]?.workflow !== row.workflow && (
-              <h3 className="sidebar-notice">{row.workflow}</h3>
-            )}
-            {children(row)}
-          </li>
-        ))}
+        {items.map((copies, index) => {
+          const [row] = copies;
+          return (
+            <li key={row.groupKey}>
+              {group && items[index - 1]?.[0].workflow !== row.workflow && (
+                <h3 className="sidebar-notice">{row.workflow}</h3>
+              )}
+              {(variants.get(row.id)?.size ?? 0) > 1 && <p className="sidebar-notice">{labels.conflict}</p>}
+              {copies.length > 1 && (
+                <strong className="sidebar-notice">
+                  {labels.source} · {copies.map(item => item.source).join(' / ')}
+                </strong>
+              )}
+              {copies.map(children)}
+            </li>
+          );
+        })}
       </ul>
     </>
   );

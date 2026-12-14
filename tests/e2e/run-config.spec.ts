@@ -793,6 +793,18 @@ test.describe('run configuration', () => {
           const reportBlob = git(bare, 'rev-parse', ref + ':report.json');
           const snapshot = git(bare, 'rev-parse', ref + '^');
           await share.getByRole('button', { name: '完成', exact: true }).click();
+          await window.getByRole('button', { name: '实验', exact: true }).click();
+          const refresh = window.getByRole('button', { name: '刷新实验' });
+          await refresh.click();
+          const saved = window.getByRole('listitem').filter({ hasText: '本地记录' });
+          await expect(saved).toContainText('sharing');
+          const teamTip = git(bare, 'rev-parse', ref);
+          git(bare, 'update-ref', '-d', ref);
+          await refresh.click();
+          await expect(refresh).toBeEnabled();
+          await expect(saved).toHaveCount(1);
+          await expect(saved).not.toContainText('sharing');
+          git(bare, 'update-ref', ref, teamTip);
           await window.getByRole('button', { name: '版本', exact: true }).click();
           await window.getByRole('button', { name: '获取远端更新' }).click();
           await window.getByRole('button', { name: '团队实验', exact: true }).click();
@@ -998,6 +1010,23 @@ test.describe('run configuration', () => {
       expect(
         await search.evaluate(node => node.closest('aside')!.scrollWidth <= node.closest('aside')!.clientWidth),
       ).toBe(true);
+      const report = JSON.parse(git('show', 'HEAD:report.json'));
+      git('switch', '-q', '-c', 'experiments/' + report.id.slice(0, 12), sourceCommit);
+      git('commit', '--allow-empty', '-qm', 'alternative snapshot');
+      report.snapshotCommit = git('rev-parse', 'HEAD');
+      git('rm', workflowPath);
+      await fs.writeFile(path.join(project, 'report.json'), JSON.stringify(report));
+      git('add', 'report.json');
+      git('commit', '-qm', 'alternative report');
+      await search.fill('');
+      await window.getByRole('button', { name: '刷新实验' }).click();
+      await expect(rows).toHaveCount(3);
+      const alternative = rows.filter({ hasText: report.snapshotCommit.slice(0, 12) });
+      await expect(alternative).not.toContainText('Baseline');
+      await alternative.click();
+      await expect(details).toContainText(report.snapshotCommit.slice(0, 12));
+      await expect(details).not.toContainText('Review baseline');
+      await expect(window.getByText(/同一实验的版本或快照不一致/)).toHaveCount(2);
     } finally {
       remote('remove', 'archive');
       await fs.rm(project, { recursive: true, force: true });

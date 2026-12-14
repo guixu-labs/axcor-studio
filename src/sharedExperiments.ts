@@ -342,14 +342,15 @@ export async function listSharedExperiments(root: string, remote: string) {
   const refs = await listFetchedProjectGitRefs(root, remote);
   const records: SharedExperiment[] = [];
   const unreadable: string[] = [];
-  const names = new Set(refs.filter(ref => ref.kind === 'remote-branch').map(ref => ref.name));
+  const seen = new Set<string>();
   for (const ref of refs) {
     if (ref.kind !== 'remote-branch' || !ref.name.startsWith(branchPrefix)) continue;
     const id = ref.name.slice(branchPrefix.length);
     if (!experimentId.test(id) && !shortExperimentId.test(id)) continue;
     try {
       const record = await readSharedExperiment(root, id, ref.commit);
-      if (id === record.report.id || !names.has(branchPrefix + record.report.id)) records.push(record);
+      if (!seen.has(record.tip)) records.push(record);
+      seen.add(record.tip);
     } catch {
       unreadable.push(id);
     }
@@ -360,7 +361,8 @@ export async function listSharedExperiments(root: string, remote: string) {
 export async function getFetchedSharedExperiment(root: string, remote: string, id: string, tip: string) {
   await assertProjectGitRemote(root, remote);
   const refs = await listFetchedProjectGitRefs(root, remote);
-  if (fetchedExperiment(refs, id)?.commit !== tip) {
+  const names = experimentBranches(id);
+  if (!refs.some(ref => ref.kind === 'remote-branch' && names.includes(ref.name) && ref.commit === tip)) {
     throw new Error('The shared experiment changed. Refresh remote updates and open it again.');
   }
   return readSharedExperiment(root, id, tip);
