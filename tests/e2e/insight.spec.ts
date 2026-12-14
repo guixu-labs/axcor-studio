@@ -687,6 +687,9 @@ test('experiment keeps 78 after review until a successful explicit update', asyn
     await expect(page.getByRole('region', { name: '评分摘要' })).toContainText('总分 84');
     await button('实验').click();
     const row = page.locator('.version-experiment-row');
+    await page.getByText('筛选与排序', { exact: true }).click();
+    const filter = page.getByLabel('评测状态');
+    await filter.selectOption({ label: '规则评分' });
     await expect(row).toContainText('规则评分 78');
     await row.click();
     const report = page.locator('.experiment-report:visible');
@@ -703,6 +706,8 @@ test('experiment keeps 78 after review until a successful explicit update', asyn
     graph.reviewError = false;
     await button('更新评分快照').click();
     await expect(report).toContainText('总分 84');
+    await expect(row).toHaveCount(0);
+    await filter.selectOption({ label: '模型评审 · 已完成' });
     await expect(row).toContainText('总分 84');
   } finally {
     await app.close();
