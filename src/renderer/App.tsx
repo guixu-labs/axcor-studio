@@ -140,7 +140,7 @@ export default function App(): JSX.Element {
     setScoreRevision(r => r + 1);
     if (!contentTabs.some(tab => tab.kind === 'localExperiment')) return;
     const scope = generation.current;
-    const records = await window.executionBackend.listLocalExperiments();
+    const records = await window.executionBackend.listLocalExperiments(workspace?.kind === 'ssh');
     if (scope !== generation.current || changingWorkspace.current) return;
     setContentTabs(previous =>
       previous.map(tab => {
@@ -1508,6 +1508,8 @@ export default function App(): JSX.Element {
                   aria-label={tab.record.executionEnvironment ? t.catalog.remote : t.catalog.personal}
                 >
                   <LocalExperimentDetails
+                    offline={disconnected}
+                    active={activeTabKey === tabKey(tab)}
                     scoreAction={
                       original?.graphRun && workspace && !disconnected
                         ? async update => {

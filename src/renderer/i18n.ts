@@ -43,6 +43,9 @@ export interface Messages {
     openRun: string;
     noRun: string;
     teamRun: string;
+    offline: string;
+    cached: string;
+    synced: string;
     scoreMissing: string;
     refresh: string;
     tree: string;
@@ -744,6 +747,9 @@ export const messages: Record<LocaleId, Messages> = {
       openRun: '打开原运行',
       noRun: '当前工作区的运行历史中找不到原运行。',
       teamRun: '团队报告不含原运行，请通过 Insight 查看已上传的会话。',
+      offline: '离线，仅显示已同步的摘要、版本和评分。重新连接后可查看完整产物。',
+      cached: '离线实验摘要',
+      synced: '最近成功同步',
       scoreMissing: '评分 · 未记录',
       refresh: '刷新实验',
       tree: '文件树已保存，尚未创建快照提交',
@@ -1254,6 +1260,9 @@ export const messages: Record<LocaleId, Messages> = {
       openRun: 'Open original run',
       noRun: 'Original run not found in this workspace history.',
       teamRun: 'Team reports omit the original run. Open uploaded sessions in Insight.',
+      offline: 'Offline. Only synced summaries, versions and scores are available. Reconnect to view artifacts.',
+      cached: 'Offline experiment summaries',
+      synced: 'Last successful sync',
       scoreMissing: 'Score · Not recorded',
       refresh: 'Refresh experiments',
       tree: 'File tree saved without a snapshot commit',

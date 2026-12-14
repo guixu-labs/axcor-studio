@@ -76,6 +76,12 @@ test(
     assert.match(report.changes[0].diff, /\+output/);
     assert.equal(report.sourceCommit, source);
     assert.equal(request('list').length, 1);
+    const [summary] = request('list', { summariesOnly: true });
+    assert.equal(summary.sourceCommit, source);
+    assert.deepEqual(summary.summary, { artifacts: 1, status: 'passed' });
+    assert.equal(summary.test, undefined);
+    assert.equal(summary.changes, undefined);
+    assert.equal(request('list', { environment: 'docker', summariesOnly: true })[0].scoreSnapshot.total, 84);
     assert.equal(request('read', { scope: 'another' }), null);
     assert.throws(
       () => request('commit', { experimentId: manual.experimentId, message: 'wrong environment' }),

@@ -106,6 +106,24 @@ def collect(file, lock, data):
         lock.close()
 
 
+def experiment_summary(report):
+    fields = ('workspaceRoot', 'executionEnvironment', 'runId', 'runCreatedAt', 'experimentId',
+              'state', 'baselineAt', 'workflowPath', 'sourceCommit', 'snapshotTree', 'outcome', 'manual')
+    result = {name: report[name] for name in fields if name in report}
+    snapshot = report.get('experiment', {})
+    if snapshot.get('state') in ('committed', 'ready'):
+        result['experiment'] = snapshot
+    summary = result['summary'] = {}
+    if 'changes' in report:
+        summary['artifacts'] = len(report['changes']) + len(report.get('standaloneLogs', []))
+    if 'test' in report:
+        test = report['test']
+        summary['status'] = 'unconfigured' if test.get('reason') == 'unconfigured' else test['status']
+    if 'scoreSnapshot' in report:
+        result['scoreSnapshot'] = report['scoreSnapshot']
+    return result
+
+
 def experiment(root, request):
     operation = request['operation']
     environment = request['environment']
@@ -159,7 +177,8 @@ def experiment(root, request):
                     results.append(dict(runId=report['runId'], runCreatedAt=report['runCreatedAt'],
                                         directory=data['directory'], outcome=report.get('outcome')))
             elif report['state'] in ('ready', 'incomplete'):
-                results.append(with_score(report, entry))
+                with_score(report, entry)
+                results.append(experiment_summary(report) if request.get('summariesOnly') else report)
         return results
 
     if operation == 'prepare':
