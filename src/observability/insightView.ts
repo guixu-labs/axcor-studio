@@ -13,7 +13,12 @@ export interface InsightTarget {
   ensureReady(onStarting?: () => void): Promise<void>;
 }
 
-export const localInsightTarget: InsightTarget = { url: insightBaseUrl, ensureReady: ensureInsightRunning };
+export const localInsightTarget: InsightTarget = {
+  get url() {
+    return insightBaseUrl;
+  },
+  ensureReady: ensureInsightRunning,
+};
 
 let insightView: WebContentsView | null = null;
 let insightVisible = false;
@@ -55,12 +60,12 @@ export async function showInsight(
 ): Promise<void> {
   const view = ensureView();
   const request = ++requestId;
-  const url = target.url + (path.startsWith('/') ? path : '/' + path);
   insightDark = isDark;
   insightVisible = true;
   view.setBounds(bounds);
   try {
     await target.ensureReady();
+    const url = target.url + (path.startsWith('/') ? path : '/' + path);
     if (request !== requestId) return;
     if (view.webContents.getURL() !== url || view.webContents.isLoadingMainFrame()) {
       view.setVisible(false);

@@ -258,12 +258,22 @@ app.whenReady().then(() => {
   });
 });
 
-app.on('before-quit', () => {
+process.on('SIGTERM', () => app.quit());
+process.on('SIGINT', () => app.quit());
+
+let servicesStopped = false;
+app.on('before-quit', event => {
+  if (servicesStopped) return;
+  event.preventDefault();
+  if (quitting) return;
   quitting = true;
   workspaces.close();
   stopAllExecutionPolls();
-  stopExecutionBackendIfStarted();
-  stopInsightIfStarted();
+  void Promise.allSettled([stopExecutionBackendIfStarted(true), stopInsightIfStarted()]).then(results => {
+    for (const result of results) if (result.status === 'rejected') console.error(result.reason);
+    servicesStopped = true;
+    app.quit();
+  });
 });
 
 app.on('window-all-closed', () => {

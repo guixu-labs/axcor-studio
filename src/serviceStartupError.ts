@@ -21,11 +21,7 @@ export function serviceExitError(
   signal: NodeJS.Signals | null,
   stderr: string,
 ): ServiceStartupError {
-  const detail = stderr
-    .trim()
-    .split(/\r?\n/)
-    .filter(line => line.trim())
-    .at(-1);
+  const detail = stderr.trim();
   const status = signal ?? (code === null ? '' : 'exit ' + code);
   return new ServiceStartupError('exited', [status, detail].filter(Boolean).join(' · '));
 }

@@ -94,6 +94,10 @@ body.startup-window {
 }
 .startup-services small {
   grid-column: 2 / -1;
+  max-height: 6em;
+  overflow: auto;
+  white-space: pre-wrap;
+  user-select: text;
   color: #ffb1b9;
   overflow-wrap: anywhere;
 }
