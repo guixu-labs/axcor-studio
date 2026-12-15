@@ -3583,3 +3583,70 @@ h3.settings-field-title {
   font-size: 0.75rem;
   color: var(--muted);
 }
+.agent-inline {
+  padding: 4px 7px;
+  font-size: 0.75rem;
+  background: transparent;
+  color: color-mix(in srgb, var(--accent) 72%, var(--text));
+  white-space: nowrap;
+}
+.agent-markdown {
+  line-height: 1.65;
+  margin: 0 0 16px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.agent-markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1.04em;
+  margin: 14px 0 6px;
+}
+.agent-markdown :is(p, ol, ul, blockquote, pre, table) {
+  margin: 8px 0;
+  white-space: normal;
+}
+.agent-markdown :is(ol, ul) {
+  padding-left: 1.5em;
+}
+.agent-markdown li + li {
+  margin-top: 4px;
+}
+.agent-markdown blockquote {
+  padding-left: 10px;
+  border-left: 3px solid var(--accent);
+  color: var(--muted);
+}
+.agent-markdown pre,
+.agent-markdown code {
+  background: var(--surface-3);
+  border-radius: 4px;
+  font-size: 0.75rem;
+  padding: 2px 4px;
+}
+.agent-markdown pre {
+  padding: 10px;
+  overflow: auto;
+  white-space: pre;
+}
+.agent-markdown pre code {
+  padding: 0;
+}
+.agent-markdown table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+  border-radius: 6px;
+  font-size: 0.75rem;
+}
+.agent-markdown :is(th, td) {
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  text-align: left;
+  min-width: 5em;
+  overflow-wrap: break-word;
+}
+.agent-markdown th {
+  background: var(--surface-3);
+}
+.agent-markdown td {
+  background: var(--surface-2);
+}

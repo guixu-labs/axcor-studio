@@ -1,6 +1,11 @@
 import type { AgentEvent, ToolValue, ToolOutcome, ToolError, ToolFailure } from '../shared/ideAgent';
 import type { AgentChunk } from './ideAgentModel';
 
+export class IncompleteReply extends Error {
+  constructor(readonly history: unknown[][]) {
+    super('limit');
+  }
+}
 type Call = Extract<AgentChunk, { type: 'tool' }>;
 export interface AgentTool {
   name: string;
@@ -111,13 +116,24 @@ async function loop(prompt: string, turn: Turn) {
     let finished = false;
     const calls: Call[] = [];
     let content = '';
+    const incomplete = () => {
+      if (!content.trim()) throw Error('limit');
+      // Keep only completed tool exchanges and visible text, never a partial tool call.
+      throw new IncompleteReply([...history, [...messages, { role: 'assistant', content }]]);
+    };
     for await (const chunk of stream([...context, ...history.flat(), ...messages], definitions, signal)) {
       check();
       if (finished) throw Error('protocol');
+      if (chunk.type === 'truncated') incomplete();
       if (chunk.type === 'done') finished = true;
       if (chunk.type === 'text') {
+        if (output + chunk.text.length > 16000) {
+          const text = chunk.text.slice(0, 16000 - output).replace(/[\uD800-\uDBFF]$/, '');
+          if (text) emit({ type: 'text', text });
+          content += text;
+          incomplete();
+        }
         output += chunk.text.length;
-        if (output > 16000) throw Error('limit');
         content += chunk.text;
         emit(chunk);
       }

@@ -28,7 +28,7 @@ export type AgentRequest = {
   displayedRunIds?: string[];
   workflow?: string;
 };
-export type TurnStatus = AgentFailure | 'done' | 'cancelled' | 'limit' | 'busy' | 'duplicate';
+export type TurnStatus = AgentFailure | 'done' | 'cancelled' | 'limit' | 'busy' | 'duplicate' | 'truncated';
 export interface AgentSettingsBridge {
   decide(id: string, token: string, approved: boolean): Promise<void>;
   invalidate(id: string): Promise<void>;

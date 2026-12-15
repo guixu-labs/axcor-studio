@@ -8,7 +8,7 @@ import { ipcMain, type WebContents, type IpcMainInvokeEvent } from 'electron';
 import type { Workspace } from '../shared/workspace';
 import { isAgentWorkflow, type AgentEvent, type AgentRequest, type TurnStatus } from '../shared/ideAgent';
 import { agentModel } from './ideAgentModel';
-import { runAgentTurn } from './ideAgentTurn';
+import { IncompleteReply, runAgentTurn } from './ideAgentTurn';
 
 export function registerAgent(
   sender: () => WebContents | undefined,
@@ -124,9 +124,16 @@ export function registerAgent(
       });
       if (!current()) return 'cancelled';
       histories.set(target.id, next);
+      // The invoke reply may overtake the last streamed events. Mark their end on the same IPC channel.
+      owner.send('ide-agent:drained', id);
       return 'done';
     } catch (error) {
       if (!current()) return 'cancelled';
+      if (error instanceof IncompleteReply) {
+        histories.set(target.id, error.history);
+        owner.send('ide-agent:drained', id);
+        return 'truncated';
+      }
       if (error instanceof Error) {
         switch (error.message) {
           case 'duplicate':

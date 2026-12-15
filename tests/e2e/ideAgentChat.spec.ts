@@ -97,6 +97,24 @@ test('Agent opens settings, streams replies and tool progress, recovers from int
       res.end();
       return;
     }
+    if (scenario === 'markdown') {
+      const response = '| 项目 | 内容 |\n|---|---|\n| **运行 ID** | `abcd` |\n\n如需再次运行，请查看配置。';
+      for (const content of response) send({ content });
+      send({ content: '\n\n<img src="https://invalid.example/test" onerror="alert(1)">' }, 'stop');
+      res.end('data: [DONE]\n\n');
+      return;
+    }
+    if (scenario === 'length' || scenario === 'early-stop') {
+      send({ content: '如果需要再次运行，' }, scenario === 'length' ? 'length' : 'stop');
+      res.end('data: [DONE]\n\n');
+      return;
+    }
+    if (scenario === 'continue') {
+      const prior = input.messages.at(-2).content;
+      send({ content: prior === '如果需要再次运行，' ? '请打开运行配置。' : '丢失了上文' }, 'stop');
+      res.end('data: [DONE]\n\n');
+      return;
+    }
     if (scenario === 'hang') {
       send({ content: '等待中' });
       return;
@@ -236,6 +254,26 @@ test('Agent opens settings, streams replies and tool progress, recovers from int
     await ask();
     await expect(page.locator('#workbench-error-message')).toContainText('重复');
     await page.locator('.workbench-dialog[open] .workbench-dialog-actions button').click();
+    scenario = 'markdown';
+    await ask('展示表格');
+    await expect(log.locator('table strong')).toHaveText('运行 ID');
+    await expect(log.locator('td code')).toHaveText('abcd');
+    await expect(log).toContainText('如需再次运行，请查看配置。');
+    await expect(button('发送')).toBeVisible();
+    await expect(log.locator('img')).toHaveCount(0);
+    scenario = 'early-stop';
+    await ask('提前停止');
+    await expect(button('继续回答')).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    scenario = 'length';
+    await ask('说明运行方式');
+    await expect(page.locator('#workbench-error-message')).toContainText('输出上限');
+    await page.locator('.workbench-dialog[open] .workbench-dialog-actions button').click();
+    await expect(log).toContainText('如果需要再次运行，');
+    scenario = 'continue';
+    await button('继续回答').click();
+    await expect(log).toContainText('请打开运行配置。');
+    await expect(button('发送')).toBeVisible();
     scenario = 'hang';
     await ask();
     await expect(page.getByRole('log', { name: 'Agent' })).toContainText('等待中');

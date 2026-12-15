@@ -5,7 +5,10 @@ import type { AgentDraft, AgentFailure, AgentSettings } from '../shared/ideAgent
 
 type Model = Pick<AgentFile, 'endpoint' | 'model'> & { key: string };
 export type AgentChunk =
-  { type: 'text'; text: string } | { type: 'tool'; id: string; name: string; arguments: string } | { type: 'done' };
+  | { type: 'text'; text: string }
+  | { type: 'tool'; id: string; name: string; arguments: string }
+  | { type: 'truncated' }
+  | { type: 'done' };
 class ModelError extends Error {
   constructor(readonly code: AgentFailure) {
     super(code);
@@ -126,6 +129,10 @@ async function* chat(
         call.name += name;
         call.arguments += args;
         calls.set(item.index, call);
+      }
+      if (finish_reason === 'length' && !probe) {
+        yield { type: 'truncated' };
+        return;
       }
       finish = finish_reason ?? '';
     }

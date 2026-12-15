@@ -154,7 +154,23 @@ const ideAgent: Window['ideAgent'] = {
   revealKey: endpoint => ipcRenderer.invoke('ide-agent:reveal-key', endpoint),
   decide: (id, token, approved) => ipcRenderer.invoke('ide-agent:decide', id, token, approved),
   invalidate: id => ipcRenderer.invoke('ide-agent:invalidate', id),
-  send: request => ipcRenderer.invoke('ide-agent:send', request),
+  async send(request) {
+    let drained!: () => void;
+    const complete = new Promise<void>(resolve => {
+      drained = resolve;
+    });
+    const onEnd = (_: Electron.IpcRendererEvent, id: string) => {
+      if (id === request.id) drained();
+    };
+    ipcRenderer.on('ide-agent:drained', onEnd);
+    try {
+      const status = await ipcRenderer.invoke('ide-agent:send', request);
+      if (status === 'done' || status === 'truncated') await complete;
+      return status;
+    } finally {
+      ipcRenderer.removeListener('ide-agent:drained', onEnd);
+    }
+  },
   stop: id => ipcRenderer.invoke('ide-agent:stop', id),
   subscribe(listener) {
     const handler = (_: Electron.IpcRendererEvent, ...args: Parameters<typeof listener>) => listener(...args);

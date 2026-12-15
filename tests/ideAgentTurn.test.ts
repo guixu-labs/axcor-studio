@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runAgentTurn, type AgentTool } from '../src/main/ideAgentTurn';
+import { IncompleteReply, runAgentTurn, type AgentTool } from '../src/main/ideAgentTurn';
 import type { AgentChunk } from '../src/main/ideAgentModel';
 
 const done = { type: 'done' } as const;
@@ -157,4 +157,26 @@ test('turn sends current references without source or connection data', async ()
   const current = JSON.stringify(requests[1]);
   for (const value of ['demo', 'docker', 'two.yaml', 'first']) assert.ok(current.includes(value));
   assert.doesNotMatch(current, /one.yaml|secret|source|node output/);
+});
+
+test('truncated answers retain completed exchanges and never execute incomplete tools', async () => {
+  const { options, events } = fixture([
+    [call('a'), done],
+    [{ type: 'text', text: 'partial' }, call('b'), { type: 'truncated' }],
+  ]);
+  await assert.rejects(runAgentTurn('show runs', options), error => {
+    assert.ok(error instanceof IncompleteReply);
+    const turn = error.history.at(-1)!;
+    assert.deepEqual(turn.at(-1), { role: 'assistant', content: 'partial' });
+    assert.equal((turn.at(-2) as { tool_call_id: string }).tool_call_id, 'a');
+    return true;
+  });
+  assert.doesNotMatch(JSON.stringify(events), /"id":"b"/);
+});
+test('a chunk crossing the text budget keeps its visible prefix', async () => {
+  const { options, events } = fixture([
+    [{ type: 'text', text: 'a'.repeat(15998) }, { type: 'text', text: '完整后续' }, done],
+  ]);
+  await assert.rejects(runAgentTurn('long', options), IncompleteReply);
+  assert.deepEqual(events.at(-1), { type: 'text', text: '完整' });
 });

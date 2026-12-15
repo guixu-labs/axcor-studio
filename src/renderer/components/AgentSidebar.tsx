@@ -1,3 +1,4 @@
+import { AgentMarkdown } from './AgentMarkdown';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   isAgentWorkflow,
@@ -155,6 +156,9 @@ export function useAgentChat(
       protocol: english
         ? 'Reply interrupted or invalid. Check the model and retry.'
         : '回答中断或格式无效，请检查模型后重试。',
+      truncated: english
+        ? 'The reply reached the output limit. Select Continue answer to resume.'
+        : '回复达到输出上限，内容未完成。可点击「继续回答」。',
       duplicate: english ? 'Duplicate tool call. Retry the request.' : '模型重复调用工具，请重新提问。',
       limit: english ? 'Turn limit reached. Shorten your request.' : '已达到回合或内容上限，请缩短问题后重试。',
       timeout: english ? 'Turn timed out after 90 seconds. Try again.' : '本次对话超过 90 秒，请重试。',
@@ -229,6 +233,10 @@ export function AgentSidebar({
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [chat.lines, chat.review, model]);
   const working = chat.status === 'working';
+  const last = chat.lines.at(-1);
+  const canContinue =
+    chat.status === 'truncated' ||
+    (chat.status === 'done' && last?.type === 'text' && /[,，、：:]\s*$/.test(last.text));
   const status = english
     ? { working: 'Thinking…', done: 'Complete', cancelled: 'Cancelled', idle: '', failed: 'Failed' }
     : { working: '思考中…', done: '已完成', cancelled: '已取消', idle: '', failed: '失败' };
@@ -242,9 +250,13 @@ export function AgentSidebar({
     ? english
       ? 'Awaiting approval'
       : '等待确认'
-    : chat.status in status
-      ? status[chat.status as keyof typeof status]
-      : status.failed;
+    : chat.status === 'truncated'
+      ? english
+        ? 'Incomplete'
+        : '未完成'
+      : chat.status in status
+        ? status[chat.status as keyof typeof status]
+        : status.failed;
   return (
     <aside className="agent-sidebar" aria-label="IDE Agent">
       <div className="agent-heading">
@@ -319,7 +331,8 @@ export function AgentSidebar({
               </button>
             );
           }
-          if (line.type === 'text' || line.type === 'user')
+          if (line.type === 'text') return <AgentMarkdown key={index} text={line.text} />;
+          if (line.type === 'user')
             return (
               <p key={index} className={line.type}>
                 {line.text}
@@ -339,6 +352,20 @@ export function AgentSidebar({
           }
           return <ToolProgress key={index} line={line} english={english} waiting={!!chat.review} />;
         })}
+        {canContinue && (
+          <button
+            className="agent-inline"
+            onClick={() =>
+              chat.send(
+                english
+                  ? 'Continue the previous answer without repeating any operations.'
+                  : '请接着上次的回答继续说明，不要重复执行操作。',
+              )
+            }
+          >
+            {english ? 'Continue answer' : '继续回答'}
+          </button>
+        )}
         {chat.review && (
           <Approval key={chat.review.token} review={chat.review} english={english} decide={chat.decide} />
         )}
