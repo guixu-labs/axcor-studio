@@ -244,7 +244,7 @@ export async function startSessionRun(input: CreateRunInput, onAccepted?: (id: s
   });
 }
 
-export async function listRuns(lookup?: WorkflowVersionLookup): Promise<Run[]> {
+export async function listRuns(lookup?: WorkflowVersionLookup, directories?: Map<Run, string>): Promise<Run[]> {
   const context = requests.signal;
   const [runsResponse, sessions] = await Promise.all([
     backendRequest<BackendRunListResponse>('GET', '/api/v1/runs'),
@@ -254,7 +254,16 @@ export async function listRuns(lookup?: WorkflowVersionLookup): Promise<Run[]> {
   for (const session of sessions) sessionRunIds.add(session.id);
   const runs = await Promise.all(runsResponse.runs.map(record => mapRecordedRun(record, lookup)));
   context.throwIfAborted();
-  return [...runs, ...sessions.map(mapSession)];
+  const standalone = sessions.map(mapSession);
+  if (directories) {
+    runsResponse.runs.forEach((record, i) => {
+      if (record.work_dir) directories.set(runs[i], record.work_dir);
+    });
+    sessions.forEach((session, i) => {
+      if (session.project_dir && !session.run_id) directories.set(standalone[i], session.project_dir);
+    });
+  }
+  return [...runs, ...standalone];
 }
 
 export async function getRunGraph(runId: string): Promise<GraphSnapshot> {

@@ -1,10 +1,41 @@
+import { artifactKind } from '../workbench/artifacts';
+import { ExperimentScore, scoreLabel } from './ExperimentScore';
+import { ExperimentNotes, localRunTime } from './ExperimentNotes';
 import { useEffect, useId, useRef, useState } from 'react';
-import type { ExperimentSharePreview, SharedExperiment } from '../../shared/sharedExperiment';
+import type {
+  ExperimentSharePreview,
+  SharedExperiment,
+  ExperimentInsightOpenResult,
+} from '../../shared/sharedExperiment';
 import type { Workspace } from '../../shared/workspace';
 import type { Messages } from '../i18n';
 import { ExperimentInsight } from './ExperimentInsight';
-import { acceptanceStatus, EvidenceTests } from './EvidenceTests';
+import { conclusionText, experimentNotes } from './ExperimentNotes';
+import type { LocalExperiment } from '../../shared/runEvidence';
+import type { PublicNotes } from '../../shared/sharedExperiment';
 import { useReportError } from './WorkbenchErrorDialog';
+
+export function teamEnvironment(record: SharedExperiment, messages: Messages) {
+  const kind = record.report.executionEnvironment;
+  return kind === 'local'
+    ? messages.catalog.local
+    : kind === 'ssh'
+      ? 'SSH'
+      : kind === 'docker'
+        ? 'Docker'
+        : messages.catalog.missing;
+}
+
+export function scorePath(
+  { path, status }: ExperimentInsightOpenResult,
+  id: string,
+  labels: Messages['experimentInsight'],
+) {
+  if (status === 'available' && path === '/run/' + encodeURIComponent(id) + '?tab=score') return path;
+  if (status === 'not-uploaded') throw new Error(labels.absentScore);
+  if (status === 'unauthorized') throw new Error(labels.deniedScore);
+  throw new Error(labels.unavailableScore);
+}
 
 function SnapshotFile({
   path,
@@ -15,7 +46,8 @@ function SnapshotFile({
   onRead: (path: string) => Promise<string | undefined>;
   messages: Messages;
 }): JSX.Element {
-  const [state, setState] = useState<{ text?: string; error?: string }>();
+  const reportError = useReportError();
+  const [state, setState] = useState<{ text?: string }>();
   const [loading, setLoading] = useState(false);
   return (
     <details
@@ -26,7 +58,7 @@ function SnapshotFile({
           .then(
             text => setState({ text }),
             error => {
-              setState({ error: errorMessage(error, messages) });
+              reportError(errorMessage(error, messages));
             },
           )
           .finally(() => setLoading(false));
@@ -34,9 +66,7 @@ function SnapshotFile({
     >
       <summary>{path}</summary>
       {loading && <p role="status">{messages.sharedExperiment.loading}</p>}
-      {state?.error && <p role="alert">{state.error}</p>}
       {state &&
-        !state.error &&
         (state.text !== undefined ? (
           <pre className="evidence-payload">{state.text}</pre>
         ) : (
@@ -46,13 +76,7 @@ function SnapshotFile({
   );
 }
 
-function localRunTime(timestamp: string): string {
-  const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) return timestamp;
-  return date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-}
-
-function CommitReference({ commit, copyLabel }: { commit: string; copyLabel: string }): JSX.Element {
+export function CommitReference({ commit, copyLabel }: { commit: string; copyLabel: string }): JSX.Element {
   const reportError = useReportError();
   return (
     <button
@@ -71,15 +95,21 @@ function CommitReference({ commit, copyLabel }: { commit: string; copyLabel: str
 }
 
 function ExperimentContents({
+  tab = 0,
   record,
   messages,
   onRead,
 }: {
+  tab?: number;
   record: Pick<SharedExperiment, 'report' | 'changes' | 'snapshotLogs'>;
   messages: Messages;
   onRead?: (path: string) => Promise<string | undefined>;
 }): JSX.Element {
   const { report, changes, snapshotLogs } = record;
+  const zh = messages.experiments === '实验';
+  const headings = zh
+    ? ['业务产物', '源码与其他变更', '运行配置', '内部文件']
+    : ['Deliverables', 'Source and other changes', 'Configuration', 'Internal files'];
   const labels = messages.sharedExperiment;
   const revision = (commit: string) =>
     onRead ? <CommitReference commit={commit} copyLabel={messages.versionPage.copyCommit} /> : <code>{commit}</code>;
@@ -87,47 +117,64 @@ function ExperimentContents({
     onRead && canRead ? <SnapshotFile path={path} messages={messages} onRead={onRead} /> : path;
   return (
     <>
-      <dl className="shared-experiment-metadata">
-        <dt>{labels.run}</dt>
-        <dd>
-          <code>{report.runId}</code>
-        </dd>
-        <dt>{labels.runCreated}</dt>
-        <dd>
-          <time dateTime={report.runCreatedAt} title={report.runCreatedAt}>
-            {localRunTime(report.runCreatedAt)}
-          </time>
-        </dd>
-        {report.workflowPath && (
-          <>
-            <dt>{labels.workflowFile}</dt>
-            <dd>{report.workflowPath}</dd>
-          </>
-        )}
-        <dt>{labels.version}</dt>
-        <dd>{revision(report.sourceCommit)}</dd>
-        <dt>{labels.snapshot}</dt>
-        <dd>{revision(report.snapshotCommit)}</dd>
-      </dl>
-      <EvidenceTests test={report.test} labels={messages.evidence} />
-      <h3>
-        {messages.evidence.files} <small>{changes.length}</small>
-      </h3>
-      {changes.length ? (
-        <ul className="experiment-files">
-          {changes.map(({ path, kind }) => (
-            <li key={path}>
-              <span className="experiment-file-status" data-kind={kind}>
-                {messages.evidence.fileChange[kind]}
-              </span>
-              {fileRow(path, kind !== 'deleted')}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p>{labels.noChanges}</p>
+      {(tab === 0 || tab === 3) && (
+        <dl className="shared-experiment-metadata">
+          <dt>{labels.run}</dt>
+          <dd>
+            <code>{report.runId}</code>
+          </dd>
+          <dt>{labels.runCreated}</dt>
+          <dd>
+            <time dateTime={report.runCreatedAt} title={report.runCreatedAt}>
+              {localRunTime(report.runCreatedAt)}
+            </time>
+          </dd>
+          {(report.workflowPath || onRead) && (
+            <>
+              <dt>{labels.workflowFile}</dt>
+              <dd>{report.workflowPath || messages.catalog.missing}</dd>
+            </>
+          )}
+          <dt>{labels.version}</dt>
+          <dd>{revision(report.sourceCommit)}</dd>
+          <dt>{labels.snapshot}</dt>
+          <dd>{revision(report.snapshotCommit)}</dd>
+        </dl>
       )}
-      {snapshotLogs.length > 0 && (
+      {(tab === 0 || tab === 2) && (
+        <>
+          <h3>
+            {messages.evidence.files} <small>{changes.length}</small>
+          </h3>
+          {changes.length ? (
+            (['deliverable', 'source', 'config', 'internal'] as const).map((kind, i) => {
+              const files = changes.filter(file => artifactKind(file, report.artifacts) === kind);
+              return (
+                files.length > 0 && (
+                  <details key={kind} className="artifact-section" open={!onRead || i < 2}>
+                    <summary>
+                      {headings[i]} · {files.length}
+                    </summary>
+                    <ul className="experiment-files">
+                      {files.map(({ path, kind }) => (
+                        <li key={path}>
+                          <span className="experiment-file-status" data-kind={kind}>
+                            {messages.evidence.fileChange[kind]}
+                          </span>
+                          {fileRow(path, kind !== 'deleted')}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )
+              );
+            })
+          ) : (
+            <p>{labels.noChanges}</p>
+          )}
+        </>
+      )}
+      {(tab === 0 || tab === 4) && snapshotLogs.length > 0 && (
         <>
           <h3>{labels.snapshotLogs}</h3>
           <ul>
@@ -137,7 +184,7 @@ function ExperimentContents({
           </ul>
         </>
       )}
-      {report.standaloneLogs.length > 0 && (
+      {(tab === 0 || tab === 4) && report.standaloneLogs.length > 0 && (
         <>
           <h3>{labels.publishedLogs}</h3>
           {report.standaloneLogs.map(log => (
@@ -169,12 +216,16 @@ function errorMessage(error: unknown, messages: Messages): string {
 }
 
 export function ShareExperimentButton({
+  source,
   runId,
   createdAt,
+  experimentId,
   messages,
 }: {
   runId: string;
   createdAt: string;
+  experimentId?: string;
+  source?: LocalExperiment;
   messages: Messages;
 }): JSX.Element {
   const labels = messages.sharedExperiment;
@@ -182,6 +233,7 @@ export function ShareExperimentButton({
   const heading = useId();
   const [remoteNames, setRemoteNames] = useState<string[]>([]);
   const [remote, setRemote] = useState('');
+  const [publicNotes, setNotes] = useState<PublicNotes>();
   const [preview, setPreview] = useState<ExperimentSharePreview>();
   const [logs, setLogs] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
@@ -210,13 +262,28 @@ export function ShareExperimentButton({
     try {
       if (preview) {
         setResult(
-          await window.executionBackend.shareExperiment(runId, createdAt, remote, {
-            fingerprint: preview.fingerprint,
-            logs,
-          }),
+          await window.executionBackend.shareExperiment(
+            runId,
+            createdAt,
+            remote,
+            {
+              fingerprint: preview.fingerprint,
+              publicNotes,
+              artifacts: source?.artifacts,
+              logs,
+            },
+            experimentId,
+          ),
         );
       } else {
-        setPreview(await window.executionBackend.previewExperiment(runId, createdAt, remote));
+        if (source) {
+          const { name, tags, purpose, explanation, conclusion } = experimentNotes(
+            source.projectIdentity ?? source.workspaceRoot,
+            source,
+          );
+          setNotes({ name, tags, purpose, explanation, conclusion });
+        }
+        setPreview(await window.executionBackend.previewExperiment(runId, createdAt, remote, experimentId));
       }
     } catch (error) {
       setError(errorMessage(error, messages));
@@ -269,7 +336,27 @@ export function ShareExperimentButton({
             ) : (
               !pending && !error && <p>{labels.noRemote}</p>
             )}
-            {preview && <ExperimentContents record={preview} messages={messages} />}
+            {preview && (
+              <>
+                {publicNotes && (
+                  <section className="share-notes">
+                    <strong>{publicNotes.name}</strong>
+                    <p>{publicNotes.purpose}</p>
+                    <p>
+                      {conclusionText(publicNotes.conclusion, messages)} {publicNotes.explanation}
+                    </p>
+                    <p>{publicNotes.tags.join(' · ')}</p>
+                  </section>
+                )}
+                {source?.artifacts && <pre>{JSON.stringify(source.artifacts, null, 2)}</pre>}
+                {preview.report.scoreSnapshot ? (
+                  <ExperimentScore snapshot={preview.report.scoreSnapshot} messages={messages} />
+                ) : (
+                  <p>{messages.catalog.scoreMissing}</p>
+                )}
+                <ExperimentContents record={preview} messages={messages} />
+              </>
+            )}
             {preview && preview.optionalLogs.length > 0 && (
               <fieldset>
                 <legend>{labels.optionalLogs}</legend>
@@ -353,9 +440,13 @@ export function SharedExperimentsSection({
 }): JSX.Element {
   const labels = messages.sharedExperiment;
   const reportError = useReportError();
-  const [result, setResult] = useState<{ refresh: object; records: SharedExperiment[]; unreadable: string[] }>();
-  const [selectedId, setSelectedId] = useState<string>();
-  const selected = result?.records.find(record => record.report.id === selectedId);
+  const [result, setResult] = useState<{
+    refresh: object;
+    records: SharedExperiment[];
+    unreadable: { id: string; reason: string }[];
+  }>();
+  const [selectedTip, setSelectedTip] = useState<string>();
+  const selected = result?.records.find(record => record.tip === selectedTip);
   const refreshing = result?.refresh !== refresh;
   useEffect(() => {
     let current = true;
@@ -388,21 +479,19 @@ export function SharedExperimentsSection({
         )}
         <ul className="sidebar-list">
           {result?.records.map(record => (
-            <li key={record.report.id}>
+            <li key={record.tip}>
               <button
                 type="button"
                 className="version-experiment-row"
                 aria-label={sharedExperimentName(record)}
-                aria-pressed={selectedId === record.report.id}
+                aria-pressed={selectedTip === record.tip}
                 disabled={disabled || refreshing}
-                onClick={() => setSelectedId(record.report.id)}
+                onClick={() => setSelectedTip(record.tip)}
               >
                 <strong>{sharedExperimentName(record)}</strong>
                 <small>{localRunTime(record.report.runCreatedAt)}</small>
                 <small className="experiment-row-status">
-                  <span>
-                    {messages.evidence.tests} · {acceptanceStatus(record.report.test, messages.evidence)}
-                  </span>
+                  <span>{scoreLabel(record.report.scoreSnapshot, messages)}</span>
                   <code title={labels.version + ' · ' + record.report.sourceCommit}>
                     {record.report.sourceCommit.slice(0, 8)}
                   </code>
@@ -410,9 +499,9 @@ export function SharedExperimentsSection({
               </button>
             </li>
           ))}
-          {result?.unreadable.map(id => (
+          {result?.unreadable.map(({ id, reason }) => (
             <li className="sidebar-notice" key={id}>
-              {labels.unreadable} · {id.slice(0, 12)}
+              {labels.unreadable} · {id.slice(0, 12)} · {reason}
             </li>
           ))}
         </ul>
@@ -434,6 +523,7 @@ export function SharedExperimentsSection({
 }
 
 export function SharedExperimentDetails({
+  replay,
   workspaceId,
   remote,
   record,
@@ -446,6 +536,7 @@ export function SharedExperimentDetails({
   remote: string;
   record: SharedExperiment;
   messages: Messages;
+  replay?: (original: boolean) => Promise<void>;
   checkout: (id: string, tip: string) => Promise<void>;
   openInsight: (path: string) => void;
   onUpdate: (record: SharedExperiment) => void;
@@ -453,6 +544,47 @@ export function SharedExperimentDetails({
   const labels = messages.sharedExperiment;
   const reportError = useReportError();
   const [pending, setPending] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const insight = messages.experimentInsight;
+  const current = useRef(record.tip);
+  useEffect(() => {
+    current.current = record.tip;
+    return () => {
+      current.current = '';
+    };
+  }, [record.tip]);
+  const openScore = async () => {
+    setOpening(true);
+    try {
+      const result = await window.executionBackend.openExperimentInsight(
+        remote,
+        record.report.id,
+        record.tip,
+        'score',
+      );
+      if (current.current !== record.tip) return;
+      openInsight(scorePath(result, record.report.runId, insight));
+    } catch (error) {
+      if (current.current === record.tip) reportError(error);
+    } finally {
+      setOpening(false);
+    }
+  };
+  const [tab, setTab] = useState(0);
+  const zh = messages.experiments === '实验';
+  const tabs = zh
+    ? ['概览', '评分详情', '运行产物', '配置', '日志']
+    : ['Overview', 'Scoring', 'Artifacts', 'Configuration', 'Logs'];
+  const replayRun = async (original: boolean) => {
+    setPending(true);
+    try {
+      await replay?.(original);
+    } catch (error) {
+      reportError(error);
+    } finally {
+      setPending(false);
+    }
+  };
   const checkoutSnapshot = async (): Promise<void> => {
     setPending(true);
     try {
@@ -464,37 +596,79 @@ export function SharedExperimentDetails({
     }
   };
   return (
-    <article className="version-detail experiment-report" data-test-status={record.report.test.status}>
+    <article className="version-detail experiment-report">
       <header className="version-detail-heading">
         <div>
           <span>
-            {labels.title} · {remote}
+            {remote} · {teamEnvironment(record, messages)}
           </span>
-          <h2>{sharedExperimentName(record)}</h2>
+          <ExperimentNotes
+            remote={remote}
+            workspaceId={record.notesOwner ?? workspaceId}
+            record={record.report}
+            messages={messages}
+          />
         </div>
         <button type="button" className="primary-button" disabled={pending} onClick={() => void checkoutSnapshot()}>
           {labels.checkout}
         </button>
       </header>
-      <div className="experiment-overview">
-        <div>
-          <span>{messages.evidence.tests}</span>
-          <strong>{acceptanceStatus(record.report.test, messages.evidence)}</strong>
+      <nav className="detail-sections">
+        {tabs.map((title, i) => (
+          <button key={i} aria-pressed={tab === i} onClick={() => setTab(i)}>
+            {title}
+          </button>
+        ))}
+      </nav>
+      {tab === 0 && (
+        <div className="experiment-overview">
+          <div>
+            <span>{messages.workflowScore.execution}</span>
+            <strong>{messages.runDetail.status[record.report.outcome]}</strong>
+          </div>
+          <div>
+            <span>{messages.evidence.files}</span>
+            <strong>{record.changes.length}</strong>
+          </div>
+          <ExperimentInsight
+            key={record.report.id}
+            record={record}
+            remote={remote}
+            messages={messages.experimentInsight}
+            onOpen={openInsight}
+            onUpdate={onUpdate}
+          />
         </div>
-        <div>
-          <span>{messages.evidence.files}</span>
-          <strong>{record.changes.length}</strong>
+      )}
+      {tab === 0 && replay && (
+        <div className="experiment-replay">
+          <button className="secondary-button" disabled={pending} onClick={() => void replayRun(true)}>
+            {zh ? '复现实验' : 'Reproduce'}
+          </button>
+          <button className="secondary-button" disabled={pending} onClick={() => void replayRun(false)}>
+            {zh ? '基于此实验运行' : 'Run with changes'}
+          </button>
         </div>
-        <ExperimentInsight
-          key={record.report.id}
-          record={record}
-          remote={remote}
-          messages={messages.experimentInsight}
-          onOpen={openInsight}
-          onUpdate={onUpdate}
-        />
-      </div>
+      )}
+      {(tab === 0 || tab === 1) && (
+        <>
+          {!record.report.scoreSnapshot && <p>{messages.catalog.scoreMissing}</p>}
+          <ExperimentScore compact={tab === 0} snapshot={record.report.scoreSnapshot} messages={messages} />
+          {record.report.scoreSnapshot && (
+            <>
+              {tab === 1 && <p>{insight.traceHint}</p>}
+              <button type="button" className="secondary-button" disabled={opening} onClick={() => void openScore()}>
+                {opening ? messages.sharedExperiment.loading : insight.openScore}
+              </button>
+            </>
+          )}
+        </>
+      )}
+      {tab === 4 && !record.snapshotLogs.length && !record.report.standaloneLogs.length && (
+        <p>{messages.catalog.missing}</p>
+      )}
       <ExperimentContents
+        tab={tab}
         key={record.tip}
         record={record}
         messages={messages}

@@ -1,3 +1,4 @@
+import type { ScoreSnapshot } from './shared/workflowScore';
 import { createHash } from 'node:crypto';
 import type { RunEvidence } from './shared/runEvidence';
 import type {
@@ -8,6 +9,7 @@ import type {
   SharedExperimentInsight,
 } from './shared/sharedExperiment';
 import {
+  type GitRoot,
   assertProjectGitRemote,
   fetchProjectGitRemote,
   git,
@@ -36,7 +38,7 @@ function fetchedExperiment(refs: Awaited<ReturnType<typeof listFetchedProjectGit
   return undefined;
 }
 
-async function advertisedExperiment(root: string, remote: string, id: string) {
+async function advertisedExperiment(root: GitRoot, remote: string, id: string) {
   const names = experimentBranches(id);
   const refs = names.map(name => 'refs/heads/' + name);
   const raw = await gitNetwork(root, ['ls-remote', '--refs', '--', remote, ...refs]);
@@ -81,10 +83,86 @@ function requireReport(valid: unknown): asserts valid {
 
 const testStartupCode = /(?:^| )(EACCES|EAGAIN|EINVAL|EIO|EISDIR|EMFILE|ENFILE|ENOENT|ENOMEM|ENOTDIR|EPERM)$/;
 
+// The report crosses a Git trust boundary. Rebuild the public fields on both export and import.
+function publicScore(value: ScoreSnapshot, runId: string, runCreatedAt: string): ScoreSnapshot {
+  requireReport(
+    value?.coverage === undefined || (Number.isFinite(value.coverage) && value.coverage >= 0 && value.coverage <= 1),
+  );
+  requireReport(value?.vetoed === undefined || typeof value.vetoed === 'boolean');
+  const percent = (n: number) => Number.isFinite(n) && n >= 0 && n <= 100;
+  const label = (s: unknown) => textWithin(s, 512) && !/[\r\n\0]/.test(s);
+  requireReport(value?.runId === runId && value.runCreatedAt === runCreatedAt && percent(value.total));
+  const { total, scoredAt, review, reviewer, totalTokens, durationMs, inputHash, models, config } = value;
+  requireReport(textWithin(scoredAt, 128) && Number.isFinite(Date.parse(scoredAt)));
+  requireReport(['none', 'completed', 'partial'].includes(review));
+  for (const n of [totalTokens, durationMs, config?.ruleItemVersion]) {
+    requireReport(n === undefined || (Number.isSafeInteger(n) && n >= 0));
+  }
+  requireReport(models === undefined || (Array.isArray(models) && models.every(label)));
+  requireReport(Array.isArray(value.dimensions) && value.dimensions.length === 6);
+  const dimensions = value.dimensions.map((item, index) => {
+    requireReport(item?.id === 'D' + (index + 1) && (item.score === null || percent(item.score)));
+    requireReport(typeof item.status === 'string' && /^[a-z-]{1,40}$/.test(item.status));
+    return { id: item.id, score: item.score, status: item.status };
+  });
+  requireReport(config && label(config.insightVersion) && label(config.scorerVersion));
+  const { insightVersion, scorerVersion, ruleItemVersion, profile, weights, definitionsHash, promptVersion } = config;
+  for (const hash of [inputHash, definitionsHash]) {
+    requireReport(hash === undefined || (typeof hash === 'string' && experimentId.test(hash)));
+  }
+  requireReport([reviewer, promptVersion].every(s => s === undefined || label(s)));
+  requireReport(profile === undefined || profile === null || (label(profile.id) && label(profile.name)));
+  requireReport(weights && typeof weights === 'object' && !Array.isArray(weights));
+  requireReport(Object.entries(weights).every(([id, n]) => /^D[1-9]\d*$/.test(id) && Number.isFinite(n) && n >= 0));
+  return {
+    runId,
+    runCreatedAt,
+    total,
+    coverage: value.coverage,
+    vetoed: value.vetoed,
+    scoredAt,
+    dimensions,
+    review,
+    reviewer,
+    totalTokens,
+    durationMs,
+    inputHash,
+    models,
+    config: {
+      insightVersion,
+      scorerVersion,
+      ruleItemVersion,
+      profile: profile && { id: profile.id, name: profile.name },
+      weights,
+      definitionsHash,
+      promptVersion,
+    },
+  };
+}
+
 function readReport(raw: string, expectedId: string): SharedExperimentReport {
   const data = JSON.parse(raw) as SharedExperimentReport;
   requireReport(data?.schemaVersion === 1 && typeof data.id === 'string' && experimentId.test(data.id));
   const id = data.id;
+  const { executionEnvironment } = data;
+  const notes = data.publicNotes;
+  const rules = data.artifacts;
+  if (notes !== undefined) {
+    requireReport(
+      notes && textWithin(notes.name, 2048) && textWithin(notes.purpose, 8192) && textWithin(notes.explanation, 8192),
+    );
+    requireReport(['pending', 'recommend', 'improve', 'reject'].includes(notes.conclusion));
+    requireReport(Array.isArray(notes.tags) && notes.tags.length <= 100 && notes.tags.every(t => textWithin(t, 512)));
+  }
+  if (rules !== undefined) {
+    requireReport(
+      rules &&
+        [rules.include, rules.exclude].every(
+          a => Array.isArray(a) && a.length <= 64 && a.every(s => textWithin(s, 1024)),
+        ),
+    );
+  }
+  requireReport(executionEnvironment === undefined || ['local', 'ssh', 'docker'].includes(executionEnvironment));
   requireReport(id === expectedId || id.slice(0, shortIdLength) === expectedId);
   const { snapshotCommit, sourceCommit, workflowPath, runId, runCreatedAt, outcome, test, standaloneLogs } = data;
   requireReport(typeof snapshotCommit === 'string' && sha.test(snapshotCommit));
@@ -121,10 +199,22 @@ function readReport(raw: string, expectedId: string): SharedExperimentReport {
     id,
     snapshotCommit,
     sourceCommit,
+    ...(notes && {
+      publicNotes: {
+        name: notes.name,
+        purpose: notes.purpose,
+        conclusion: notes.conclusion,
+        explanation: notes.explanation,
+        tags: notes.tags,
+      },
+    }),
+    ...(rules && { artifacts: { include: rules.include, exclude: rules.exclude } }),
+    ...(executionEnvironment && { executionEnvironment }),
     ...(workflowPath !== undefined && { workflowPath }),
     runId,
     runCreatedAt,
     outcome,
+    ...(data.scoreSnapshot !== undefined && { scoreSnapshot: publicScore(data.scoreSnapshot, runId, runCreatedAt) }),
     test:
       test.status === 'not-run'
         ? { status: test.status, reason: test.reason, ...(detail && { detail }) }
@@ -141,7 +231,7 @@ function readReport(raw: string, expectedId: string): SharedExperimentReport {
   };
 }
 
-async function parents(root: string, commit: string): Promise<string[]> {
+async function parents(root: GitRoot, commit: string): Promise<string[]> {
   // Read the object directly so shallow boundaries and grafts cannot alter the recorded parents.
   const object = await git(root, ['--no-replace-objects', 'cat-file', 'commit', commit]);
   return object
@@ -151,7 +241,7 @@ async function parents(root: string, commit: string): Promise<string[]> {
     .map(line => line.slice(7));
 }
 
-async function regularBlob(root: string, commit: string, file: string): Promise<string | undefined> {
+async function regularBlob(root: GitRoot, commit: string, file: string): Promise<string | undefined> {
   if (!validPath(file)) return;
   const entry = await git(root, [
     '--no-replace-objects',
@@ -168,7 +258,7 @@ async function regularBlob(root: string, commit: string, file: string): Promise<
   return match && entry.slice(match[0].length) === file + '\0' ? match[1] : undefined;
 }
 
-async function experimentContents(root: string, report: SharedExperimentReport) {
+async function experimentContents(root: GitRoot, report: SharedExperimentReport) {
   const { sourceCommit, snapshotCommit, workflowPath } = report;
   const sourceParent = await parents(root, snapshotCommit);
   requireReport(sourceParent.length === 1 && sourceParent[0] === sourceCommit);
@@ -201,7 +291,7 @@ async function experimentContents(root: string, report: SharedExperimentReport) 
   return { changes, snapshotLogs };
 }
 
-export async function readSharedExperiment(root: string, id: string, tip: string): Promise<SharedExperiment> {
+export async function readSharedExperiment(root: GitRoot, id: string, tip: string): Promise<SharedExperiment> {
   requireReport((experimentId.test(id) || shortExperimentId.test(id)) && sha.test(tip));
   const tree = await git(root, ['--no-replace-objects', 'ls-tree', '--full-tree', '-z', tip]);
   const entries = tree.split('\0').filter(Boolean);
@@ -257,7 +347,7 @@ const insightConflict =
   'AXCOR_EXPERIMENT_CONFLICT: The remote experiment has a different snapshot, report or Insight reference.';
 
 export async function assertLiveSharedExperiment(
-  root: string,
+  root: GitRoot,
   remote: string,
   expected: SharedExperiment,
   destination: string,
@@ -271,7 +361,7 @@ export async function assertLiveSharedExperiment(
   }
 }
 
-function pushExperimentTip(root: string, remote: string, ref: string, tip: string, expected = ''): Promise<string> {
+function pushExperimentTip(root: GitRoot, remote: string, ref: string, tip: string, expected = ''): Promise<string> {
   return gitNetwork(root, [
     '-c',
     'remote.' + remote + '.mirror=false',
@@ -289,7 +379,7 @@ function pushExperimentTip(root: string, remote: string, ref: string, tip: strin
 }
 
 export async function updateSharedExperimentInsight(
-  root: string,
+  root: GitRoot,
   remote: string,
   expected: SharedExperiment,
   reference: SharedExperimentInsight,
@@ -337,37 +427,45 @@ export async function updateSharedExperimentInsight(
   return (await latest()).record;
 }
 
-export async function listSharedExperiments(root: string, remote: string) {
+export async function listSharedExperiments(root: GitRoot, remote: string) {
   await assertProjectGitRemote(root, remote);
   const refs = await listFetchedProjectGitRefs(root, remote);
   const records: SharedExperiment[] = [];
-  const unreadable: string[] = [];
-  const names = new Set(refs.filter(ref => ref.kind === 'remote-branch').map(ref => ref.name));
+  const unreadable: { id: string; reason: string }[] = [];
+  const seen = new Set<string>();
   for (const ref of refs) {
     if (ref.kind !== 'remote-branch' || !ref.name.startsWith(branchPrefix)) continue;
     const id = ref.name.slice(branchPrefix.length);
     if (!experimentId.test(id) && !shortExperimentId.test(id)) continue;
     try {
       const record = await readSharedExperiment(root, id, ref.commit);
-      if (id === record.report.id || !names.has(branchPrefix + record.report.id)) records.push(record);
-    } catch {
-      unreadable.push(id);
+      if (!seen.has(record.tip)) records.push(record);
+      seen.add(record.tip);
+    } catch (error) {
+      const reason =
+        error instanceof SyntaxError
+          ? 'Invalid report JSON.'
+          : error instanceof Error && error.message === 'Invalid shared experiment report.'
+            ? error.message
+            : 'Unable to read Git objects for this report.';
+      unreadable.push({ id, reason });
     }
   }
   return { records, unreadable };
 }
 
-export async function getFetchedSharedExperiment(root: string, remote: string, id: string, tip: string) {
+export async function getFetchedSharedExperiment(root: GitRoot, remote: string, id: string, tip: string) {
   await assertProjectGitRemote(root, remote);
   const refs = await listFetchedProjectGitRefs(root, remote);
-  if (fetchedExperiment(refs, id)?.commit !== tip) {
+  const names = experimentBranches(id);
+  if (!refs.some(ref => ref.kind === 'remote-branch' && names.includes(ref.name) && ref.commit === tip)) {
     throw new Error('The shared experiment changed. Refresh remote updates and open it again.');
   }
   return readSharedExperiment(root, id, tip);
 }
 
 export async function readSharedExperimentFile(
-  root: string,
+  root: GitRoot,
   remote: string,
   id: string,
   tip: string,
@@ -387,7 +485,7 @@ export async function readSharedExperimentFile(
   return content.includes('\0') ? undefined : content;
 }
 
-export async function sharingDestination(root: string, remote: string): Promise<string> {
+export async function sharingDestination(root: GitRoot, remote: string): Promise<string> {
   await assertProjectGitRemote(root, remote);
   const fetchUrl = await git(root, ['remote', 'get-url', '--', remote]);
   const pushUrl = await git(root, ['remote', 'get-url', '--push', '--all', '--', remote]);
@@ -396,7 +494,7 @@ export async function sharingDestination(root: string, remote: string): Promise<
 }
 
 async function assertSourcePublished(
-  root: string,
+  root: GitRoot,
   refs: Awaited<ReturnType<typeof listFetchedProjectGitRefs>>,
   sourceCommit: string,
 ): Promise<void> {
@@ -415,14 +513,14 @@ async function assertSourcePublished(
 }
 
 export async function previewSharedExperiment(
-  root: string,
+  root: GitRoot,
   remote: string,
   evidence: RunEvidence,
   id: string,
   workflowPath?: string,
   confirmation?: ExperimentShareConfirmation,
 ): Promise<ExperimentSharePreview> {
-  if (evidence.experiment?.state !== 'committed' || !evidence.outcome || !evidence.test) {
+  if (evidence.experiment?.state !== 'committed' || !evidence.outcome) {
     throw new Error('Save the local experiment before sharing it.');
   }
   const snapshotCommit = evidence.experiment.commit;
@@ -437,10 +535,12 @@ export async function previewSharedExperiment(
       snapshotCommit,
       sourceCommit,
       workflowPath,
+      executionEnvironment: evidence.executionEnvironment ?? 'local',
       runId: evidence.runId,
       runCreatedAt: evidence.runCreatedAt,
       outcome: evidence.outcome,
-      test: evidence.test,
+      scoreSnapshot: evidence.scoreSnapshot,
+      test: { status: 'not-run', reason: 'unconfigured' },
       standaloneLogs: [],
     }),
     id,
@@ -461,16 +561,34 @@ export async function previewSharedExperiment(
   return { report, ...content, optionalLogs, fingerprint };
 }
 
-export async function writeSharedExperimentTip(root: string, report: SharedExperimentReport): Promise<string> {
-  const raw = JSON.stringify(report);
+export async function writeSharedExperimentTip(root: GitRoot, report: SharedExperimentReport): Promise<string> {
+  const raw = JSON.stringify(readReport(JSON.stringify(report), report.id));
   requireReport(Buffer.byteLength(raw) <= reportLimit);
   const blob = await git(root, ['hash-object', '-w', '--stdin'], process.env, raw);
   const tree = await git(root, ['mktree'], process.env, `100644 blob ${blob}\t${reportFile}\n`);
   return git(root, ['commit-tree', tree, '-p', report.snapshotCommit, '-m', 'Axcor shared experiment ' + report.id]);
 }
 
+export async function confirmSharedExperiment(
+  root: GitRoot,
+  remote: string,
+  preview: ExperimentSharePreview,
+  confirmation: ExperimentShareConfirmation | undefined,
+  currentWorkspace: () => boolean,
+  commit: () => Promise<RunEvidence>,
+) {
+  if (!currentWorkspace()) throw new Error('The active workspace changed.');
+  if (!confirmation) return preview;
+  if (confirmation.fingerprint !== preview.fingerprint) throw new Error('Review the updated sharing preview.');
+  const saved = await commit();
+  if (saved.experiment?.state !== 'committed' || saved.experiment.commit !== preview.report.snapshotCommit)
+    throw new Error('The experiment changed during sharing.');
+  if (!currentWorkspace()) throw new Error('The active workspace changed.');
+  return publishSharedExperiment(root, remote, preview, confirmation);
+}
+
 export async function publishSharedExperiment(
-  root: string,
+  root: GitRoot,
   remote: string,
   preview: ExperimentSharePreview,
   confirmation: ExperimentShareConfirmation,
@@ -480,7 +598,15 @@ export async function publishSharedExperiment(
   }
   const standaloneLogs = preview.optionalLogs.filter(log => confirmation.logs.includes(log.path));
   if (standaloneLogs.length !== confirmation.logs.length) throw new Error('Invalid selection of standalone logs.');
-  const report = readReport(JSON.stringify({ ...preview.report, standaloneLogs }), preview.report.id);
+  const report = readReport(
+    JSON.stringify({
+      ...preview.report,
+      standaloneLogs,
+      publicNotes: confirmation.publicNotes,
+      artifacts: confirmation.artifacts,
+    }),
+    preview.report.id,
+  );
   const ref = 'refs/heads/' + branchPrefix + report.id.slice(0, shortIdLength);
   const reconcile = async (): Promise<boolean> => {
     let tip: string;
@@ -500,7 +626,9 @@ export async function publishSharedExperiment(
     const existing = await readSharedExperiment(root, branchId, tip).catch(() => {
       throw new Error('AXCOR_EXPERIMENT_UNREADABLE: The remote experiment report could not be verified.');
     });
-    if (JSON.stringify(existing.report) !== JSON.stringify(report)) {
+    // Reports published before environment support stay immutable on retry.
+    const comparable = existing.report.executionEnvironment ? report : { ...report, executionEnvironment: undefined };
+    if (JSON.stringify(existing.report) !== JSON.stringify(comparable)) {
       throw new Error('AXCOR_EXPERIMENT_CONFLICT: The remote experiment has a different snapshot or report.');
     }
     return true;

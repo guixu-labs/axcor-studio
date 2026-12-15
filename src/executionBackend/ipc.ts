@@ -1,5 +1,8 @@
+import { experimentDiff } from '../experimentDiff';
+import { readWorkflowScore, snapshotWorkflowScore } from '../observability/workflowScore';
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import path from 'node:path';
+import type { RemoteEvidence } from './remoteEvidence';
 import { RunEvidenceCollector } from './runEvidence';
 import type { ExperimentShareConfirmation } from '../shared/sharedExperiment';
 import { git, listProjectGitRemotes } from '../workflowCheckout';
@@ -12,11 +15,13 @@ import {
 import {
   getExperimentInsightStatus,
   openExperimentInsight,
+  openExperimentScore,
   uploadExperimentInsight,
 } from '../observability/experimentInsight';
 import type { ProviderKeyInput } from '../shared/executionBackendIpc';
 import { ExecutionBackendApiError } from './api';
-import type { CreateRunInput, WorkflowVersion } from '../shared/protocol';
+import type { CreateRunInput, Run, WorkflowVersion } from '../shared/protocol';
+import { type RemoteWorkflowTransfer, importWorkflow, stillImported } from '../observability/workflowImport';
 import { probeInsight } from '../observability/insightService';
 import type { InsightTarget } from '../observability/insightView';
 import { subscribeExecutionEvents, unsubscribeExecutionEvents } from './events';
@@ -65,6 +70,8 @@ export function registerExecutionBackendIpc(
   localWorkspaceRoot: () => string | undefined,
   workflowVersionLookup: () => NonNullable<Parameters<typeof getRun>[1]>,
   rememberWorkflowVersion: (workDir: string, programRef: string, version: WorkflowVersion) => Promise<void>,
+  remoteEvidence: () => RemoteEvidence,
+  workflowTransfer: (workspaceId: string) => RemoteWorkflowTransfer | undefined,
 ): RunEvidenceCollector {
   const evidence = new RunEvidenceCollector(path.join(app.getPath('userData'), 'run-evidence'), async id =>
     isRemoteBackend() ? undefined : getWorkflowRunDetails(id),
@@ -75,17 +82,58 @@ export function registerExecutionBackendIpc(
       throw new Error('Invalid workspace caller.');
     }
   };
+  ipcMain.handle('workspace:experiment-diff', async (event, id: string, request) => {
+    guard(event);
+    workflowTransfer(id);
+    const host = isRemoteBackend() ? remoteEvidence() : undefined;
+    const root = host ? host.git : experimentWorkspace();
+    const result = await experimentDiff(root, request, () =>
+      host ? host.list(true) : evidence.listExperiments(experimentWorkspace()),
+    );
+    workflowTransfer(id);
+    return result;
+  });
+  ipcMain.handle('execution:delete-local-experiment', async (event, id: string, experimentId: string) => {
+    guard(event);
+    workflowTransfer(id);
+    return evidence.deleteLocalExperiment(experimentWorkspace(), experimentId);
+  });
+  ipcMain.handle('execution:list-local-experiments', (event, summariesOnly = false) => {
+    guard(event);
+    if (isRemoteBackend()) return remoteEvidence().list(summariesOnly);
+    const root = localWorkspaceRoot();
+    return root ? evidence.listExperiments(root) : [];
+  });
   ipcMain.handle('execution:get-run-evidence', (event, runId: string, createdAt: string) => {
     guard(event);
+    if (isRemoteBackend()) return remoteEvidence().read(runId, createdAt);
     const root = localWorkspaceRoot();
     return root ? evidence.read(root, runId, createdAt) : undefined;
   });
-  ipcMain.handle('execution:commit-experiment', (event, runId: string, createdAt: string, message: string) => {
+  ipcMain.handle('execution:save-experiment', (event, runId: string, createdAt: string) => {
     guard(event);
+    if (isRemoteBackend()) return remoteEvidence().save(runId, createdAt);
     const root = localWorkspaceRoot();
-    if (!root || isRemoteBackend()) throw new Error('Experiment commits require a local workspace.');
-    return evidence.commitExperiment(root, runId, createdAt, message);
+    if (!root) throw new Error('Open a workspace before saving an experiment.');
+    return evidence.saveManual(root, runId, createdAt, isSessionRun(runId) ? getSessionRunDetails : undefined);
   });
+  ipcMain.handle('execution:retry-experiment', (event, runId: string, createdAt: string) => {
+    guard(event);
+    if (isRemoteBackend()) return remoteEvidence().retry(runId, createdAt);
+    const root = localWorkspaceRoot();
+    if (!root) throw new Error('Experiment recovery requires a local workspace.');
+    return evidence.retryExperiment(root, runId, createdAt);
+  });
+  ipcMain.handle(
+    'execution:commit-experiment',
+    (event, runId: string, createdAt: string, message: string, experimentId?: string) => {
+      guard(event);
+      if (isRemoteBackend()) return remoteEvidence().commit(runId, createdAt, message, experimentId);
+      const root = localWorkspaceRoot();
+      if (!root) throw new Error('Experiment commits require a local workspace.');
+      return evidence.commitExperiment(root, runId, createdAt, message, false, experimentId);
+    },
+  );
   function experimentWorkspace(): string {
     const root = localWorkspaceRoot();
     if (!root || isRemoteBackend()) throw new Error('Sharing experiments requires a local workspace.');
@@ -93,25 +141,40 @@ export function registerExecutionBackendIpc(
   }
   ipcMain.handle('execution:experiment-remotes', event => {
     guard(event);
+    if (isRemoteBackend()) return remoteEvidence().remotes();
     return listProjectGitRemotes(experimentWorkspace());
   });
-  ipcMain.handle('execution:preview-experiment', (event, runId: string, createdAt: string, remote: string) => {
-    guard(event);
-    const root = experimentWorkspace();
-    return evidence.shareExperiment(
-      root,
-      runId,
-      createdAt,
-      remote,
-      () => getRun(runId, workflowVersionLookup()),
-      () => experimentWorkspace() === root,
-    );
-  });
+  ipcMain.handle(
+    'execution:preview-experiment',
+    (event, runId: string, createdAt: string, remote: string, experimentId?: string) => {
+      guard(event);
+      if (isRemoteBackend()) return remoteEvidence().share(runId, createdAt, remote, experimentId);
+      const root = experimentWorkspace();
+      return evidence.shareExperiment(
+        root,
+        runId,
+        createdAt,
+        remote,
+        () => getRun(runId, workflowVersionLookup()),
+        () => experimentWorkspace() === root,
+        undefined,
+        experimentId,
+      );
+    },
+  );
   ipcMain.handle(
     'execution:share-experiment',
-    (event, runId: string, createdAt: string, remote: string, confirmation: ExperimentShareConfirmation) => {
+    (
+      event,
+      runId: string,
+      createdAt: string,
+      remote: string,
+      confirmation: ExperimentShareConfirmation,
+      experimentId?: string,
+    ) => {
       guard(event);
       if (!confirmation) throw new Error('Review and confirm the sharing preview first.');
+      if (isRemoteBackend()) return remoteEvidence().share(runId, createdAt, remote, experimentId, confirmation);
       const root = experimentWorkspace();
       return evidence.shareExperiment(
         root,
@@ -121,6 +184,7 @@ export function registerExecutionBackendIpc(
         () => getRun(runId, workflowVersionLookup()),
         () => experimentWorkspace() === root,
         confirmation,
+        experimentId,
       );
     },
   );
@@ -128,7 +192,7 @@ export function registerExecutionBackendIpc(
     'execution:experiment-insight-details',
     async (event, remote: string, id: string, tip: string, retry = false) => {
       guard(event);
-      const root = experimentWorkspace();
+      const root = isRemoteBackend() ? remoteEvidence().git : experimentWorkspace();
       const signal = executionWorkspaceSignal();
       const record = await getFetchedSharedExperiment(root, remote, id, tip);
       signal.throwIfAborted();
@@ -141,7 +205,7 @@ export function registerExecutionBackendIpc(
         return { status, canUpload: false };
       }
       if (record.insightUnreadable) return { status: 'unavailable', canUpload: false };
-      const canUpload = Boolean(await evidence.authoredExperiment(root, record.report));
+      const canUpload = typeof root === 'string' && Boolean(await evidence.authoredExperiment(root, record.report));
       signal.throwIfAborted();
       return { status: 'not-uploaded', canUpload };
     },
@@ -207,19 +271,30 @@ export function registerExecutionBackendIpc(
       }
     },
   );
-  ipcMain.handle('execution:open-experiment-insight', async (event, remote: string, id: string, tip: string) => {
-    guard(event);
-    const signal = executionWorkspaceSignal();
-    const record = await getFetchedSharedExperiment(experimentWorkspace(), remote, id, tip);
-    signal.throwIfAborted();
-    if (!record.insight) return { status: 'not-uploaded' };
-    const target = insightTarget();
-    if (!(await readyForExperimentInsight(target, signal))) return { status: 'unavailable' };
-    return openExperimentInsight(target.url, record.insight, signal);
-  });
+  ipcMain.handle(
+    'execution:open-experiment-insight',
+    async (event, remote: string, id: string, tip: string, subject?: 'score') => {
+      guard(event);
+      const signal = executionWorkspaceSignal();
+      const record = await getFetchedSharedExperiment(
+        isRemoteBackend() ? remoteEvidence().git : experimentWorkspace(),
+        remote,
+        id,
+        tip,
+      );
+      signal.throwIfAborted();
+      if (subject === 'score' ? !record.report.scoreSnapshot : !record.insight) return { status: 'not-uploaded' };
+      const target = insightTarget();
+      if (!(await readyForExperimentInsight(target, signal))) return { status: 'unavailable' };
+      return subject === 'score'
+        ? openExperimentScore(target.url, record.report, signal)
+        : openExperimentInsight(target.url, record.insight!, signal);
+    },
+  );
   ipcMain.handle('execution:start-run', async (_event, input: CreateRunInput) => {
     const prepared = await prepareRun(input);
     const remote = isRemoteBackend();
+    if (remote && prepared.evidence) return remoteEvidence().start(prepared, rememberWorkflowVersion);
     try {
       if (prepared.evidence) {
         const sameLocalWorkspace = (): boolean =>
@@ -249,10 +324,16 @@ export function registerExecutionBackendIpc(
       throw error;
     }
   });
-  ipcMain.handle('execution:list-runs', () => listRuns(workflowVersionLookup()));
+  ipcMain.handle('execution:list-runs', async () => {
+    const directories = isRemoteBackend() ? new Map<Run, string>() : undefined;
+    const runs = await listRuns(workflowVersionLookup(), directories);
+    if (directories) await remoteEvidence().recover(directories);
+    return runs;
+  });
   ipcMain.handle('execution:get-run', (_event, runId: string) => getRun(runId, workflowVersionLookup()));
   ipcMain.handle('execution:stop-run', async (_event, runId: string) => {
     const root = localWorkspaceRoot();
+    if (isRemoteBackend() && isSessionRun(runId) && (await remoteEvidence().endSession(runId))) return;
     if (root && !isRemoteBackend() && isSessionRun(runId)) {
       const session = await getSessionRunDetails(runId);
       if (
@@ -279,6 +360,93 @@ export function registerExecutionBackendIpc(
   ipcMain.handle('execution:send-session-reply', (_event, sessionId: string, text: string) =>
     sendSessionReply(sessionId, text),
   );
+  type ImportTask = ReturnType<typeof importWorkflow>;
+  const imports = new WeakMap<AbortSignal, Map<string, ImportTask>>();
+  async function scoreRun(
+    event: IpcMainInvokeEvent,
+    workspaceId: string,
+    id: string,
+    createdAt: string,
+    replace: boolean,
+    experimentId?: string,
+  ) {
+    guard(event);
+    const signal = executionWorkspaceSignal();
+    const target = insightTarget();
+    const task = imports.get(signal)?.get(JSON.stringify([workspaceId, target.url, id, createdAt]));
+    if (!task) throw new Error('请先导入当前工作区的完整运行');
+    workflowTransfer(workspaceId);
+    const binding = await task;
+    if (!binding.complete || !(await stillImported(binding, target.url, signal)))
+      throw new Error('评测证据不完整，请重新导入。');
+    const score = await readWorkflowScore(target.url, id, binding.members.length, signal);
+    const snapshot = snapshotWorkflowScore(score, binding.run);
+    signal.throwIfAborted();
+    if (snapshot) {
+      if (isRemoteBackend()) await remoteEvidence().saveScore(snapshot, replace, experimentId);
+      else {
+        const directory = localWorkspaceRoot();
+        if (!directory) throw new Error('The active workspace changed.');
+        await evidence.saveScore(directory, snapshot, replace, experimentId);
+      }
+    }
+    signal.throwIfAborted();
+    return { score, snapshot };
+  }
+  ipcMain.handle(
+    'execution:workflow-score',
+    async (event, workspaceId: string, id: string, createdAt: string) =>
+      (await scoreRun(event, workspaceId, id, createdAt, false)).score,
+  );
+  ipcMain.handle(
+    'execution:update-experiment-score',
+    async (event, workspaceId: string, id: string, createdAt: string, experimentId: string) => {
+      if (typeof experimentId !== 'string' || !/^[0-9a-f]{64}$/.test(experimentId))
+        throw new Error('Invalid experiment.');
+      const { snapshot } = await scoreRun(event, workspaceId, id, createdAt, true, experimentId);
+      if (!snapshot) throw new Error('Insight 未提供有效总分，已保留原快照。');
+      return snapshot;
+    },
+  );
+  ipcMain.handle('execution:import-workflow', async (event, workspaceId: string, id: string, createdAt: string) => {
+    guard(event);
+    const remote = workflowTransfer(workspaceId);
+    const signal = executionWorkspaceSignal();
+    const target = insightTarget();
+    await target.ensureReady();
+    signal.throwIfAborted();
+    const bindings = imports.get(signal) ?? new Map<string, ImportTask>();
+    imports.set(signal, bindings);
+    const key = JSON.stringify([workspaceId, target.url, id, createdAt]);
+    const existing = bindings.get(key);
+    const task = (async () => {
+      if (existing) {
+        const cached = await existing;
+        if (cached.complete && (await stillImported(cached, target.url, signal))) return cached;
+      }
+      return importWorkflow(
+        id,
+        createdAt,
+        target.url,
+        signal,
+        progress => {
+          if (!signal.aborted && !event.sender.isDestroyed())
+            event.sender.send('execution:workflow-progress', id, progress);
+        },
+        remote,
+      );
+    })();
+    bindings.set(key, task);
+    try {
+      const { runId, members, complete } = await task;
+      signal.throwIfAborted();
+      if (!complete && bindings.get(key) === task) bindings.delete(key);
+      return { runId, members, complete };
+    } catch (error) {
+      if (bindings.get(key) === task) bindings.delete(key);
+      throw error;
+    }
+  });
   ipcMain.handle('execution:import-to-insight', async (_event, sessionId: string) => {
     const target = insightTarget();
     await target.ensureReady();

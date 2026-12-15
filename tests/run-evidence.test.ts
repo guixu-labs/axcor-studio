@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -23,39 +24,26 @@ function commitFixture(source: string): string {
 }
 
 const scenarios = [
-  {
-    id: 'pass',
-    outcome: 'completed',
-    command: [
-      "const fs = require('node:fs')",
-      "fs.writeFileSync('acceptance.txt', 'verified')",
-      "fs.writeFileSync('private.ignore', 'ignored')",
-      "console.log('verified')",
-    ].join(';'),
-    status: 'passed',
-  },
-  { id: 'fail', outcome: 'completed', command: "console.error('broken');process.exit(2)", status: 'failed' },
-  { id: 'timeout', outcome: 'completed', command: 'setInterval(() => {}, 100)', status: 'interrupted' },
-  { id: 'no-command', outcome: 'completed', command: '', status: 'not-run' },
-  { id: 'run-failed', outcome: 'failed', command: 'process.exit(2)', status: 'not-run' },
-  { id: 'run-stopped', outcome: 'stopped', command: 'process.exit(2)', status: 'not-run' },
+  { id: 'pass', outcome: 'completed' },
+  { id: 'fail', outcome: 'failed' },
+  { id: 'run-stopped', outcome: 'stopped' },
 ] as const;
 
-test('captures isolated changes and distinguishes test results for each run', async t => {
+test('captures terminal isolated runs without running legacy commands', async t => {
   const base = await fs.mkdtemp(path.join(os.tmpdir(), 'evidence-test-'));
   const root = await fs.realpath(base);
   const source = path.join(root, 'source');
   const reports = path.join(root, 'reports');
   const workspaces = new Set<string>();
   const runDetails = new Map<string, BackendRunDetailResponse>();
-  const collector = new RunEvidenceCollector(reports, async id => runDetails.get(id), 10, 450);
+  const collector = new RunEvidenceCollector(reports, async id => runDetails.get(id), 10);
   t.after(async () => {
     collector.close();
     await Promise.all([...workspaces, root].map(directory => fs.rm(directory, { recursive: true, force: true })));
   });
 
   await fs.mkdir(source);
-  const baseline = 'work_dir: .\nbaseline: true\n';
+  const baseline = 'artifacts: { include: ["output/**"] }\nwork_dir: .\nbaseline: true\n';
   await fs.writeFile(path.join(source, 'workflow.yaml'), baseline);
   await fs.writeFile(path.join(source, 'removed.txt'), 'delete me\n');
   await fs.writeFile(path.join(source, '.gitignore'), '*.ignore\n');
@@ -69,7 +57,7 @@ test('captures isolated changes and distinguishes test results for each run', as
         workflowId: 'workflow.yaml',
         programPath: 'workflow.yaml',
         workspacePath: source,
-        evidence: { testCommand: '' },
+        evidence: {},
       },
       async () => assert.fail('An isolated run must not silently discard drafts.'),
     ),
@@ -90,14 +78,14 @@ test('captures isolated changes and distinguishes test results for each run', as
   }
 
   for (const scenario of scenarios) {
-    const testCommand = scenario.command ? `${JSON.stringify(process.execPath)} -e "${scenario.command}"` : '';
     await collector.start(
       {
         runtime: 'workflow',
         workflowId: 'workflow.yaml',
         programPath: 'workflow.yaml',
         workspacePath: source,
-        evidence: { testCommand },
+        label: 'First trial',
+        evidence: { testCommand: 'echo unsafe > acceptance.txt' } as unknown as Record<string, never>,
       },
       async (input, accepted) => {
         const directory = input.workspacePath!;
@@ -147,13 +135,9 @@ test('captures isolated changes and distinguishes test results for each run', as
     );
     assert.equal(evidence.changes?.[0].omitted, 'binary');
     assert.ok(evidence.changes?.[2].diff?.includes(`-baseline: true\n+${scenario.id}\n`));
-    assert.equal(evidence.test?.status, scenario.status);
-    if (evidence.test?.status === 'passed') assert.equal(evidence.test.output.trim(), 'verified');
-    if (evidence.test?.status === 'failed') assert.equal(evidence.test.exitCode, 2);
-    if (evidence.test?.status === 'interrupted') assert.equal(evidence.test.timedOut, true);
-    if (evidence.test?.status === 'not-run') {
-      assert.equal(evidence.test.reason, scenario.command ? 'run-not-completed' : 'unconfigured');
-    }
+    assert.equal(evidence.test, undefined);
+    assert.deepEqual(evidence.artifacts, { include: ['output/**'], exclude: [] });
+    assert.equal(evidence.runName, 'First trial');
   }
 
   assert.equal(workspaces.size, scenarios.length);
@@ -164,7 +148,7 @@ test('captures isolated changes and distinguishes test results for each run', as
         workflowId: 'unsafe.yaml',
         programPath: 'unsafe.yaml',
         workspacePath: source,
-        evidence: { testCommand: '' },
+        evidence: {},
       },
       async () => {
         throw new Error('The workflow must not be submitted.');
@@ -182,19 +166,59 @@ test('captures isolated changes and distinguishes test results for each run', as
     await delay(25);
   }
   assert.equal(git(source, 'worktree', 'list', '--porcelain').match(/^worktree /gm)?.length, 1);
+  assert.equal(git(source, 'branch', '--list').split('\n').length, 1);
+  git(source, 'gc', '--prune=now');
   const restarted = new RunEvidenceCollector(reports, async () => undefined);
-  assert.equal((await restarted.read(source, 'pass', created))?.test?.status, 'passed');
-  assert.equal((await restarted.read(source, 'fail', created))?.test?.status, 'failed');
   assert.equal(await restarted.read(root, 'pass', created), undefined);
   assert.equal(await restarted.read(source, 'pass', '2026-12-02T10:00:00.000Z'), undefined);
   assert.equal((await restarted.read(source, 'pass', created))?.experiment?.state, 'ready');
+  const ids = new Set<string>();
+  for (const { id } of scenarios) {
+    const report = await restarted.read(source, id, created);
+    assert.ok(report?.experimentId);
+    ids.add(report.experimentId);
+    assert.equal(report.sourceCommit, commit);
+    assert.ok(report.snapshotTree);
+    assert.equal(git(source, 'show', report.snapshotTree + ':workflow.yaml'), id);
+    assert.doesNotMatch(git(source, 'ls-tree', '--name-only', report.snapshotTree), /acceptance.txt/);
+  }
+  assert.equal(ids.size, scenarios.length);
+  const bare = path.join(root, 'published.git');
+  git(root, 'init', '--bare', '-q', bare);
+  git(source, 'remote', 'add', 'origin', bare);
+  git(source, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
+  const share = (confirmation?: { fingerprint: string; logs: string[] }) =>
+    restarted.shareExperiment(
+      source,
+      'fail',
+      created,
+      'origin',
+      async () => {
+        throw new Error('No history');
+      },
+      () => true,
+      confirmation,
+    );
+  const preview = await share();
+  assert.ok(typeof preview !== 'string');
+  assert.equal(git(source, 'branch', '--list', 'experiments/*'), '');
+  const confirmation = { fingerprint: preview.fingerprint, logs: [] };
+  assert.equal(await share(confirmation), 'published');
+  assert.equal(await share(confirmation), 'already-shared');
+  const published = (await restarted.read(source, 'fail', created))?.experiment;
+  assert.equal(published?.state, 'committed');
+  assert.equal(published.commit, preview.report.snapshotCommit);
+  assert.equal(git(bare, 'rev-parse', 'experiments/' + preview.report.id.slice(0, 12) + '^'), published.commit);
   await assert.rejects(restarted.commitExperiment(source, 'pass', created, ''), /commit message/);
   const saved = await restarted.commitExperiment(source, 'pass', created, 'Experiment baseline check');
   const experiment = saved.experiment;
   assert.equal(experiment?.state, 'committed');
+  const records = await restarted.listExperiments(source);
+  assert.equal(records.find(record => record.runId === 'pass')?.sourceCommit, commit);
+  assert.equal(records.find(record => record.runId === 'fail')?.outcome, 'failed');
+  assert.deepEqual(await restarted.listExperiments(root), []);
   assert.equal(git(source, 'rev-parse', experiment.branch + '^'), commit);
   assert.equal(git(source, 'show', experiment.branch + ':workflow.yaml'), 'pass');
-  assert.equal(git(source, 'show', experiment.branch + ':acceptance.txt'), 'verified');
   const tree = git(source, 'ls-tree', '-r', '--name-only', experiment.branch).split('\n');
   assert.ok(tree.includes('added.bin'));
   assert.ok(!tree.includes('removed.txt'));
@@ -203,6 +227,10 @@ test('captures isolated changes and distinguishes test results for each run', as
   assert.equal(git(source, 'rev-parse', 'HEAD'), commit);
   assert.equal(git(source, 'status', '--porcelain'), '');
   assert.deepEqual((await restarted.commitExperiment(source, 'pass', created, 'Retry')).experiment, experiment);
+  await assert.rejects(restarted.deleteLocalExperiment(root, saved.experimentId!), /not found/);
+  await restarted.deleteLocalExperiment(source, saved.experimentId!);
+  assert.equal(await restarted.read(source, 'pass', created), undefined);
+  assert.equal(git(source, 'rev-parse', experiment.branch), experiment.commit);
 });
 
 test('keeps a session baseline until an explicit, acknowledged end', async t => {
@@ -233,7 +261,7 @@ test('keeps a session baseline until an explicit, acknowledged end', async t => 
       runtime: 'session',
       workflowId: '',
       workspacePath: source,
-      evidence: { testCommand: 'exit 99' },
+      evidence: {},
     },
     async (input, accepted) => {
       directory = input.workspacePath!;
@@ -269,7 +297,7 @@ test('keeps a session baseline until an explicit, acknowledged end', async t => 
   }
   assert.equal(report?.state, 'ready');
   assert.equal(report?.outcome, 'cancelled');
-  assert.deepEqual(report?.test, { status: 'not-run', reason: 'run-not-completed' });
+  assert.equal(report?.test, undefined);
   assert.match(report?.changes?.[0].diff ?? '', /\+last turn after drain/);
   assert.equal(
     await reopened.endSession(source, session, async () => {
@@ -279,4 +307,224 @@ test('keeps a session baseline until an explicit, acknowledged end', async t => 
   );
   assert.equal(stops, 1);
   assert.equal(await fs.readFile(path.join(source, 'notes.txt'), 'utf8'), 'original\n');
+});
+
+test('retries a failed Git snapshot after restart without executing a legacy command', async t => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'retry-evidence-')));
+  const source = path.join(root, 'source');
+  const reports = path.join(root, 'reports');
+  await fs.mkdir(source);
+  await fs.writeFile(path.join(source, 'file'), 'original');
+  commitFixture(source);
+  const collector = new RunEvidenceCollector(reports, async () => undefined);
+  const restarted = new RunEvidenceCollector(reports, async () => undefined);
+  const session = {
+    id: 'retry',
+    created_at_iso: '2026-12-03T08:00:00Z',
+    state: 'idle',
+    stop_reason: 'max_iterations',
+    project_dir: '',
+  };
+  t.after(async () => {
+    collector.close();
+    restarted.close();
+    if (session.project_dir) await fs.rm(session.project_dir, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  const run = await collector.start(
+    {
+      runtime: 'session',
+      workflowId: '',
+      workspacePath: source,
+      evidence: {},
+    },
+    async (input, accepted) => {
+      session.project_dir = input.workspacePath!;
+      accepted(session.id);
+      return mapSession(session);
+    },
+  );
+  const lock = path.join(git(session.project_dir, 'rev-parse', '--absolute-git-dir'), 'index.lock');
+  await fs.writeFile(lock, '');
+  await collector.endSession(source, session, async () => {});
+  let report = await collector.read(source, run.id, run.createdAt);
+  for (let i = 0; i < 150 && report?.state === 'collecting'; i++) {
+    await delay(20);
+    report = await collector.read(source, run.id, run.createdAt);
+  }
+  assert.equal(report?.state, 'incomplete');
+  assert.match(report.error ?? '', /index.lock/);
+  assert.ok(report.experimentId);
+  assert.equal(report.test, undefined);
+  const recovery = path.join(reports, report.experimentId + '.retry.json');
+  const pending = JSON.parse(await fs.readFile(recovery, 'utf8'));
+  pending.capture.command = 'echo unsafe > result.txt';
+  await fs.writeFile(recovery, JSON.stringify(pending));
+  await fs.unlink(lock);
+  await fs.writeFile(path.join(session.project_dir, 'retry.txt'), 'recovered');
+  collector.close();
+  const retry = await restarted.retryExperiment(source, run.id, run.createdAt);
+  assert.equal(retry.state, 'ready');
+  assert.equal(retry.experimentId, report.experimentId);
+  assert.deepEqual(
+    retry.changes?.map(change => change.path),
+    ['retry.txt'],
+  );
+  assert.equal(git(source, 'show', retry.snapshotTree! + ':retry.txt'), 'recovered');
+  assert.doesNotMatch(git(source, 'ls-tree', '--name-only', retry.snapshotTree!), /result.txt/);
+  await assert.rejects(fs.stat(session.project_dir), { code: 'ENOENT' });
+  assert.deepEqual(await restarted.retryExperiment(source, run.id, run.createdAt), retry);
+});
+
+test('reopens legacy committed experiments after switching worktrees without inventing missing snapshots', async t => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'experiment-history-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const source = path.join(root, 'source');
+  const reports = path.join(root, 'reports');
+  const switched = path.join(root, 'switched');
+  await fs.mkdir(source);
+  await fs.mkdir(reports);
+  await fs.writeFile(path.join(source, 'flow.yaml'), 'v1');
+  const baseCommit = commitFixture(source);
+  const runCreatedAt = '2026-11-03T12:00:00Z';
+  const runId = 'old';
+  const id = createHash('sha256')
+    .update(JSON.stringify([source, runId, runCreatedAt]))
+    .digest('hex');
+  const branch = 'experiments/' + id;
+  git(source, 'switch', '-qc', branch);
+  await fs.writeFile(path.join(source, 'flow.yaml'), 'snapshot');
+  git(source, 'commit', '-qam', 'saved experiment');
+  const experiment = { state: 'committed', branch, commit: git(source, 'rev-parse', 'HEAD') };
+  const record = {
+    runId,
+    runCreatedAt,
+    workspaceRoot: source,
+    state: 'ready',
+    experiment,
+    changes: [{ path: 'flow.yaml', kind: 'modified' }],
+    test: { status: 'not-run', reason: 'unconfigured' },
+  };
+  await fs.writeFile(path.join(reports, id + '.json'), JSON.stringify(record));
+  git(source, 'worktree', 'add', '-q', '--detach', switched, baseCommit);
+  const restarted = new RunEvidenceCollector(reports, async () => undefined);
+  t.after(() => restarted.close());
+  const [entry] = await restarted.listExperiments(switched);
+  assert.equal(entry?.experimentId, id);
+  assert.equal(entry.sourceCommit, baseCommit);
+  assert.deepEqual(entry.changes, record.changes);
+  assert.deepEqual(entry.test, record.test);
+  assert.deepEqual((await restarted.commitExperiment(switched, runId, runCreatedAt, 'open')).experiment, experiment);
+  assert.equal(git(switched, 'show', experiment.commit + ':flow.yaml'), 'snapshot');
+  await fs.writeFile(
+    path.join(reports, id + '.json'),
+    JSON.stringify({ ...record, experiment: { state: 'ready', baseCommit, repository: source } }),
+  );
+  const [incomplete] = await restarted.listExperiments(switched);
+  assert.equal(incomplete.experiment?.state, 'unavailable');
+  assert.equal(incomplete.sourceCommit, baseCommit);
+  const otherId = createHash('sha256')
+    .update(JSON.stringify([switched, runId, runCreatedAt]))
+    .digest('hex');
+  await fs.writeFile(path.join(reports, otherId + '.json'), JSON.stringify({ ...record, workspaceRoot: switched }));
+  const selected = await restarted.commitExperiment(source, runId, runCreatedAt, 'open', false, otherId);
+  assert.deepEqual(selected.experiment, experiment);
+  await assert.rejects(restarted.commitExperiment(source, runId, runCreatedAt, 'open', false, 'f'.repeat(64)));
+});
+
+test('keeps worktree experiments in the original project after removal and path reuse', async t => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'saved-worktree-')));
+  const source = path.join(root, 'source');
+  const linked = path.join(root, 'worktree');
+  const reports = path.join(root, 'reports');
+  const collector = new RunEvidenceCollector(reports, async () => undefined);
+  t.after(async () => {
+    collector.close();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  await fs.mkdir(source);
+  await fs.writeFile(path.join(source, 'flow.yaml'), 'workflow');
+  commitFixture(source);
+  git(source, 'worktree', 'add', '-q', '--detach', linked);
+  const session = { id: 'manual', created_at_iso: '2026-12-03T08:00:00Z', project_dir: linked, state: 'idle' };
+  const saved = await collector.saveManual(linked, session.id, session.created_at_iso, async () => session);
+  git(source, 'worktree', 'remove', linked);
+  git(source, 'clone', '-q', source, linked);
+  assert.deepEqual(
+    (await collector.listExperiments(source)).map(item => item.experimentId),
+    [saved.experimentId],
+  );
+  const score = {
+    runId: session.id,
+    runCreatedAt: session.created_at_iso,
+    total: 84,
+    review: 'none' as const,
+    scoredAt: session.created_at_iso,
+    dimensions: [],
+    config: { weights: {}, insightVersion: '1', scorerVersion: '1' },
+  };
+  await collector.saveScore(source, score, true, saved.experimentId);
+  assert.equal((await collector.listExperiments(source))[0].scoreSnapshot?.total, 84);
+  await assert.rejects(collector.saveScore(source, score, true, 'a'.repeat(64)));
+  assert.deepEqual(await collector.listExperiments(linked), []);
+  assert.equal(await collector.read(linked, session.id, session.created_at_iso), undefined);
+  const origin = { ...session, project_dir: source };
+  const first = await collector.saveManual(source, origin.id, origin.created_at_iso, async () => origin);
+  await collector.saveScore(source, score, true, first.experimentId);
+  await fs.rename(source, path.join(root, 'previous'));
+  git(linked, 'clone', '-q', linked, source);
+  assert.deepEqual(await collector.listExperiments(source), []);
+  const replacement = await collector.saveManual(source, origin.id, origin.created_at_iso, async () => origin);
+  assert.notEqual(replacement.experimentId, first.experimentId);
+  assert.equal(replacement.scoreSnapshot, undefined);
+  await assert.rejects(collector.saveScore(source, score, true, first.experimentId));
+});
+
+test('the first evaluation sticks across reloads in either save order until explicit update', async t => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'score-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const runCreatedAt = '2026-10-02T00:00:00Z';
+  const reports = path.join(root, 'reports');
+  const collector = new RunEvidenceCollector(reports, async run_id => ({
+    run: {
+      run_id,
+      created_at: runCreatedAt,
+      work_dir: root,
+      status: 'completed',
+      kind: 'workflow',
+      format: 'graph-yaml@1',
+      params: {},
+      label: null,
+      program_ref: 'a.yaml',
+      max_parallel: null,
+      pause_reason: null,
+      finished_at: null,
+      reopened_at: null,
+      error: null,
+      member_count: 2,
+      running_count: 0,
+    },
+    sessions: [],
+  }));
+  for (const runId of ['first', 'second']) {
+    const score = {
+      runId,
+      runCreatedAt,
+      scoredAt: runCreatedAt,
+      total: 78,
+      dimensions: [],
+      review: 'none' as const,
+      config: { weights: {}, insightVersion: '1', scorerVersion: '1' },
+    };
+    if (runId === 'first') await collector.saveManual(root, runId, runCreatedAt);
+    await collector.saveScore(root, score, false);
+    if (runId === 'second')
+      assert.equal((await collector.saveManual(root, runId, runCreatedAt)).scoreSnapshot?.total, 78);
+    const reopened = new RunEvidenceCollector(reports, async () => undefined);
+    const updated = { ...score, total: 84 };
+    await reopened.saveScore(root, updated, false);
+    assert.equal((await reopened.read(root, runId, runCreatedAt))?.scoreSnapshot?.total, 78);
+    await reopened.saveScore(root, updated, true);
+    assert.equal((await reopened.listExperiments(root)).find(r => r.runId === runId)?.scoreSnapshot?.total, 84);
+  }
 });

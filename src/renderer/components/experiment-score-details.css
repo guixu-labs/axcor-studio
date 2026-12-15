@@ -1,0 +1,34 @@
+.score-explanation summary {
+  color: var(--text);
+}
+.score-explanation p,
+.score-explanation strong {
+  display: block;
+  margin-block: 8px !important;
+}
+.score-explanation strong {
+  font-size: 1rem;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.score-explanation table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--text);
+}
+.score-explanation :is(td, th) {
+  padding: 5px;
+  border-bottom: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.score-explanation :is(td, th):first-child {
+  text-align: left;
+}
+.workflow-score .score-explanation {
+  width: 100%;
+}
+.workflow-score .score-explanation summary {
+  cursor: pointer;
+  color: var(--accent);
+}

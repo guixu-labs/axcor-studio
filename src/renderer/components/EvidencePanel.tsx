@@ -1,44 +1,28 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { Run } from '../../shared/protocol';
-import type { EvidenceFileChange, RunEvidence } from '../../shared/runEvidence';
+import type { EvidenceFileChange, LocalExperiment, RunEvidence } from '../../shared/runEvidence';
 import { errorMessage, useReportError } from './WorkbenchErrorDialog';
 import type { Messages } from '../i18n';
 import { EvidenceChangeDialog } from './EvidenceChangeDialog';
 
-import { EvidenceTests } from './EvidenceTests';
+import { localRunTime } from './ExperimentNotes';
+import { scoreLabel } from './ExperimentScore';
 import { ShareExperimentButton } from './SharedExperimentPanel';
 
-function ExperimentCommit({
+function ExperimentActions({
   evidence,
   messages,
-  onCommit,
+  onCheckout,
 }: {
   evidence: RunEvidence;
   messages: Messages;
-  onCommit: (message: string) => Promise<void>;
+  onCheckout: (runId: string, createdAt: string, experimentId?: string) => Promise<void>;
 }): JSX.Element | null {
   const labels = messages.evidence;
-  const dialog = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  const [message, setMessage] = useState(() => labels.experimentDefaultMessage + ' ' + evidence.runId);
   const [pending, setPending] = useState(false);
   const reportError = useReportError();
   const experiment = evidence.experiment;
-  if (experiment?.state === 'committed') {
-    return (
-      <div className="experiment-summary">
-        <strong role="status">{labels.experimentSaved}</strong>
-        <code>{experiment.branch}</code>
-        <code title={experiment.commit}>{experiment.commit.slice(0, 12)}</code>
-        <ShareExperimentButton
-          key={experiment.commit}
-          runId={evidence.runId}
-          createdAt={evidence.runCreatedAt}
-          messages={messages}
-        />
-      </div>
-    );
-  }
+  if (evidence.manual) return null;
   if (experiment?.state === 'unavailable') {
     return (
       <p>
@@ -46,76 +30,46 @@ function ExperimentCommit({
       </p>
     );
   }
-  if (experiment?.state !== 'ready') return null;
+  if (experiment?.state !== 'ready' && experiment?.state !== 'committed') return null;
+  const committed = experiment.state === 'committed';
+  const revision = committed ? experiment.commit : evidence.snapshotTree;
   return (
     <div className="experiment-summary">
+      <strong role="status">{committed ? labels.experimentSaved : labels.snapshotSaved}</strong>
+      {committed && <code>{experiment.branch}</code>}
+      {revision && <code title={revision}>{revision.slice(0, 12)}</code>}
       <button
         type="button"
         className="secondary-button"
+        disabled={pending}
         onClick={() => {
-          dialog.current?.showModal();
+          setPending(true);
+          void onCheckout(evidence.runId, evidence.runCreatedAt, evidence.experimentId)
+            .catch(reportError)
+            .finally(() => setPending(false));
         }}
       >
-        {labels.commitExperiment}
+        {messages.sharedExperiment.checkout}
       </button>
-      <dialog
-        className="workbench-dialog experiment-dialog"
-        ref={dialog}
-        aria-labelledby={titleId}
-        onCancel={event => {
-          if (pending) event.preventDefault();
-        }}
-      >
-        <h2 id={titleId}>{labels.commitExperiment}</h2>
-        <p>{labels.experimentScope}</p>
-        <form
-          aria-busy={pending}
-          onSubmit={event => {
-            event.preventDefault();
-            if (pending || !message.trim()) return;
-            setPending(true);
-            void onCommit(message)
-              .then(() => dialog.current?.close(), reportError)
-              .finally(() => setPending(false));
-          }}
-        >
-          <label className="run-config-field">
-            <span>{labels.experimentMessage}</span>
-            <textarea
-              className="run-config-input"
-              rows={2}
-              value={message}
-              disabled={pending}
-              onChange={event => setMessage(event.target.value)}
-            />
-          </label>
-          <div className="workbench-dialog-actions">
-            <button
-              className="secondary-button"
-              type="button"
-              disabled={pending}
-              onClick={() => dialog.current?.close()}
-            >
-              {messages.cancel}
-            </button>
-            <button className="primary-button" type="submit" disabled={pending || !message.trim()}>
-              {pending ? labels.experimentSaving : labels.commitExperiment}
-            </button>
-          </div>
-        </form>
-      </dialog>
+      <ShareExperimentButton
+        source={evidence.experimentId ? { ...evidence, experimentId: evidence.experimentId } : undefined}
+        experimentId={evidence.experimentId}
+        runId={evidence.runId}
+        createdAt={evidence.runCreatedAt}
+        messages={messages}
+      />
     </div>
   );
 }
 
-function EvidenceReport({
+export function EvidenceReport({
   evidence,
   messages,
-  onCommit,
+  onCheckout,
 }: {
   evidence: RunEvidence;
   messages: Messages;
-  onCommit: (message: string) => Promise<void>;
+  onCheckout?: (runId: string, createdAt: string, experimentId?: string) => Promise<void>;
 }): JSX.Element {
   const labels = messages.evidence;
   const [limit, setLimit] = useState(100);
@@ -123,13 +77,19 @@ function EvidenceReport({
   const { changes } = evidence;
   return (
     <>
-      {evidence.capturedAt && (
+      {evidence.manual && <strong role="status">{labels.manualSaved}</strong>}
+      {evidence.manual && (
+        <p>
+          {labels.manualDetails} {evidence.capturedAt && localRunTime(evidence.capturedAt)}
+        </p>
+      )}
+      {!evidence.manual && evidence.capturedAt && (
         <dl className="evidence-event-metadata">
           <div>
             <dt>{labels.snapshotRange}</dt>
             <dd>
-              <time dateTime={evidence.baselineAt}>{evidence.baselineAt}</time> →{' '}
-              <time dateTime={evidence.capturedAt}>{evidence.capturedAt}</time>
+              <time dateTime={evidence.baselineAt}>{localRunTime(evidence.baselineAt)}</time> →{' '}
+              <time dateTime={evidence.capturedAt}>{localRunTime(evidence.capturedAt)}</time>
             </dd>
           </div>
         </dl>
@@ -141,8 +101,7 @@ function EvidenceReport({
           {labels.incomplete} {evidence.error}
         </p>
       )}
-      <ExperimentCommit evidence={evidence} messages={messages} onCommit={onCommit} />
-      {evidence.test && <EvidenceTests test={evidence.test} labels={labels} />}
+      {onCheckout && <ExperimentActions evidence={evidence} messages={messages} onCheckout={onCheckout} />}
       {changes && (
         <div>
           <h3>
@@ -164,7 +123,9 @@ function EvidenceReport({
                       aria-haspopup="dialog"
                       onClick={() => setSelectedChange(change)}
                     >
-                      <span>{labels.fileChange[change.kind]}</span>
+                      <span className="experiment-file-status" data-kind={change.kind}>
+                        {labels.fileChange[change.kind]}
+                      </span>
                       <strong>{change.path}</strong>
                       <span className="evidence-event-open">{labels.viewChange}</span>
                     </button>
@@ -197,8 +158,11 @@ export function useRunEvidence(run: Run, active = false) {
   const [report, setReport] = useState<RunEvidence>();
   const reportError = useReportError();
   const { id, createdAt } = run;
+  const [loaded, setLoaded] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    setLoaded(false);
     if (!active) return;
     let cancelled = false;
     let lastReadError: string | undefined;
@@ -209,6 +173,13 @@ export function useRunEvidence(run: Run, active = false) {
         if (cancelled) return;
         lastReadError = undefined;
         setReport(evidence);
+        setLoaded(true);
+        if (
+          evidence?.state === 'incomplete' &&
+          evidence.error &&
+          (evidence.retryable || evidence.executionEnvironment)
+        )
+          reportError(evidence.error);
         if (evidence?.state === 'collecting' || evidence?.state === 'awaiting-end') {
           timer = setTimeout(() => void refresh(), 1000);
         }
@@ -229,34 +200,94 @@ export function useRunEvidence(run: Run, active = false) {
 
   return {
     report: report?.runId === id && report.runCreatedAt === createdAt ? report : undefined,
-    commitExperiment: async (message: string): Promise<void> => {
-      setReport(await window.executionBackend.commitExperiment(id, createdAt, message));
+    canSave: loaded && !report,
+    saving,
+    saveExperiment: async () => {
+      setSaving(true);
+      try {
+        const saved = await window.executionBackend.saveExperiment(id, createdAt);
+        setReport(saved);
+        return saved;
+      } catch (error) {
+        reportError(error);
+      } finally {
+        setSaving(false);
+      }
+    },
+    retryExperiment: async () => {
+      const updated = await window.executionBackend.retryExperiment(id, createdAt);
+      setReport(updated);
+      if (updated.retryable && updated.error) reportError(updated.error);
     },
   };
 }
 
 export function EvidencePanel({
+  onExperiment,
   report,
   messages,
-  onCommit,
+  onRetry,
 }: {
+  onExperiment: (record: LocalExperiment, artifacts?: boolean) => void;
   report?: RunEvidence;
   messages: Messages;
-  onCommit: (message: string) => Promise<void>;
+  onRetry?: () => Promise<void>;
 }): JSX.Element | null {
   const headingId = useId();
+  const [pending, setPending] = useState(false);
+  const reportError = useReportError();
   if (!report) return null;
   const labels = messages.evidence;
+  const id = report.state === 'ready' && !report.retryable && report.experimentId;
+  const saved = report.manual
+    ? labels.manualSaved
+    : report.experiment?.state === 'committed'
+      ? labels.experimentSaved
+      : report.experiment?.state === 'ready'
+        ? labels.snapshotSaved
+        : labels.manualSaved;
   return (
     <section className="evidence-panel" aria-labelledby={headingId}>
-      <details open>
-        <summary className="evidence-heading" id={headingId}>
-          {labels.title}
-        </summary>
-        <div className="evidence-scroll" tabIndex={0} aria-label={labels.details} role="region">
-          <EvidenceReport evidence={report} messages={messages} onCommit={onCommit} />
+      {id ? (
+        <div className="experiment-link">
+          <strong id={headingId} role="status">
+            {saved}
+          </strong>
+          {report.scoreSnapshot && <span>{scoreLabel(report.scoreSnapshot, messages)}</span>}
+          {report.changes && (
+            <button className="secondary-button" onClick={() => onExperiment({ ...report, experimentId: id }, true)}>
+              {labels.title} · {report.changes.length}
+            </button>
+          )}
+          <button className="secondary-button" onClick={() => onExperiment({ ...report, experimentId: id })}>
+            {messages.comparison.open}
+          </button>
         </div>
-      </details>
+      ) : (
+        <div className="evidence-heading" id={headingId}>
+          {labels.title}
+        </div>
+      )}
+      {!id && (
+        <div className="evidence-scroll" tabIndex={0} aria-label={labels.details} role="region">
+          <EvidenceReport evidence={{ ...report, changes: undefined }} messages={messages} />
+          {report.retryable && onRetry && (
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={pending}
+              onClick={() => {
+                setPending(true);
+                void onRetry()
+                  .catch(reportError)
+                  .finally(() => setPending(false));
+              }}
+            >
+              {pending ? labels.experimentSaving : labels.retrySave}
+            </button>
+          )}
+        </div>
+      )}
     </section>
   );
 }

@@ -13,6 +13,12 @@ import {
 } from '../shared/protocol';
 import { isTerminalRun, runEventKey } from '../shared/run';
 import { EVIDENCE_DIRTY_WORKSPACE } from '../shared/runEvidence';
+import type { LocalExperiment } from '../shared/runEvidence';
+import './experiment-detail.css';
+import { experimentNotes } from './components/ExperimentNotes';
+import { recipeFor, rememberRun, type Origin } from './workbench/replay';
+import { ExperimentComparison, type ComparisonActions } from './components/ExperimentComparison';
+import { ExperimentCatalog, LocalExperimentDetails, type CatalogEntry } from './components/ExperimentCatalog';
 import type { SharedExperiment } from '../shared/sharedExperiment';
 import type { WorkspaceNode } from '../workspaceFiles';
 import {
@@ -32,7 +38,7 @@ import {
   type SidebarId,
   type SidebarViews,
 } from './workbench/navigation';
-import { SharedExperimentDetails, experimentTabTitle } from './components/SharedExperimentPanel';
+import { SharedExperimentDetails, experimentTabTitle, scorePath } from './components/SharedExperimentPanel';
 import { WorkspaceVersionsPanel, type VersionSummary } from './components/WorkspaceVersionsPanel';
 import { WorkspaceExplorer } from './components/WorkspaceExplorer';
 import { MonacoEditor } from './components/MonacoEditor';
@@ -66,6 +72,16 @@ const client = new WorkbenchExecutionClient();
 const parentDirectory = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 type ContentTab =
   | { kind: 'file' | 'run' | 'insight'; resource: string }
+  | { kind: 'catalog'; resource: string }
+  | { kind: 'compare'; resource: string; entries: CatalogEntry[]; returnTo?: string }
+  | {
+      kind: 'localExperiment';
+      artifacts?: boolean;
+      workspaceId: string;
+      resource: string;
+      record: LocalExperiment;
+      returnTo?: string;
+    }
   | { kind: 'version'; resource: string; version: VersionSummary; returnTo?: string }
   | {
       kind: 'experiment';
@@ -76,6 +92,7 @@ type ContentTab =
       returnTo?: string;
     };
 
+const catalogTab: ContentTab = { kind: 'catalog', resource: '' };
 const insightTab: ContentTab = { kind: 'insight', resource: '' };
 const tabKey = ({ kind, resource }: ContentTab): string => kind + ':' + resource;
 const fileName = (path: string): string => path.split('/').at(-1) ?? path;
@@ -94,9 +111,10 @@ export default function App(): JSX.Element {
   const selection = useRef<symbol>();
   const { error: workbenchError, reportError, dismissError } = useWorkbenchErrors();
   const errorDialogOpen = Boolean(workbenchError);
+  const [replay, setReplay] = useState<{ origin: Origin; missing: boolean; commit?: string }>();
   const [startingRun, setStartingRun] = useState(false);
   const [exclusiveRun, setExclusiveRun] = useState(false);
-  const [testCommand, setTestCommand] = useState('');
+  const [experimentsFullWidth, setExperimentsFullWidth] = useState(false);
   const runInFlight = useRef(false);
   const [reviewRuns, setReviewRuns] = useState(false);
   const saveChangesDialog = useRef<HTMLDialogElement>(null);
@@ -131,14 +149,38 @@ export default function App(): JSX.Element {
       setInsightFromRail(false);
     }
     if (tab.kind === 'insight') setInsightFailed(false);
+    if (tab.kind === 'catalog') setExperimentsFullWidth(true);
+    else if (!['experiment', 'localExperiment', 'compare'].includes(tab.kind)) setExperimentsFullWidth(false);
     if (tab.kind === 'file') setFile(tab.resource);
     if (tab.kind === 'run') setSelectedRunId(tab.resource);
+  };
+  const [scoreRevision, setScoreRevision] = useState(0);
+  const refreshSnapshots = async () => {
+    setScoreRevision(r => r + 1);
+    if (!contentTabs.some(tab => tab.kind === 'localExperiment')) return;
+    const scope = generation.current;
+    const records = await window.executionBackend.listLocalExperiments(workspace?.kind === 'ssh');
+    if (scope !== generation.current || changingWorkspace.current) return;
+    setContentTabs(previous =>
+      previous.map(tab => {
+        if (tab.kind !== 'localExperiment' || tab.record.linkedSource || tab.workspaceId !== workspace?.id)
+          return tab;
+        const record = records.find(item => item.experimentId === tab.record.experimentId);
+        return record ? { ...tab, record } : tab;
+      }),
+    );
   };
   const openContentTab = (tab: ContentTab): void => {
     setContentTabs(previous => {
       const existing = previous.find(item => tabKey(item) === tabKey(tab));
       if (!existing) return [...previous, tab];
-      if (tab.kind !== 'version' && tab.kind !== 'experiment') return previous;
+      if (
+        tab.kind !== 'compare' &&
+        tab.kind !== 'version' &&
+        tab.kind !== 'experiment' &&
+        tab.kind !== 'localExperiment'
+      )
+        return previous;
       const returnTo = activeTabKey === tabKey(tab) && 'returnTo' in existing ? existing.returnTo : tab.returnTo;
       return previous.map(item => (item === existing ? { ...tab, returnTo } : item));
     });
@@ -175,7 +217,10 @@ export default function App(): JSX.Element {
     const returnTo = 'returnTo' in tab ? remaining.find(item => tabKey(item) === tab.returnTo) : undefined;
     const neighbor = returnTo ?? remaining[index] ?? remaining.at(-1);
     if (neighbor) activateTab(neighbor);
-    else setActiveTabKey(undefined);
+    else {
+      setExperimentsFullWidth(false);
+      setActiveTabKey(undefined);
+    }
   };
   const requestCloseTab = (tab: ContentTab): void => {
     if (tab.kind === 'file' && isFileDirty(tab.resource)) {
@@ -192,6 +237,7 @@ export default function App(): JSX.Element {
   const openChanges = useCallback(() => {
     setInsightFromRail(false);
     setLayout(previous => ({ ...previous, sidebarVisible: true }));
+    setExperimentsFullWidth(false);
     setActiveNavigation('versions');
     requestChanges(n => n + 1);
   }, []);
@@ -239,6 +285,7 @@ export default function App(): JSX.Element {
   const [runProgramPath, setRunProgramPath] = useState('');
   const [graphVariables, setGraphVariables] = useState<GraphVariableRow[]>([]);
   const [graphOptions, setGraphOptions] = useState<GraphRunParams>({});
+  const replayModel = useRef<string>();
   const [graphModel, setGraphModel] = useState<SessionModelOption>();
   const [maxParallel, setMaxParallel] = useState('');
   const [runPrompt, setRunPrompt] = useState('');
@@ -294,7 +341,6 @@ export default function App(): JSX.Element {
       dirty: Object.keys(contents).some(isFileDirty) || checkingOut,
       params,
       label: runLabel.trim() || (editor ? fileName(editor) : ''),
-      testCommand: exclusiveRun ? testCommand : '',
       maxParallel: parsedMaxParallel >= 1 ? parsedMaxParallel : undefined,
     },
     runtime,
@@ -406,14 +452,19 @@ export default function App(): JSX.Element {
         if (cancelled) return;
         setLoadedModelRuntime(modelRuntime);
         setSessionModels(options);
-        if (runtime === 'workflow') setGraphModel(current => options.find(option => option.model === current?.model));
-        else setSessionModel(current => (options.some(option => option.model === current) ? current : ''));
+        if (runtime === 'workflow') {
+          const requested = replayModel.current;
+          replayModel.current = undefined;
+          setGraphModel(current => options.find(option => option.model === (requested ?? current?.model)));
+        } else setSessionModel(current => (options.some(option => option.model === current) ? current : ''));
       } catch (error) {
         if (cancelled) return;
         reportError(error, t.sessionModelsUnavailable);
         setSessionModels('unavailable');
-        if (runtime === 'workflow') setGraphModel(undefined);
-        else setSessionModel('');
+        if (runtime === 'workflow') {
+          replayModel.current = undefined;
+          setGraphModel(undefined);
+        } else setSessionModel('');
       }
     })();
     return () => {
@@ -601,6 +652,10 @@ export default function App(): JSX.Element {
     commands.register('workbench.navigate', () => {
       if (item.kind !== 'sidebar') {
         const openDestination: Record<Exclude<NavigationId, SidebarId>, () => void> = {
+          experiments: () => {
+            openContentTab(catalogTab);
+            setScoreRevision(r => r + 1);
+          },
           settings: () => setSettingsOpen(true),
           insight: () => {
             if (activeTab?.kind === 'insight') {
@@ -621,9 +676,10 @@ export default function App(): JSX.Element {
       }
       setLayout(previous => ({
         ...previous,
-        sidebarVisible: item.id !== activeNavigation || insightFromRail || !previous.sidebarVisible,
+        sidebarVisible: item.id !== activeNavigation || insightFromRail || experimentView || !previous.sidebarVisible,
       }));
       setInsightFromRail(false);
+      setExperimentsFullWidth(false);
       setActiveNavigation(item.id);
     });
     commands.execute('workbench.navigate');
@@ -758,12 +814,14 @@ export default function App(): JSX.Element {
   };
   const checkoutToEditor = (
     kind: WorkspaceVersionKind,
-    name: string,
+    version: string | (() => Promise<string>),
     remote?: string,
     expectedCommit?: string,
   ): Promise<void> =>
     withSavedWorkspace(async target => {
+      const name = typeof version === 'string' ? version : await version();
       const next = await window.workbench.checkoutVersion(target.id, kind, name, remote, expectedCommit);
+      setReplay(undefined);
       if (next.id === target.id) {
         setActiveNavigation('workbench');
         return;
@@ -780,6 +838,7 @@ export default function App(): JSX.Element {
       setTree([]);
       setContentTabs(previous => previous.filter(tab => tab.kind === 'run' || tab.kind === 'insight'));
       setActiveTabKey(undefined);
+      setExperimentsFullWidth(false);
       setFile('');
       setRunProgramPath('');
       setActiveNavigation('workbench');
@@ -792,6 +851,17 @@ export default function App(): JSX.Element {
         );
         if (exists) openContentTab({ kind: 'file', resource: file });
       }
+    });
+  const checkoutExperiment = (runId: string, createdAt: string, experimentId?: string) =>
+    checkoutToEditor('local-experiment', async () => {
+      const saved = await window.executionBackend.commitExperiment(
+        runId,
+        createdAt,
+        t.evidence.experimentDefaultMessage + ' ' + runId,
+        experimentId,
+      );
+      if (saved.experiment?.state !== 'committed') throw new Error(t.evidence.experimentUnavailable);
+      return saved.experiment.commit;
     });
   const expandWorkspaceDirectory = (path: string): void => {
     const target = currentWorkspace.current;
@@ -903,15 +973,72 @@ export default function App(): JSX.Element {
   };
   const changeGraphOptions = (options: GraphRunParams): void => {
     if (options.runtime !== graphOptions.runtime) {
+      replayModel.current = undefined;
       setGraphModel(undefined);
       setSessionModels('loading');
     }
     setGraphOptions(options);
   };
+  const configureReplay = async (entry: CatalogEntry, original: boolean) => {
+    if (!workspace || disconnected) return;
+    const record = 'local' in entry ? entry.local : entry.record.report;
+    const { draft, recipe } =
+      'local' in entry ? recipeFor(workspace.id, record) : { draft: undefined, recipe: undefined };
+    const name = experimentNotes(
+      'remote' in entry ? (entry.record.notesOwner ?? workspace.id) : workspace.id,
+      record,
+      'remote' in entry ? entry.remote : undefined,
+    ).name;
+    const commit = original ? record.sourceCommit : undefined;
+    if (original && !commit) throw new Error(t.catalog.missing);
+    if (commit) await checkoutToEditor('commit', commit, undefined, commit);
+    const target = currentWorkspace.current;
+    if (!target) return;
+    const engine = recipe?.runtime ?? (record.workflowPath ? 'workflow' : 'session');
+    const { variables, starting_prompt, model, ...options } = draft?.params ?? {};
+    setRuntime(engine);
+    setRunProgramPath(record.workflowPath ?? '');
+    setRunLabel(name);
+    delete options.provider_index;
+    setGraphOptions({ ...options, runtime: engine === 'workflow' ? recipe?.engine : undefined });
+    setGraphVariables(Object.entries<string>(JSON.parse(variables || '{}')).map(([key, value]) => ({ key, value })));
+    const requested = engine === 'workflow' ? (model ?? recipe?.model) : undefined;
+    const match =
+      recipe?.engine === loadedModelRuntime
+        ? sessionModelOptions.find(option => option.model === requested)
+        : undefined;
+    replayModel.current = match ? undefined : requested;
+    setGraphModel(match);
+    setMaxParallel(recipe?.parallel?.toString() ?? '');
+    setRunPrompt(starting_prompt ?? '');
+    setSessionRuntime(engine === 'session' ? (recipe?.engine ?? 'claude_sdk') : 'claude_sdk');
+    setSessionModel(draft?.model ?? recipe?.model ?? '');
+    setSessionPrompt(draft?.prompt ?? '');
+    setSessionSystemPrompt(draft?.systemPrompt ?? '');
+    setSessionMaxIterations(draft?.maxIterations?.toString() ?? '');
+    setSessionReviewerEnabled(!!draft?.reviewerEnabled);
+    setSessionOptions(draft?.sessionOptions ?? {});
+    setExclusiveRun(true);
+    setReplay({
+      origin: { id: 'id' in record ? record.id : record.experimentId, name, runId: record.runId },
+      missing: !draft,
+      commit,
+    });
+    setExperimentsFullWidth(false);
+    setActiveNavigation('runs');
+    setLayout(previous => ({ ...previous, sidebarVisible: true }));
+  };
   const startRun = async (): Promise<void> => {
     if (!workspace) return;
     if (changingWorkspace.current || runInFlight.current || disconnected || reviewRuns) return;
-    const isolated = exclusiveRun && workspace.kind === 'local';
+    if (replay && !exclusiveRun) {
+      reportError(
+        english ? 'Enable isolation or detach the source experiment.' : '请启用隔离工作区运行，或解除来源关联。',
+        t.runStartFailed,
+      );
+      return;
+    }
+    const isolated = exclusiveRun;
     const programPath = runProgramPath.trim() || defaultProgramPath;
     if (runtime === 'workflow' && !programPath) {
       reportError(t.workflowFileRequired, t.runStartFailed);
@@ -925,6 +1052,16 @@ export default function App(): JSX.Element {
     runInFlight.current = true;
     setStartingRun(true);
     let submitted = false;
+    const create = async (input: Parameters<typeof client.createRun>[0]) => {
+      if (replay?.commit) {
+        const version = await window.workbench.listVersions(workspace.id);
+        if (version?.commit !== replay.commit)
+          throw new Error(english ? 'Source version changed.' : '来源版本已变化，请重新选择实验。');
+      }
+      const run = await client.createRun(input);
+      rememberRun(run, input, replay?.origin);
+      return run;
+    };
     let created: Run;
     try {
       if (runtime === 'session') {
@@ -948,9 +1085,9 @@ export default function App(): JSX.Element {
           return;
         }
         submitted = true;
-        created = await client.createRun({
+        created = await create({
           workflowId: '',
-          ...(isolated ? { evidence: { testCommand } } : {}),
+          ...(isolated ? { evidence: {} } : {}),
           workspacePath: workspace.root,
           workspaceId: workspace.id,
           runtime,
@@ -981,11 +1118,11 @@ export default function App(): JSX.Element {
           : programPath;
         if (!isolated && relativeProgram) await saveFile(relativeProgram);
         submitted = true;
-        created = await client.createRun({
+        created = await create({
           workflowId: file,
           programPath: remote ? relativeProgram : programPath,
           format: GRAPH_WORKFLOW_FORMAT,
-          ...(isolated ? { evidence: { testCommand } } : {}),
+          ...(isolated ? { evidence: {} } : {}),
           workspacePath: workspace.root,
           workspaceId: workspace.id,
           content,
@@ -1014,8 +1151,10 @@ export default function App(): JSX.Element {
       setStartingRun(false);
     }
     if (scope !== generation.current) return;
+    setReplay(undefined);
     setRuns(previous => [created, ...previous.filter(run => run.id !== created.id)]);
     setEventsByRun(previous => ({ ...previous, [created.id]: [] }));
+    setExperimentsFullWidth(false);
     setActiveNavigation('runs');
     openContentTab({ kind: 'run', resource: created.id });
     setLayout(previous => (previous.sidebarVisible ? previous : toggleWorkbenchPart(previous, 'sidebar')));
@@ -1067,7 +1206,8 @@ export default function App(): JSX.Element {
     await refreshRuns();
     setReviewRuns(false);
   };
-  const showSidebar = layout.sidebarVisible && !insightFromRail;
+  const experimentView = experimentsFullWidth && !!activeTab;
+  const showSidebar = layout.sidebarVisible && !insightFromRail && !experimentView;
   useEffect(() => {
     if (!showSidebar || activeNavigation !== 'versions') requestChanges(0);
     if (!showSidebar || activeNavigation !== 'runs') requestConfig(0);
@@ -1076,10 +1216,93 @@ export default function App(): JSX.Element {
     ? 'settings'
     : insightFromRail
       ? 'insight'
-      : showSidebar
-        ? activeNavigation
-        : undefined;
+      : experimentView
+        ? 'experiments'
+        : showSidebar
+          ? activeNavigation
+          : undefined;
   const sidebarEntry = navigationSchema.find(entry => entry.id === activeNavigation);
+  const experimentScore = async (runId: string, runCreatedAt: string, update: boolean, experimentId: string) => {
+    if (!workspace) return;
+
+    const scope = generation.current;
+    const imported = await window.executionBackend.importWorkflow(workspace.id, runId, runCreatedAt, () => {});
+    if (scope !== generation.current || changingWorkspace.current) return;
+    if (!imported.complete) throw new Error(t.workflowScore.incompleteHelp);
+    if (update) {
+      await window.executionBackend.updateExperimentScore(workspace.id, runId, runCreatedAt, experimentId);
+      if (scope === generation.current && !changingWorkspace.current) await refreshSnapshots();
+    } else {
+      setInsightPath('/run/' + encodeURIComponent(runId) + '?tab=score');
+      openContentTab(insightTab);
+    }
+  };
+  const openLocalExperiment = (record: LocalExperiment, artifacts = false) => {
+    if (!workspace) return;
+    openContentTab({
+      kind: 'localExperiment',
+      artifacts,
+      workspaceId: workspace.id,
+      resource: JSON.stringify([workspace.id, record.linkedSource, record.experimentId]),
+      record,
+      returnTo: activeTabKey,
+    });
+  };
+  const openTeamExperiment = (remote: string, record: SharedExperiment) => {
+    if (!workspace) return;
+    openContentTab({
+      kind: 'experiment',
+      resource: JSON.stringify([workspace.id, remote, record.report.id, record.tip]),
+      workspaceId: workspace.id,
+      remote,
+      record,
+      returnTo: activeTabKey,
+    });
+  };
+  const runActions: ComparisonActions['runActions'] = entry => {
+    if ('remote' in entry)
+      return {
+        score: entry.record.report.scoreSnapshot
+          ? async () => {
+              const scope = generation.current;
+              const result = await window.executionBackend.openExperimentInsight(
+                entry.remote,
+                entry.record.report.id,
+                entry.record.tip,
+                'score',
+              );
+              if (scope !== generation.current || changingWorkspace.current) return;
+              setInsightPath(scorePath(result, entry.record.report.runId, t.experimentInsight));
+              openContentTab(insightTab);
+            }
+          : undefined,
+      };
+    if (entry.local.linkedSource) return {};
+    const { runId, runCreatedAt } = entry.local;
+    const original = runs.find(run => run.id === runId && run.createdAt === runCreatedAt);
+    return {
+      run: original ? () => openContentTab({ kind: 'run', resource: runId }) : undefined,
+      score:
+        original?.graphRun && !disconnected
+          ? () => experimentScore(runId, runCreatedAt, false, entry.local.experimentId)
+          : undefined,
+    };
+  };
+  const openEntry = (entry: CatalogEntry) => {
+    if ('local' in entry) openLocalExperiment(entry.local);
+    else openTeamExperiment(entry.remote, entry.record);
+  };
+  const deleted = (id: string) => {
+    setContentTabs(previous =>
+      previous.filter(tab => {
+        if (tab.kind === 'localExperiment') return tab.record.experimentId !== id;
+        if (tab.kind === 'compare')
+          return !tab.entries.some(item => 'local' in item && item.local.experimentId === id);
+        return true;
+      }),
+    );
+    setScoreRevision(n => n + 1);
+  };
   const sidebarViews: SidebarViews = {
     workbench: {
       actions: remote && !disconnected && (
@@ -1109,6 +1332,13 @@ export default function App(): JSX.Element {
         <WorkspaceVersionsPanel
           key={workspace?.id}
           workspace={workspace}
+          initialized={async () => {
+            const next = await window.workbench.getWorkspace();
+            if (next && currentWorkspace.current === workspace) {
+              currentWorkspace.current = next;
+              setWorkspace(next);
+            }
+          }}
           checkingOut={checkingOut}
           changesRequest={changesRequest}
           messages={t.versionPage}
@@ -1121,17 +1351,7 @@ export default function App(): JSX.Element {
               returnTo: activeTabKey,
             });
           }}
-          openExperiment={(remote, record) => {
-            if (!workspace) return;
-            openContentTab({
-              kind: 'experiment',
-              resource: JSON.stringify([workspace.id, remote, record.report.id]),
-              workspaceId: workspace.id,
-              remote,
-              record,
-              returnTo: activeTabKey,
-            });
-          }}
+          openExperiment={openTeamExperiment}
           checkout={checkoutToEditor}
           stage={() => withSavedWorkspace(target => window.workbench.stageWorkspaceChanges(target.id))}
           commit={(message, branch, tag) =>
@@ -1142,67 +1362,85 @@ export default function App(): JSX.Element {
     },
     runs: {
       body: (
-        <RunsList
-          key={monitoredRun?.id}
-          monitoring={!!monitoredRun}
-          configRequest={configRequest}
-          runs={runs}
-          selectedRunId={selectedRunId}
-          onSelectRun={id => openContentTab({ kind: 'run', resource: id })}
-          onRun={startRun}
-          runDisabled={!workspace || disconnected || startingRun || reviewRuns || checkingOut}
-          evidenceConfig={
-            workspace?.kind === 'local'
-              ? {
-                  enabled: exclusiveRun,
-                  testCommand,
-                  setEnabled: setExclusiveRun,
-                  setTestCommand,
-                  pending: startingRun,
-                  labels: t.evidence,
-                }
-              : undefined
-          }
-          runtime={runtime}
-          onRuntimeChange={setRuntime}
-          runLabel={runLabel}
-          onRunLabelChange={setRunLabel}
-          runProgramPath={runProgramPath}
-          defaultProgramPath={defaultProgramPath}
-          onRunProgramPathChange={setRunProgramPath}
-          graphVariables={graphVariables}
-          onGraphVariablesChange={setGraphVariables}
-          graphOptions={graphOptions}
-          onGraphOptionsChange={changeGraphOptions}
-          maxParallel={maxParallel}
-          onMaxParallelChange={setMaxParallel}
-          runPrompt={runPrompt}
-          onRunPromptChange={setRunPrompt}
-          sessionPrompt={sessionPrompt}
-          onSessionPromptChange={setSessionPrompt}
-          sessionRuntime={sessionRuntime}
-          onSessionRuntimeChange={changeSessionRuntime}
-          sessionModel={selectedModel?.model ?? ''}
-          sessionModels={sessionModelOptions}
-          sessionModelPlaceholder={sessionModelPlaceholder}
-          onSessionModelChange={
-            runtime === 'workflow'
-              ? model => setGraphModel(sessionModelOptions.find(option => option.model === model))
-              : setSessionModel
-          }
-          sessionSystemPrompt={sessionSystemPrompt}
-          onSessionSystemPromptChange={setSessionSystemPrompt}
-          sessionMaxIterations={sessionMaxIterations}
-          onSessionMaxIterationsChange={setSessionMaxIterations}
-          sessionReviewerEnabled={sessionReviewerEnabled}
-          onSessionReviewerEnabledChange={setSessionReviewerEnabled}
-          sessionOptions={sessionOptions}
-          onSessionOptionsChange={setSessionOptions}
-          reviewerModels={reviewerModels}
-          reviewerModel={reviewerModel}
-          reviewerThinkingMode={reviewerThinkingMode}
-          messages={t}
-        />
+        <>
+          {replay && (
+            <div className="replay-notice">
+              <strong>
+                {english ? 'Based on' : '来源实验'} · {replay.origin.name}
+              </strong>
+              <p>{replay.commit?.slice(0, 12) ?? (english ? 'Current version' : '当前版本')}</p>
+              {replay.missing && (
+                <p>
+                  {english
+                    ? 'Check runtime and model. Re-enter prompts and variables.'
+                    : '请核对运行时和模型，补填缺失的提示词、变量与高级参数。'}
+                </p>
+              )}
+              <button type="button" className="secondary-button" onClick={() => setReplay(undefined)}>
+                {english ? 'Detach source' : '解除来源关联'}
+              </button>
+            </div>
+          )}
+          <RunsList
+            key={replay?.origin.id ?? monitoredRun?.id}
+            monitoring={!!monitoredRun && !replay}
+            configRequest={configRequest}
+            runs={runs}
+            selectedRunId={selectedRunId}
+            onSelectRun={id => openContentTab({ kind: 'run', resource: id })}
+            onRun={startRun}
+            runDisabled={!workspace || disconnected || startingRun || reviewRuns || checkingOut}
+            evidenceConfig={
+              workspace
+                ? {
+                    enabled: exclusiveRun,
+                    setEnabled: setExclusiveRun,
+                    pending: startingRun,
+                    labels: t.evidence,
+                  }
+                : undefined
+            }
+            runtime={runtime}
+            onRuntimeChange={setRuntime}
+            runLabel={runLabel}
+            onRunLabelChange={setRunLabel}
+            runProgramPath={runProgramPath}
+            defaultProgramPath={defaultProgramPath}
+            onRunProgramPathChange={setRunProgramPath}
+            graphVariables={graphVariables}
+            onGraphVariablesChange={setGraphVariables}
+            graphOptions={graphOptions}
+            onGraphOptionsChange={changeGraphOptions}
+            maxParallel={maxParallel}
+            onMaxParallelChange={setMaxParallel}
+            runPrompt={runPrompt}
+            onRunPromptChange={setRunPrompt}
+            sessionPrompt={sessionPrompt}
+            onSessionPromptChange={setSessionPrompt}
+            sessionRuntime={sessionRuntime}
+            onSessionRuntimeChange={changeSessionRuntime}
+            sessionModel={selectedModel?.model ?? ''}
+            sessionModels={sessionModelOptions}
+            sessionModelPlaceholder={sessionModelPlaceholder}
+            onSessionModelChange={
+              runtime === 'workflow'
+                ? model => setGraphModel(sessionModelOptions.find(option => option.model === model))
+                : setSessionModel
+            }
+            sessionSystemPrompt={sessionSystemPrompt}
+            onSessionSystemPromptChange={setSessionSystemPrompt}
+            sessionMaxIterations={sessionMaxIterations}
+            onSessionMaxIterationsChange={setSessionMaxIterations}
+            sessionReviewerEnabled={sessionReviewerEnabled}
+            onSessionReviewerEnabledChange={setSessionReviewerEnabled}
+            sessionOptions={sessionOptions}
+            onSessionOptionsChange={setSessionOptions}
+            reviewerModels={reviewerModels}
+            reviewerModel={reviewerModel}
+            reviewerThinkingMode={reviewerThinkingMode}
+            messages={t}
+          />
+        </>
       ),
     },
   };
@@ -1276,7 +1514,12 @@ export default function App(): JSX.Element {
           <button
             className="icon-button"
             type="button"
-            onClick={() => setLayout(previous => toggleWorkbenchPart(previous, 'sidebar'))}
+            onClick={() => {
+              setExperimentsFullWidth(false);
+              setLayout(previous =>
+                experimentView ? { ...previous, sidebarVisible: true } : toggleWorkbenchPart(previous, 'sidebar'),
+              );
+            }}
             aria-label={t.toggleSidebar}
             title={t.toggleSidebar}
           >
@@ -1318,15 +1561,25 @@ export default function App(): JSX.Element {
               const key = tabKey(tab);
               const run = tab.kind === 'run' ? runs.find(item => item.id === tab.resource) : undefined;
               const label =
-                tab.kind === 'file'
-                  ? fileName(tab.resource)
-                  : tab.kind === 'run'
-                    ? (run?.workflowId ?? tab.resource)
-                    : tab.kind === 'version'
-                      ? tab.version.label
-                      : tab.kind === 'experiment'
-                        ? experimentTabTitle(tab.record, t)
-                        : t.insight;
+                tab.kind === 'catalog'
+                  ? english
+                    ? 'Experiment list'
+                    : '实验列表'
+                  : tab.kind === 'compare'
+                    ? t.comparison.title
+                    : tab.kind === 'file'
+                      ? fileName(tab.resource)
+                      : tab.kind === 'run'
+                        ? (run?.workflowId ?? tab.resource)
+                        : tab.kind === 'version'
+                          ? tab.version.label
+                          : tab.kind === 'experiment'
+                            ? experimentTabTitle(tab.record, t)
+                            : tab.kind === 'localExperiment'
+                              ? (tab.record.executionEnvironment ? t.catalog.remote : t.catalog.personal) +
+                                ' · ' +
+                                tab.record.runId.slice(0, 12)
+                              : t.insight;
               const title = tab.kind === 'file' ? tab.resource : run ? `${label} · ${run.id}` : label;
               const selected = key === activeTabKey;
               const dirty = tab.kind === 'file' && isFileDirty(tab.resource);
@@ -1361,6 +1614,61 @@ export default function App(): JSX.Element {
           </div>
         )}
         <div className="content-panels">
+          {contentTabs.some(tab => tab.kind === 'catalog') && (
+            <section
+              role="tabpanel"
+              className="version-detail-pane"
+              hidden={activeTab?.kind !== 'catalog'}
+              aria-label={t.experiments}
+            >
+              <ExperimentCatalog
+                runActions={runActions}
+                onDeleted={deleted}
+                active={activeTab?.kind === 'catalog'}
+                onCompare={entries =>
+                  openContentTab({
+                    kind: 'compare',
+                    resource: JSON.stringify(
+                      entries.map(entry =>
+                        'local' in entry
+                          ? [entry.local.linkedSource, entry.local.experimentId]
+                          : [entry.remote, entry.record.tip],
+                      ),
+                    ),
+                    entries,
+                    returnTo: tabKey(catalogTab),
+                  })
+                }
+                scoreRevision={scoreRevision}
+                key={workspace?.id}
+                workspace={workspace}
+                messages={t}
+                open={openEntry}
+              />
+            </section>
+          )}
+          {workspace &&
+            contentTabs.map(
+              tab =>
+                tab.kind === 'compare' && (
+                  <section
+                    key={tabKey(tab)}
+                    hidden={activeTabKey !== tabKey(tab)}
+                    role="tabpanel"
+                    className="version-detail-pane"
+                    aria-label={t.comparison.title}
+                  >
+                    <ExperimentComparison
+                      entries={tab.entries}
+                      workspace={workspace}
+                      open={openEntry}
+                      messages={t}
+                      runActions={runActions}
+                      close={() => closeContentTab(tab)}
+                    />
+                  </section>
+                ),
+            )}
           {file && (
             <section
               hidden={activeTab?.kind !== 'file'}
@@ -1408,19 +1716,64 @@ export default function App(): JSX.Element {
               if (!run) return null;
               return (
                 <section
-                  key={tab.resource}
+                  key={JSON.stringify([workspace?.id, tab.resource, run.createdAt, disconnected])}
                   hidden={activeTabKey !== tabKey(tab)}
                   className="single-panel"
                   role="tabpanel"
                   aria-label={run.workflowId}
                 >
                   <RunDetail
+                    onExperiment={openLocalExperiment}
                     active={activeTabKey === tabKey(tab)}
                     offline={disconnected}
                     openingInsight={openingInsight}
                     run={run}
                     events={eventsByRun[run.id] ?? []}
-                    evidenceActive={workspace?.kind === 'local' ? activeTabKey === tabKey(tab) : undefined}
+                    allowSave={!!workspace}
+                    evidenceActive={workspace && !disconnected ? activeTabKey === tabKey(tab) : undefined}
+                    onOpenScore={member => {
+                      setInsightPath(
+                        '/run/' +
+                          encodeURIComponent(run.id) +
+                          (member ? '?tab=turns&member=' + encodeURIComponent(member) : '?tab=score'),
+                      );
+                      openContentTab(insightTab);
+                    }}
+                    onEvaluate={
+                      workspace && !disconnected
+                        ? async (onProgress, refresh) => {
+                            const isCurrent = () => currentWorkspace.current === workspace;
+                            if (!isCurrent() || changingWorkspace.current) return;
+                            try {
+                              const imported = refresh
+                                ? undefined
+                                : await window.executionBackend.importWorkflow(
+                                    workspace.id,
+                                    run.id,
+                                    run.createdAt,
+                                    onProgress,
+                                  );
+                              if (!isCurrent() || changingWorkspace.current) return;
+                              if (imported && !imported.complete) {
+                                reportError(new Error(t.workflowScore.incompleteHelp));
+                                return { members: imported.members };
+                              }
+                              onProgress({ stage: 'score' });
+                              const score = await window.executionBackend.readWorkflowScore(
+                                workspace.id,
+                                run.id,
+                                run.createdAt,
+                              );
+                              if (!isCurrent() || changingWorkspace.current) return;
+                              await refreshSnapshots();
+                              if (isCurrent() && !changingWorkspace.current)
+                                return { score, members: imported?.members };
+                            } catch (error) {
+                              if (isCurrent()) reportError(error);
+                            }
+                          }
+                        : undefined
+                    }
                     onOpenInsight={disconnected ? undefined : () => openInsightForRun(run)}
                     onStop={async () => {
                       if (disconnected || changingWorkspace.current) return;
@@ -1496,6 +1849,43 @@ export default function App(): JSX.Element {
                 </section>
               );
             }
+            if (tab.kind === 'localExperiment') {
+              const { runId, runCreatedAt } = tab.record;
+              const original = tab.record.linkedSource
+                ? undefined
+                : runs.find(run => run.id === runId && run.createdAt === runCreatedAt);
+              return (
+                <section
+                  key={tabKey(tab)}
+                  hidden={activeTabKey !== tabKey(tab)}
+                  className="version-detail-pane"
+                  role="tabpanel"
+                  aria-label={tab.record.executionEnvironment ? t.catalog.remote : t.catalog.personal}
+                >
+                  <LocalExperimentDetails
+                    replay={
+                      tab.record.linkedSource || disconnected
+                        ? undefined
+                        : exact => configureReplay({ local: tab.record }, exact)
+                    }
+                    key={String(tab.artifacts)}
+                    artifacts={tab.artifacts}
+                    offline={disconnected || !!tab.record.linkedSource}
+                    active={activeTabKey === tabKey(tab)}
+                    scoreAction={
+                      original?.graphRun && workspace && !disconnected
+                        ? update => experimentScore(runId, runCreatedAt, update, tab.record.experimentId)
+                        : undefined
+                    }
+                    workspaceId={tab.workspaceId}
+                    onCheckout={checkoutExperiment}
+                    messages={t}
+                    record={tab.record}
+                    openRun={original ? () => openContentTab({ kind: 'run', resource: runId }) : undefined}
+                  />
+                </section>
+              );
+            }
             if (tab.kind !== 'experiment') return null;
             return (
               <section
@@ -1506,6 +1896,11 @@ export default function App(): JSX.Element {
                 aria-label={t.sharedExperiment.title}
               >
                 <SharedExperimentDetails
+                  replay={
+                    disconnected
+                      ? undefined
+                      : exact => configureReplay({ remote: tab.remote, record: tab.record }, exact)
+                  }
                   workspaceId={tab.workspaceId}
                   remote={tab.remote}
                   record={tab.record}
@@ -1579,6 +1974,7 @@ export default function App(): JSX.Element {
               setInsightFromRail(false);
               setLayout(previous => ({ ...previous, sidebarVisible: true }));
               setRuntime('workflow');
+              setExperimentsFullWidth(false);
               setActiveNavigation('runs');
               requestConfig(n => n + 1);
             }}
@@ -1586,6 +1982,7 @@ export default function App(): JSX.Element {
             openRuns={() => {
               setInsightFromRail(false);
               setLayout(previous => ({ ...previous, sidebarVisible: true }));
+              setExperimentsFullWidth(false);
               setActiveNavigation('runs');
               void refreshRuns().catch(reportError);
             }}

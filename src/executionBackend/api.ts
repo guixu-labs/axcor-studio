@@ -82,6 +82,7 @@ export function mapRun(record: BackendRun): Run {
     createdAt: record.created_at,
     updatedAt: record.finished_at ?? record.reopened_at ?? record.created_at,
     runtimeId: 'workflow',
+    ...(record.kind === 'workflow' && record.format === 'graph-yaml@1' && { graphRun: true }),
     memberCount: record.member_count,
     runningCount: record.running_count,
     ...(workflowVersion && { workflowVersion }),

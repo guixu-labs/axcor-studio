@@ -1,3 +1,4 @@
+import type { WorkflowScore, ScoreSnapshot } from './workflowScore';
 import type {
   ExperimentInsightDetails,
   ExperimentInsightOpenResult,
@@ -6,7 +7,7 @@ import type {
   ExperimentSharePreview,
   SharedExperiment,
 } from './sharedExperiment';
-import type { RunEvidence } from './runEvidence';
+import type { LocalExperiment, RunEvidence } from './runEvidence';
 import type { CreateRunInput, ReviewerThinkingMode, Run, RunEvent } from './protocol';
 
 export interface RunSession {
@@ -69,18 +70,45 @@ export interface ProviderTestResult {
   [key: string]: unknown;
 }
 
+export interface WorkflowProgress {
+  stage: 'export' | 'transfer' | 'import' | 'score';
+  done?: number;
+  total?: number;
+}
+
 export interface ExecutionBackendBridge {
+  updateExperimentScore(
+    workspaceId: string,
+    id: string,
+    createdAt: string,
+    experimentId: string,
+  ): Promise<ScoreSnapshot>;
+  readWorkflowScore(workspaceId: string, runId: string, createdAt: string): Promise<WorkflowScore>;
+  importWorkflow(
+    workspaceId: string,
+    runId: string,
+    createdAt: string,
+    onProgress: (progress: WorkflowProgress) => void,
+  ): Promise<{ runId: string; complete: boolean; members: { memberId: string; sessionId: string | null }[] }>;
   startRun(input: CreateRunInput): Promise<Run>;
   listRuns(): Promise<Run[]>;
   getRun(runId: string): Promise<Run>;
+  deleteLocalExperiment(workspaceId: string, experimentId: string): Promise<void>;
+  listLocalExperiments(summariesOnly?: boolean): Promise<LocalExperiment[]>;
   getRunEvidence(runId: string, createdAt: string): Promise<RunEvidence | undefined>;
   listExperimentRemotes(): Promise<string[]>;
-  previewExperiment(runId: string, createdAt: string, remote: string): Promise<ExperimentSharePreview>;
+  previewExperiment(
+    runId: string,
+    createdAt: string,
+    remote: string,
+    experimentId?: string,
+  ): Promise<ExperimentSharePreview>;
   shareExperiment(
     runId: string,
     createdAt: string,
     remote: string,
     confirmation: ExperimentShareConfirmation,
+    experimentId?: string,
   ): Promise<'published' | 'already-shared'>;
   experimentInsightDetails(
     remote: string,
@@ -96,8 +124,15 @@ export interface ExecutionBackendBridge {
     sessionId: string,
     submitter: string,
   ): Promise<SharedExperiment>;
-  openExperimentInsight(remote: string, id: string, tip: string): Promise<ExperimentInsightOpenResult>;
-  commitExperiment(runId: string, createdAt: string, message: string): Promise<RunEvidence>;
+  openExperimentInsight(
+    remote: string,
+    id: string,
+    tip: string,
+    target?: 'score',
+  ): Promise<ExperimentInsightOpenResult>;
+  saveExperiment(runId: string, createdAt: string): Promise<RunEvidence>;
+  retryExperiment(runId: string, createdAt: string): Promise<RunEvidence>;
+  commitExperiment(runId: string, createdAt: string, message: string, experimentId?: string): Promise<RunEvidence>;
   stopRun(runId: string): Promise<void>;
   getRunGraph(runId: string): Promise<import('./runGraph').GraphSnapshot>;
   getRunSessions(runId: string): Promise<RunSession[]>;

@@ -1,3 +1,4 @@
+import type { ScoreSnapshot } from './workflowScore';
 import type { ExperimentLog } from './sharedExperiment';
 
 export type EvidenceRunOutcome = 'completed' | 'failed' | 'cancelled';
@@ -9,6 +10,7 @@ export interface EvidenceFileChange {
   diff?: string;
   omitted?: 'binary' | 'limit';
   modeChanged?: boolean;
+  fullContext?: boolean;
 }
 
 export type EvidenceTest =
@@ -32,10 +34,22 @@ export type RunExperiment =
   | { state: 'committed'; branch: string; commit: string }
   | { state: 'unavailable'; error: string };
 
+export interface ArtifactRules {
+  include: string[];
+  exclude: string[];
+}
+
 export interface RunEvidence {
+  artifacts?: ArtifactRules;
+  runName?: string;
+  linkedSource?: string;
+  scoreSnapshot?: ScoreSnapshot;
+  manual?: boolean;
+  executionEnvironment?: 'ssh' | 'docker';
   runId: string;
   runCreatedAt: string;
   workspaceRoot: string;
+  projectIdentity?: string;
   executionDirectory?: string;
   baselineAt: string;
   capturedAt?: string;
@@ -45,7 +59,16 @@ export interface RunEvidence {
   changes?: EvidenceFileChange[];
   test?: EvidenceTest;
   error?: string;
+  retryable?: boolean;
+  experimentId?: string;
+  sourceCommit?: string;
+  snapshotTree?: string;
   experiment?: RunExperiment;
   workflowPath?: string;
   standaloneLogs?: ExperimentLog[];
+}
+
+export interface LocalExperiment extends RunEvidence {
+  summary?: { artifacts?: number };
+  experimentId: string;
 }

@@ -1,10 +1,13 @@
+import { projectIdentity as localProjectIdentity } from './experimentProject';
+import type { RemoteWorkflowTransfer } from './observability/workflowImport';
 import { getFetchedSharedExperiment, listSharedExperiments, readSharedExperimentFile } from './sharedExperiments';
 import { app, dialog, ipcMain, type WebContents } from 'electron';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { stopAllExecutionPolls } from './executionBackend/events';
-import { setRemoteBackend } from './executionBackend/http';
+import { RemoteEvidence } from './executionBackend/remoteEvidence';
+import { executionWorkspaceSignal, setRemoteBackend } from './executionBackend/http';
 import type { CreateRunInput, WorkflowVersion } from './shared/protocol';
 import {
   DEFAULT_REMOTE_INSIGHT_PORT,
@@ -36,6 +39,19 @@ import {
 
 function localWorkspace(root: string): Workspace {
   return { kind: 'local', id: 'local:' + root, root };
+}
+
+function experimentSource(config: RemoteWorkspaceConfig) {
+  return {
+    environment: config.container ? 'docker' : 'ssh',
+    scope: [config.host, config.sshPort, config.container?.id],
+  };
+}
+
+function remoteProject(session: SshWorkspace, config: RemoteWorkspaceConfig) {
+  return session
+    .request<string>('experiment', { operation: 'identity', ...experimentSource(config) })
+    .catch(() => undefined);
 }
 
 function remoteWorkspaceId(config: RemoteWorkspaceConfig): string {
@@ -157,23 +173,57 @@ export class WorkspaceManager {
       ).finally(() => {
         this.connecting = undefined;
       });
+      const projectIdentity = await remoteProject(session, config);
+      if (!session.connected) throw new Error('SSH disconnected while identifying the remote project.');
       if (this.closed || attempt !== this.connectionAttempt) {
         session.close();
         throw new Error('Workbench is closing.');
       }
-      const switched = this.current?.id !== id;
+      if (
+        this.locked &&
+        this.current?.kind === 'ssh' &&
+        this.current.projectIdentity &&
+        this.current.projectIdentity !== projectIdentity
+      ) {
+        session.close();
+        throw new Error('The remote project identity changed or could not be verified. Open a new workspace.');
+      }
+      const switched =
+        this.current?.id !== id || (this.current?.kind === 'ssh' && this.current.projectIdentity !== projectIdentity);
       const previous = this.ssh;
       this.ssh = session;
       session.onFilesChanged = change => {
         if (this.ssh === session && this.current) this.notifyFilesChanged(this.current.id, change);
       };
-      this.current = { kind: 'ssh', id, root: config.root, config, connected: true };
+      this.current = { kind: 'ssh', id, root: config.root, config, connected: true, projectIdentity };
       if (switched) stopAllExecutionPolls();
       hideInsight();
       setRemoteBackend(true, session.url, switched);
       previous?.close();
       return this.current;
     });
+  }
+
+  private collector?: { signal: AbortSignal; id: string; value: RemoteEvidence };
+
+  remoteEvidence(): RemoteEvidence {
+    const workspace = this.current;
+    if (workspace?.kind !== 'ssh') throw new Error('Open a remote workspace first.');
+    const { id, root, config } = workspace;
+    const signal = executionWorkspaceSignal();
+    if (this.collector?.signal === signal && this.collector.id === id) return this.collector.value;
+    const value = new RemoteEvidence(root, (operation, fields) => {
+      signal.throwIfAborted();
+      this.assertCurrent(id);
+      return this.remote(id, 'experiment', {
+        operation,
+        ...fields,
+        ...experimentSource(config),
+        projectIdentity: workspace.projectIdentity,
+      });
+    });
+    this.collector = { signal, id, value };
+    return value;
   }
 
   private async remote<T>(id: string, action: string, fields?: Record<string, unknown>): Promise<T> {
@@ -214,8 +264,8 @@ export class WorkspaceManager {
     if (this.changing) throw new Error('Workspace connection is busy.');
     const workspace = input.workspaceId ? this.assertCurrent(input.workspaceId) : this.current;
     if (input.evidence) {
-      if (workspace?.kind !== 'local' || !input.workspaceId) {
-        throw new Error('Run evidence requires a local workspace.');
+      if (!workspace || !input.workspaceId) {
+        throw new Error('Run evidence requires a workspace.');
       }
       return { ...input, workspacePath: workspace.root };
     }
@@ -273,6 +323,17 @@ export class WorkspaceManager {
           return version;
         })
         .catch(() => undefined);
+    };
+  }
+
+  workflowTransfer(id: string): RemoteWorkflowTransfer | undefined {
+    const workspace = this.assertCurrent(id);
+    if (workspace.kind === 'local') return;
+    const session = this.ssh;
+    if (!session?.connected) throw new Error('SSH workspace is disconnected. Reconnect and retry.');
+    return {
+      prepare: download => session.request('prepare-bundle', { download, port: workspace.config.controllerPort }),
+      release: dir => session.request('release-bundle', { dir }),
     };
   }
 
@@ -360,18 +421,24 @@ export class WorkspaceManager {
       guard(event);
       return this.workspace;
     });
-    ipcMain.handle('workspace:list-versions', async (event, id: string) => {
+    ipcMain.handle('workspace:list-versions', async (event, id: string, identifyProject?: boolean) => {
       guard(event);
       const workspace = this.assertCurrent(id);
       if (workspace.kind === 'ssh') return this.remote<WorkspaceVersions | null>(id, 'list-versions');
-      return listWorkspaceVersions(workspace.root);
+      const versions = await listWorkspaceVersions(workspace.root);
+      if (!versions || !identifyProject) return versions;
+      const projectIdentity = await localProjectIdentity(workspace.root);
+      this.assertCurrent(id);
+      return { ...versions, projectIdentity };
     });
     ipcMain.handle('workspace:init-git', (event, id: string) => {
       guard(event);
       return this.change(async () => {
         const workspace = this.assertCurrent(id);
-        if (workspace.kind === 'ssh') await this.remote(id, 'init-git');
-        else await initWorkspaceGit(workspace.root);
+        if (workspace.kind === 'ssh') {
+          await this.remote(id, 'init-git');
+          workspace.projectIdentity = await remoteProject(this.ssh!, workspace.config);
+        } else await initWorkspaceGit(workspace.root);
       });
     });
     ipcMain.handle('workspace:stage-changes', (event, id: string) => {
@@ -394,27 +461,35 @@ export class WorkspaceManager {
         });
       },
     );
-    ipcMain.handle('workspace:list-shared-experiments', (event, id: string, remote: string) => {
+    ipcMain.handle('workspace:list-shared-experiments', async (event, id: string, remote: string) => {
       guard(event);
       const workspace = this.assertCurrent(id);
-      if (workspace.kind !== 'local') throw new Error('Shared experiments require a local project clone.');
-      return listSharedExperiments(workspace.root, remote);
+      const root = workspace.kind === 'ssh' ? this.remoteEvidence().git : workspace.root;
+      const notesOwner =
+        workspace.kind === 'ssh' ? workspace.projectIdentity : await localProjectIdentity(workspace.root);
+      const result = await listSharedExperiments(root, remote);
+      this.assertCurrent(id);
+      return { ...result, records: result.records.map(record => ({ ...record, notesOwner })) };
     });
     ipcMain.handle(
       'workspace:read-shared-experiment-file',
       (event, id: string, remote: string, experiment: string, tip: string, file: string) => {
         guard(event);
         const workspace = this.assertCurrent(id);
-        if (workspace.kind !== 'local') throw new Error('Shared experiments require a local project clone.');
-        return readSharedExperimentFile(workspace.root, remote, experiment, tip, file);
+        return readSharedExperimentFile(
+          workspace.kind === 'ssh' ? this.remoteEvidence().git : workspace.root,
+          remote,
+          experiment,
+          tip,
+          file,
+        );
       },
     );
     ipcMain.handle('workspace:fetch-versions', (event, id: string, remote: string) => {
       guard(event);
       return this.change(async () => {
         const workspace = this.assertCurrent(id);
-        if (workspace.kind !== 'local') throw new Error('Git remote sync requires a local project clone.');
-        await fetchProjectGitRemote(workspace.root, remote);
+        await fetchProjectGitRemote(workspace.kind === 'ssh' ? this.remoteEvidence().git : workspace.root, remote);
       });
     });
     ipcMain.handle('workspace:push-version', (event, id: string, remote: string, kind: string, name: string) => {
@@ -435,16 +510,29 @@ export class WorkspaceManager {
           if (kind === 'remote-commit' && workspace.kind !== 'local') {
             throw new Error('Git remote sync requires a local project clone.');
           }
+          if (kind === 'local-experiment') {
+            if (!/^[a-f0-9]{40,64}$/.test(name)) throw new Error('Select a local experiment snapshot.');
+            experimentCommit = name;
+          }
           if (kind === 'shared-experiment') {
-            if (workspace.kind !== 'local' || !remote || !expectedCommit) {
+            if (!remote || !expectedCommit) {
               throw new Error('Select a fetched shared experiment.');
             }
-            const experiment = await getFetchedSharedExperiment(workspace.root, remote, name, expectedCommit);
+            const experiment = await getFetchedSharedExperiment(
+              workspace.kind === 'ssh' ? this.remoteEvidence().git : workspace.root,
+              remote,
+              name,
+              expectedCommit,
+            );
             experimentCommit = experiment.report.snapshotCommit;
           }
           const root =
             workspace.kind === 'ssh'
-              ? await this.remote<string>(id, 'checkout-version', { kind, name })
+              ? await this.remote<string>(
+                  id,
+                  'checkout-version',
+                  experimentCommit ? { kind: 'local-experiment', name: experimentCommit } : { kind, name },
+                )
               : await checkoutWorkspaceVersion(
                   workspace.root,
                   experimentCommit ? 'commit' : kind,
@@ -458,7 +546,8 @@ export class WorkspaceManager {
           if (root === workspace.root) return this.current;
           if (workspace.kind === 'ssh') {
             const config = { ...workspace.config, root };
-            this.current = { ...workspace, id: remoteWorkspaceId(config), root, config };
+            const projectIdentity = await remoteProject(this.ssh!, config);
+            this.current = { ...workspace, id: remoteWorkspaceId(config), root, config, projectIdentity };
           } else {
             this.current = localWorkspace(root);
           }

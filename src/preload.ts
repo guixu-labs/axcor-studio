@@ -46,10 +46,11 @@ const workbench: WorkspaceBridge = {
   saveSshHost: entry => ipcRenderer.invoke('workspace:ssh-host-save', entry),
   reconnect: () => ipcRenderer.invoke('workspace:reconnect'),
   getWorkspace: () => ipcRenderer.invoke('workspace:get'),
+  experimentDiff: (id, request) => ipcRenderer.invoke('workspace:experiment-diff', id, request),
   listSharedExperiments: (id, remote) => ipcRenderer.invoke('workspace:list-shared-experiments', id, remote),
   readSharedExperimentFile: (id, remote, experiment, tip, file) =>
     ipcRenderer.invoke('workspace:read-shared-experiment-file', id, remote, experiment, tip, file),
-  listVersions: id => ipcRenderer.invoke('workspace:list-versions', id),
+  listVersions: (id, identifyProject) => ipcRenderer.invoke('workspace:list-versions', id, identifyProject),
   initWorkspaceGit: id => ipcRenderer.invoke('workspace:init-git', id),
   fetchWorkspaceVersions: (id, remote) => ipcRenderer.invoke('workspace:fetch-versions', id, remote),
   pushWorkspaceVersion: (id, remote, kind, name) =>
@@ -84,28 +85,48 @@ const executionBackend: ExecutionBackendBridge = {
   startRun: input => ipcRenderer.invoke('execution:start-run', input),
   listRuns: () => ipcRenderer.invoke('execution:list-runs'),
   getRun: runId => ipcRenderer.invoke('execution:get-run', runId),
+  deleteLocalExperiment: (id, experimentId) =>
+    ipcRenderer.invoke('execution:delete-local-experiment', id, experimentId),
+  listLocalExperiments: summariesOnly => ipcRenderer.invoke('execution:list-local-experiments', summariesOnly),
   getRunEvidence: (runId, createdAt) => ipcRenderer.invoke('execution:get-run-evidence', runId, createdAt),
   listExperimentRemotes: () => ipcRenderer.invoke('execution:experiment-remotes'),
-  previewExperiment: (runId, createdAt, remote) =>
-    ipcRenderer.invoke('execution:preview-experiment', runId, createdAt, remote),
-  shareExperiment: (runId, createdAt, remote, confirmation) =>
-    ipcRenderer.invoke('execution:share-experiment', runId, createdAt, remote, confirmation),
+  previewExperiment: (runId, createdAt, remote, experimentId) =>
+    ipcRenderer.invoke('execution:preview-experiment', runId, createdAt, remote, experimentId),
+  shareExperiment: (runId, createdAt, remote, confirmation, experimentId) =>
+    ipcRenderer.invoke('execution:share-experiment', runId, createdAt, remote, confirmation, experimentId),
   experimentInsightDetails: (remote, id, tip, retry) =>
     ipcRenderer.invoke('execution:experiment-insight-details', remote, id, tip, retry),
   prepareExperimentInsight: (remote, id, tip) =>
     ipcRenderer.invoke('execution:prepare-experiment-insight', remote, id, tip),
   uploadExperimentInsight: (remote, id, tip, sessionId, submitter) =>
     ipcRenderer.invoke('execution:upload-experiment-insight', remote, id, tip, sessionId, submitter),
-  openExperimentInsight: (remote, id, tip) =>
-    ipcRenderer.invoke('execution:open-experiment-insight', remote, id, tip),
-  commitExperiment: (runId, createdAt, message) =>
-    ipcRenderer.invoke('execution:commit-experiment', runId, createdAt, message),
+  openExperimentInsight: (remote, id, tip, target) =>
+    ipcRenderer.invoke('execution:open-experiment-insight', remote, id, tip, target),
+  saveExperiment: (runId, createdAt) => ipcRenderer.invoke('execution:save-experiment', runId, createdAt),
+  retryExperiment: (runId, createdAt) => ipcRenderer.invoke('execution:retry-experiment', runId, createdAt),
+  commitExperiment: (runId, createdAt, message, experimentId) =>
+    ipcRenderer.invoke('execution:commit-experiment', runId, createdAt, message, experimentId),
   stopRun: runId => ipcRenderer.invoke('execution:stop-run', runId),
   getRunGraph: runId => ipcRenderer.invoke('execution:get-run-graph', runId),
   getRunSessions: runId => ipcRenderer.invoke('execution:get-run-sessions', runId),
   injectPrompt: (runId, sessionId, prompt) => ipcRenderer.invoke('execution:inject-prompt', runId, sessionId, prompt),
   setSessionPaused: (sessionId, paused) => ipcRenderer.invoke('execution:set-session-paused', sessionId, paused),
   sendSessionReply: (sessionId, text) => ipcRenderer.invoke('execution:send-session-reply', sessionId, text),
+  updateExperimentScore: (workspaceId, id, createdAt, experimentId) =>
+    ipcRenderer.invoke('execution:update-experiment-score', workspaceId, id, createdAt, experimentId),
+  readWorkflowScore: (workspaceId, id, createdAt) =>
+    ipcRenderer.invoke('execution:workflow-score', workspaceId, id, createdAt),
+  importWorkflow: async (workspaceId, runId, createdAt, onProgress) => {
+    const receive = (_event: Electron.IpcRendererEvent, id: string, progress: Parameters<typeof onProgress>[0]) => {
+      if (id === runId) onProgress(progress);
+    };
+    ipcRenderer.on('execution:workflow-progress', receive);
+    try {
+      return await ipcRenderer.invoke('execution:import-workflow', workspaceId, runId, createdAt);
+    } finally {
+      ipcRenderer.removeListener('execution:workflow-progress', receive);
+    }
+  },
   importToInsight: sessionId => ipcRenderer.invoke('execution:import-to-insight', sessionId),
   insightStatus: () => ipcRenderer.invoke('execution:insight-status'),
   listProviders: () => ipcRenderer.invoke('execution:list-providers'),

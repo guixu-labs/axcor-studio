@@ -174,7 +174,7 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await page.getByLabel('运行名称', { exact: true }).fill('review-demo');
     await page.getByLabel('询问 Agent').fill('');
     await page.getByRole('checkbox', { name: '隔离工作区运行' }).check();
-    await page.getByRole('textbox', { name: /验收测试命令/ }).fill('git rev-parse HEAD');
+    await expect(page.getByRole('textbox', { name: /验收测试命令/ })).toHaveCount(0);
     await page.getByLabel('Agent 运行时', { exact: true }).selectOption('opencode');
     await page.getByLabel('模型', { exact: true }).selectOption('graph-demo');
     await page.getByLabel('运行时', { exact: true }).selectOption('session');
@@ -187,7 +187,7 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await expect(log.locator('.start-review')).toContainText('review-demo');
     await expect(log.locator('.agent-params > div').filter({ hasText: '供应商索引' })).toContainText('7');
     const approved = git('rev-parse', 'HEAD').toString().trim();
-    await expect(log).toContainText('git rev-parse HEAD');
+    await expect(log).not.toContainText('验收命令');
     await expect(log).toContainText(approved);
     await expect(button('确认启动')).toBeInViewport({ ratio: 1 });
     await expect(button('拒绝')).toBeInViewport({ ratio: 1 });
@@ -206,9 +206,7 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await expect(completed).toHaveCount(2);
     await completed.last().click();
     await expect(page.locator('.run-detail')).toContainText('accepted-44');
-    const evidence = page.getByRole('region', { name: '运行产物详情' });
-    await expect(evidence.getByRole('heading', { name: '验收测试 · 成功' })).toBeVisible();
-    await expect(evidence).toContainText(approved);
+    await expect(page.getByRole('button', { name: '查看实验', exact: true })).toBeVisible();
     expect(posts).toHaveLength(1);
     await button('工作台').click();
     await button('a.yaml').click();

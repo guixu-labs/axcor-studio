@@ -567,10 +567,6 @@ function Approval({
         <dd>
           <code>{review.commit}</code>
         </dd>
-        <dt>{english ? 'Acceptance command' : '验收命令'}</dt>
-        <dd>
-          <code>{review.command || '—'}</code>
-        </dd>
       </dl>
       <details open>
         <summary>

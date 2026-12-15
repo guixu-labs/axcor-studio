@@ -1,0 +1,98 @@
+.detail-sections,
+.experiment-replay,
+.experiment-kpis {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.detail-sections {
+  border-bottom: 1px solid var(--border);
+}
+.detail-sections button {
+  background: none;
+  color: var(--muted);
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 8px 12px;
+}
+.detail-sections button[aria-pressed='true'],
+.detail-sections button:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.experiment-replay {
+  margin: 0 0 16px;
+}
+.experiment-kpis {
+  padding-bottom: 8px;
+}
+.experiment-kpis span {
+  flex: 1;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.experiment-kpis strong {
+  display: block;
+  color: var(--text);
+  margin-top: 4px;
+  font-size: 1.125rem;
+  font-variant-numeric: tabular-nums;
+}
+.artifact-section summary,
+.linked-sources summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 8px 0;
+}
+.artifact-section h3,
+.artifact-section h3 + p {
+  display: none;
+}
+.artifact-section {
+  border-top: 1px solid var(--border);
+}
+.experiment-editor select {
+  background: var(--surface-1);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 6px;
+}
+.linked-sources label {
+  display: block;
+  overflow-wrap: anywhere;
+  margin-block: 8px;
+}
+.linked-sources,
+.replay-notice {
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+  padding: 8px;
+}
+.replay-notice {
+  background: var(--surface-2);
+  border-left: 2px solid var(--accent);
+}
+.share-notes {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.json-preview {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  overflow: auto;
+  max-height: 36vh;
+  flex: none;
+}
+.json-preview > div {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 8px;
+}
+.json-preview pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

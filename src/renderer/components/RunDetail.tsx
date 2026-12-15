@@ -1,3 +1,6 @@
+import { ScoreExplanation } from './ExperimentScore';
+import type { LocalExperiment } from '../../shared/runEvidence';
+import type { WorkflowScore } from '../../shared/workflowScore';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { RUNTIMES, type Run, type RunEvent, type WorkflowVersion } from '../../shared/protocol';
 import { eventPayloadRecord as asRecord, isTerminalRun } from '../../shared/run';
@@ -7,11 +10,23 @@ import { EvidencePanel, useRunEvidence } from './EvidencePanel';
 import { RunGraph } from './RunGraph';
 import { RunLog } from './RunLog';
 import { RunSubagentTopology } from './RunSubagentTopology';
+import type { WorkflowProgress } from '../../shared/executionBackendIpc';
 
+interface ScoreMember {
+  memberId: string;
+  sessionId: string | null;
+}
 interface RunDetailProps {
+  onEvaluate?: (
+    onProgress: (progress: WorkflowProgress) => void,
+    refresh: boolean,
+  ) => Promise<{ score?: WorkflowScore; members?: ScoreMember[] } | undefined>;
+  onOpenScore?: (member?: string) => void;
   active: boolean;
   run: Run;
   events: RunEvent[];
+  allowSave?: boolean;
+  onExperiment: (record: LocalExperiment, artifacts?: boolean) => void;
   evidenceActive?: boolean;
   onStop: () => Promise<void>;
   onOpenInsight?: () => void;
@@ -209,15 +224,55 @@ export function RunDetail({
   active,
   run,
   events,
+  allowSave,
   evidenceActive,
+  onExperiment,
   onStop,
   onOpenInsight,
+  onEvaluate,
+  onOpenScore,
   onSetPaused,
   onSendReply,
   offline,
   openingInsight,
   messages,
 }: RunDetailProps): JSX.Element {
+  const [progress, setProgress] = useState<WorkflowProgress>();
+  const [incomplete, setIncomplete] = useState(false);
+  const [score, setScore] = useState<WorkflowScore>();
+  const [rule, setRule] = useState<number | null>();
+  const [members, setMembers] = useState<ScoreMember[]>([]);
+  const wasActive = useRef(active);
+  const returning = useRef(false);
+  const copy = messages.workflowScore;
+  function openScore() {
+    returning.current = true;
+    onOpenScore?.();
+  }
+  async function evaluate(refresh: boolean) {
+    if (!onEvaluate || progress) return;
+    setProgress({ stage: refresh ? 'score' : 'export' });
+    try {
+      if (!refresh && allowSave && !report && !(await saveExperiment())) return;
+      const result = await onEvaluate(setProgress, refresh);
+      if (!result) return;
+      if (result.members) setMembers(result.members);
+      setIncomplete(!result.score);
+      if (!result.score) return;
+      setScore(result.score);
+      if (result.score.review === 'none') setRule(result.score.total);
+      if (!refresh) openScore();
+    } finally {
+      setProgress(undefined);
+    }
+  }
+  useEffect(() => {
+    if (active && !wasActive.current && returning.current) {
+      returning.current = false;
+      void evaluate(true);
+    }
+    wasActive.current = active;
+  });
   const labels = messages.runDetail;
   const reportError = useReportError();
   const stopDialog = useRef<HTMLDialogElement>(null);
@@ -227,7 +282,7 @@ export function RunDetail({
   const [sessionActionPending, setSessionActionPending] = useState(false);
   const isSession = run.runtimeId === 'session';
   const isPaused = run.status === 'paused';
-  const { report, commitExperiment } = useRunEvidence(run, evidenceActive);
+  const { report, saveExperiment, canSave, saving, retryExperiment } = useRunEvidence(run, evidenceActive);
   const awaitingEnd = isSession && report?.state === 'awaiting-end';
   const stopLabel = awaitingEnd ? messages.evidence.endSession : labels.stop;
   const stopDisabled = (isTerminalRun(run) && !awaitingEnd) || report?.sessionEnded;
@@ -288,6 +343,32 @@ export function RunDetail({
               {labels.overview}
             </button>
           )}
+          {allowSave && canSave && (isSession || isTerminalRun(run)) && (
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={offline || saving || !!progress}
+              onClick={() => void saveExperiment()}
+            >
+              {saving ? messages.evidence.experimentSaving : messages.evidence.saveExperiment}
+            </button>
+          )}
+          {onEvaluate && run.graphRun && isTerminalRun(run) && (
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={!!progress || offline || saving}
+              aria-live="polite"
+              onClick={() => {
+                void evaluate(false);
+              }}
+            >
+              {progress
+                ? messages.workflowProgress[progress.stage] +
+                  (progress.total ? ' ' + progress.done + '/' + progress.total : '')
+                : messages.workflowEvaluation}
+            </button>
+          )}
           {onOpenInsight && (
             <button className="secondary-button" type="button" disabled={openingInsight} onClick={onOpenInsight}>
               {openingInsight ? messages.insightHint : messages.openInInsight}
@@ -295,6 +376,54 @@ export function RunDetail({
           )}
           {(!isSession || awaitingEnd) && stopButton}
         </div>
+        {(score || incomplete) && (
+          <section className="workflow-score" aria-label={copy.summary}>
+            {incomplete && <strong>{copy.incomplete}</strong>}
+            {score && (
+              <>
+                <strong>
+                  {copy.total} {score.total ?? copy.unavailable}
+                </strong>
+                <span>
+                  {copy.rule} {rule ?? copy.unavailable}
+                </span>
+                <span>
+                  {copy.review} {copy[score.review]} {score.reviewer}
+                </span>
+                <span>
+                  {copy.execution} {labels.status[run.status]}
+                </span>
+                <button type="button" className="secondary-button" disabled={!!progress} onClick={openScore}>
+                  {copy.card}
+                </button>
+              </>
+            )}
+            {score && <ScoreExplanation score={score} messages={messages} />}
+            {members.map(
+              ({ memberId, sessionId }) =>
+                sessionId && (
+                  <button
+                    key={memberId}
+                    type="button"
+                    className="secondary-button"
+                    disabled={!!progress}
+                    onClick={() => onOpenScore?.(sessionId)}
+                  >
+                    {copy.member} {memberId}
+                  </button>
+                ),
+            )}
+            {score && (
+              <div>
+                {score.dimensions.map((d, i) => (
+                  <span key={d.id}>
+                    {copy.names[i]} {d.score ?? d.reason ?? (d.status === 'error' ? copy.error : copy.notApplicable)}
+                  </span>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
       </header>
       <div
         className="run-detail-body"
@@ -483,7 +612,13 @@ export function RunDetail({
           </div>
         </section>
       </div>
-      <EvidencePanel key={run.createdAt} report={report} messages={messages} onCommit={commitExperiment} />
+      <EvidencePanel
+        onExperiment={onExperiment}
+        key={run.createdAt}
+        report={report}
+        messages={messages}
+        onRetry={retryExperiment}
+      />
       <dialog
         className="workbench-dialog"
         ref={stopDialog}

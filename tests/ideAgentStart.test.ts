@@ -30,7 +30,6 @@ test('Studio consumes approval once for the displayed Git version without sendin
       dirty: false,
       digest: createHash('sha256').update(source).digest('hex'),
       label: 'demo',
-      testCommand: 'npm test https://example.com/health',
       params: { variables: JSON.stringify({ token: 'private', variables: 'private' }) },
       maxParallel: 3,
     },
@@ -117,6 +116,6 @@ test('Studio consumes approval once for the displayed Git version without sendin
   );
   assert.equal(submitted[0].input.programPath, 'a.yaml');
   assert.equal(submitted[0].input.params?.variables, options.params.variables);
+  assert.deepEqual(submitted[0].input.evidence, {});
   assert.doesNotMatch(events, /private/);
-  assert.ok(events.includes('npm test https://example.com/health'));
 });

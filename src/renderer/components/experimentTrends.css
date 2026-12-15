@@ -1,0 +1,288 @@
+.experiment-trends {
+  min-width: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 12px;
+  container-type: size;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.experiment-trends header,
+.trend-info,
+.trend-samples {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.experiment-trends header strong {
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 32%;
+}
+.experiment-trends button {
+  font: inherit;
+  cursor: pointer;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.experiment-trends button:hover,
+.experiment-trends button:focus-visible {
+  color: var(--text);
+}
+.experiment-trends select {
+  max-width: min(230px, 100%);
+  cursor: pointer;
+}
+.trend-metrics {
+  display: flex;
+  gap: 2px;
+  background: var(--surface-0);
+  border-radius: 7px;
+  padding: 3px;
+  margin-right: auto;
+}
+.trend-metrics button {
+  padding: 5px 14px;
+  border-radius: 5px;
+  font-weight: 500;
+}
+.trend-metrics button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.trend-chart {
+  --plot-height: max(60px, 100cqh - 136px);
+  --plot-top: 26px;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-top: 6px;
+  color: var(--muted);
+}
+.trend-axis,
+.trend-plot {
+  position: relative;
+  height: var(--plot-height);
+  margin-top: var(--plot-top);
+}
+.trend-axis {
+  display: grid;
+  flex: none;
+}
+.trend-axis span {
+  grid-area: 1 / 1;
+  text-align: right;
+  position: relative;
+  align-self: start;
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+.trend-scroll {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding-bottom: 38px;
+}
+.trend-plot svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+.trend-grid,
+.trend-reference {
+  position: absolute;
+  width: 100%;
+  border-top: 1px solid color-mix(in srgb, var(--border), transparent 30%);
+}
+.trend-reference {
+  border-top: 1px dashed var(--muted);
+}
+.trend-plot .trend-point {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  height: 100%;
+  white-space: nowrap;
+}
+.trend-dot,
+.trend-label,
+.trend-dot b {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.trend-dot {
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--surface-2);
+  background: var(--accent);
+}
+.trend-dot b {
+  bottom: 10px;
+  color: var(--text);
+  font-weight: 550;
+}
+.trend-label {
+  top: calc(100% + 12px);
+}
+.trend-point:is(:hover, :focus-visible) .trend-dot {
+  box-shadow: 0 0 0 5px var(--accent-soft);
+}
+.trend-point:is(:hover, :focus-visible) :is(.trend-label, b) {
+  color: var(--accent);
+}
+.trend-point:is(:hover, :focus-visible)::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed var(--accent);
+  opacity: 0.45;
+}
+.trend-info,
+.trend-empty {
+  color: var(--muted);
+}
+.trend-empty {
+  text-align: center;
+  margin: 28px auto;
+}
+.trend-info:not(:empty),
+.trend-samples {
+  margin-top: 10px;
+  gap: 16px;
+}
+.trend-baseline::before {
+  content: '';
+  display: inline-block;
+  border-top: 1px dashed currentColor;
+  width: 22px;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.trend-baseline[aria-pressed='false'] {
+  text-decoration: line-through;
+}
+.trend-info summary {
+  cursor: pointer;
+}
+.trend-info details[open] summary {
+  margin-bottom: 6px;
+}
+.trend-info details button {
+  color: var(--accent);
+  margin-left: 8px;
+}
+.trend-samples {
+  max-height: 98px;
+  overflow: auto;
+}
+.trend-samples button {
+  overflow-wrap: anywhere;
+}
+
+.trend-single {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 20px 0 8px;
+  color: var(--muted);
+}
+.trend-single button {
+  color: var(--accent);
+}
+.trend-single strong {
+  margin-left: 6px;
+  font-size: 1.25rem;
+  color: var(--text);
+  vertical-align: middle;
+}
+.trend-dock {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: none;
+  padding-bottom: 6px;
+}
+.trend-dock[data-maximized='true'] {
+  position: absolute;
+  inset: 0;
+  background: var(--surface-1);
+}
+.trend-resize {
+  display: grid;
+  place-items: center;
+  flex: none;
+  height: 12px;
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+}
+.trend-resize::before {
+  content: '';
+  width: 48px;
+  height: 3px;
+  background: var(--border);
+  border-radius: 3px;
+}
+.trend-resize:is(:hover, :active, :focus-visible)::before {
+  background: var(--accent);
+}
+.directory-split:has(.trend-resize:active) {
+  user-select: none;
+  cursor: row-resize;
+}
+.trend-window-buttons {
+  display: flex;
+  gap: 4px;
+}
+.experiment-trends header > span {
+  margin-right: auto;
+}
+.trend-window-buttons button {
+  display: grid;
+  place-items: center;
+  height: 26px;
+  width: 26px;
+  border-radius: 5px;
+  font-size: 20px;
+  line-height: 1;
+}
+.trend-window-buttons button:hover {
+  background: var(--accent-soft);
+}
+
+@container (height < 245px) {
+  .trend-chart {
+    --plot-top: 21px;
+    --plot-height: max(48px, 100cqh - 115px);
+    margin-top: 2px;
+  }
+  .trend-label {
+    top: calc(100% + 7px);
+  }
+  .trend-scroll {
+    padding-bottom: 27px;
+  }
+  .trend-info:not(:empty) {
+    margin-top: 4px;
+  }
+  .trend-axis span:nth-child(even),
+  .trend-grid:nth-child(even) {
+    display: none;
+  }
+}

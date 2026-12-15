@@ -310,3 +310,19 @@ body.remote-workspace-window {
 .startup-remote-workspace {
   padding: 20px 24px;
 }
+
+.offline-experiments {
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.offline-experiments summary {
+  cursor: pointer;
+}
+.offline-experiments select {
+  max-width: 100%;
+}
+.offline-experiments article {
+  border-top: 1px solid #373e52;
+  padding-block: 10px;
+}

@@ -7,6 +7,7 @@ import {
   assertLiveSharedExperiment,
   listSharedExperiments,
   publishSharedExperiment,
+  previewSharedExperiment,
   getFetchedSharedExperiment,
   sharingDestination,
   updateSharedExperimentInsight,
@@ -27,7 +28,7 @@ test('adds an Insight reference to the same experiment without replacing its rep
     await git(author, ['commit', '--allow-empty', '-m', 'source']);
     const sourceCommit = await git(author, ['rev-parse', 'HEAD']);
     await git(author, ['push', 'origin', 'HEAD:refs/heads/source']);
-    await git(author, ['commit', '--allow-empty', '-m', 'snapshot']);
+    await git(author, ['commit', '--allow-empty', '-m', 'snapshot', '-m', 'Axcor-Experiment: ' + 'a'.repeat(64)]);
     const snapshotCommit = await git(author, ['rev-parse', 'HEAD']);
     const id = 'a'.repeat(64);
     const report = {
@@ -45,18 +46,76 @@ test('adds an Insight reference to the same experiment without replacing its rep
       },
       standaloneLogs: [],
     };
-    const tip = await writeSharedExperimentTip(author, report);
+    const scoreSnapshot = {
+      runId: report.runId,
+      runCreatedAt: report.runCreatedAt,
+      total: 78,
+      scoredAt: '2026-12-09T02:00:00Z',
+      dimensions: ['D1', 'D2', 'D3', 'D4', 'D5', 'D6'].map(id => ({
+        id,
+        score: 78,
+        status: 'scored',
+        reason: 'PRIVATE',
+      })),
+      review: 'none' as const,
+      transcript: 'PRIVATE',
+      config: {
+        insightVersion: '1.0.10',
+        scorerVersion: 'v3.0',
+        weights: { D2: 1 },
+        profile: { id: 'standard', name: 'Standard', evidence: 'PRIVATE' },
+        definitions: ['PRIVATE'],
+      },
+    };
+    const evidence = {
+      ...report,
+      workspaceRoot: author,
+      state: 'ready' as const,
+      baselineAt: report.runCreatedAt,
+      experiment: { state: 'committed' as const, branch: 'snapshot', commit: snapshotCommit },
+      scoreSnapshot,
+    };
+    const proposed = await previewSharedExperiment(author, 'origin', evidence, id);
+    assert.equal(proposed.report.scoreSnapshot?.total, 78);
+    assert.doesNotMatch(JSON.stringify(proposed), /PRIVATE/);
+    for (const invalid of [{ total: 101 }, { runId: 'other' }, { scoredAt: 'wrong' }, { dimensions: [] }]) {
+      await assert.rejects(
+        previewSharedExperiment(
+          author,
+          'origin',
+          { ...evidence, scoreSnapshot: { ...scoreSnapshot, ...invalid } },
+          id,
+        ),
+        /Invalid shared experiment report/,
+      );
+    }
+    const tip = await writeSharedExperimentTip(author, { ...report, scoreSnapshot });
     const ref = 'refs/heads/experiments/' + id;
     await git(author, ['push', 'origin', tip + ':' + ref]);
     await git(root, ['clone', '-b', 'source', bare, reader]);
+    await git(reader, ['config', 'remote.origin.receivepack', 'false']);
+    await assert.rejects(git(reader, ['push', 'origin', 'HEAD:refs/heads/reader']));
     await fetchProjectGitRemote(reader, 'origin');
     const before = (await listSharedExperiments(reader, 'origin')).records[0];
     assert.equal(before.insight, undefined);
+    assert.equal(before.report.scoreSnapshot?.total, 78);
+    assert.doesNotMatch(await git(reader, ['show', tip + ':report.json']), /PRIVATE/);
+    assert.deepEqual(before.report.scoreSnapshot?.config.weights, { D2: 1 });
     const preview = { ...before, fingerprint: 'confirmed', optionalLogs: [] };
     const confirmation = { fingerprint: preview.fingerprint, logs: [] };
     assert.equal(await publishSharedExperiment(author, 'origin', preview, confirmation), 'already-shared');
     assert.equal(await git(bare, ['for-each-ref', '--format=%(refname)', 'refs/heads/experiments/']), ref);
     assert.deepEqual(before.report.test, { status: 'not-run', reason: 'start-failed', detail: 'ENOENT' });
+    const reviewed = await previewSharedExperiment(
+      author,
+      'origin',
+      { ...evidence, scoreSnapshot: { ...scoreSnapshot, total: 84 } },
+      id,
+    );
+    await assert.rejects(
+      publishSharedExperiment(author, 'origin', reviewed, { fingerprint: reviewed.fingerprint, logs: [] }),
+      /AXCOR_EXPERIMENT_CONFLICT/,
+    );
     const pointer = {
       schemaVersion: 1 as const,
       lakeIdentity: 'f'.repeat(64),
@@ -106,6 +165,20 @@ test('adds an Insight reference to the same experiment without replacing its rep
     await git(bare, ['update-ref', shortRef, after.tip]);
     await fetchProjectGitRemote(reader, 'origin');
     assert.equal((await listSharedExperiments(reader, 'origin')).records.length, 1);
+    await git(author, ['commit', '--allow-empty', '-m', 'alternate source']);
+    const alternate = await git(author, ['rev-parse', 'HEAD']);
+    await git(author, ['commit', '--allow-empty', '-m', 'alternate snapshot']);
+    const other = await writeSharedExperimentTip(author, {
+      ...report,
+      sourceCommit: alternate,
+      snapshotCommit: await git(author, ['rev-parse', 'HEAD']),
+    });
+    await git(author, ['push', '--force', 'origin', other + ':' + shortRef]);
+    await fetchProjectGitRemote(reader, 'origin');
+    const conflicts = (await listSharedExperiments(reader, 'origin')).records;
+    assert.deepEqual(new Set(conflicts.map(item => item.tip)), new Set([other, after.tip]));
+    assert.equal((await getFetchedSharedExperiment(reader, 'origin', id, other)).report.sourceCommit, alternate);
+    await git(bare, ['update-ref', shortRef, after.tip]);
     await git(bare, ['update-ref', '-d', ref]);
     await fetchProjectGitRemote(reader, 'origin');
     const [short] = (await listSharedExperiments(reader, 'origin')).records;

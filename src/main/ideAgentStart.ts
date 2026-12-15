@@ -115,7 +115,6 @@ export function workflowStart(
           'Commit or stash changes and check the working tree.',
         );
       const { label, params, maxParallel } = start;
-      const command = start.testCommand.trim();
       const input: CreateRunInput = {
         workflowId: workflow,
         workspacePath: root,
@@ -126,7 +125,7 @@ export function workflowStart(
         label,
         params,
         maxParallel,
-        evidence: { testCommand: command },
+        evidence: {},
       };
       const visible = Object.entries({ label, maxParallel, ...params }).map(([key, value]) => {
         if (key === 'variables' && value)
@@ -141,7 +140,7 @@ export function workflowStart(
       const approved = await new Promise<boolean>(resolve => {
         answer = resolve;
         signal.addEventListener('abort', () => decide(token, false), { once: true });
-        emit({ type: 'review', token, root, workflow, commit, parameters, command: display(command) });
+        emit({ type: 'review', token, root, workflow, commit, parameters });
       });
       if (signal.aborted || !current()) return 'cancelled';
       if (stale) return expired();

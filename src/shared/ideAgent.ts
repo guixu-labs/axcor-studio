@@ -8,7 +8,6 @@ export interface StartOptions {
   params: GraphRunParams;
   label: string;
   maxParallel?: number;
-  testCommand: string;
 }
 export type StartReview = {
   type: 'review';
@@ -17,7 +16,6 @@ export type StartReview = {
   workflow: string;
   commit: string;
   parameters: string;
-  command: string;
 };
 export type AgentRequest = {
   start?: StartOptions;

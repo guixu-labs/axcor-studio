@@ -13,6 +13,76 @@ export interface Messages {
   workspaceReady: string;
   agent: string;
   workbench: string;
+  experiments: string;
+  comparison: {
+    title: string;
+    open: string;
+    result: string;
+    field: string;
+    differences: string;
+    equal: string;
+    uncertain: string;
+    metrics: string;
+    setup: string;
+    outputs: string;
+    unchanged: string;
+    clear: string;
+    delta: string;
+    unknown: string;
+    context: string;
+    input: string;
+    models: string;
+    env: string;
+    different: string;
+    artifacts: string;
+    noFiles: string;
+    unverified: string;
+    changed: string;
+    same: string;
+    absent: string;
+    only: string;
+    sameLog: string;
+    diffLog: string;
+  };
+  catalog: {
+    local: string;
+    edit: string;
+    name: string;
+    notes: string;
+    tags: string;
+    required: string;
+    search: string;
+    filters: string;
+    tag: string;
+    workflow: string;
+    source: string;
+    evaluation: string;
+    unscored: string;
+    group: string;
+    all: string;
+    clear: string;
+    noMatch: string;
+    conflict: string;
+    privateSource: string;
+    personal: string;
+    empty: string;
+    missing: string;
+    openRun: string;
+    noRun: string;
+    teamRun: string;
+    scoreModels: string;
+    inputHash: string;
+    scoreDiff: string;
+    offline: string;
+    cached: string;
+    synced: string;
+    scoreMissing: string;
+    refresh: string;
+    tree: string;
+    logs: string;
+    artifacts: string;
+    remote: string;
+  };
   versions: string;
   experimentInsight: {
     title: string;
@@ -28,6 +98,11 @@ export interface Messages {
     opening: string;
     open: string;
     retry: string;
+    openScore: string;
+    absentScore: string;
+    deniedScore: string;
+    unavailableScore: string;
+    traceHint: string;
     shareHint: string;
     linkFailed: string;
     conflict: string;
@@ -173,6 +248,33 @@ export interface Messages {
   insightHint: string;
   insightLoadFailed: string;
   openInInsight: string;
+  workflowScore: {
+    incomplete: string;
+    incompleteHelp: string;
+    member: string;
+    names: string[];
+    snapshot: string;
+    settings: string;
+    defaultProfile: string;
+    weights: string;
+    resources: string;
+    update: string;
+    current: string;
+    summary: string;
+    total: string;
+    rule: string;
+    review: string;
+    none: string;
+    completed: string;
+    partial: string;
+    execution: string;
+    card: string;
+    unavailable: string;
+    error: string;
+    notApplicable: string;
+  };
+  workflowEvaluation: string;
+  workflowProgress: Record<'export' | 'transfer' | 'import' | 'score', string>;
   noObservableSessions: string;
   backgroundImage: string;
   backgroundImageDescription: string;
@@ -239,9 +341,6 @@ export interface Messages {
     isolationLimit: string;
     isolationGraph: string;
     isolationOutput: string;
-    testCommand: string;
-    configHint: string;
-    sessionConfigHint: string;
     awaitingEnd: string;
     endSession: string;
     endSessionTitle: string;
@@ -255,12 +354,18 @@ export interface Messages {
     experimentScope: string;
     experimentMessage: string;
     experimentSaving: string;
+    snapshotSaved: string;
+    saveExperiment: string;
+    manualSaved: string;
+    manualDetails: string;
+    retrySave: string;
     experimentSaved: string;
     experimentUnavailable: string;
     viewChange: string;
     changeBefore: string;
     changeAfter: string;
     changeContext: string;
+    jsonPreview: string;
     changePreview: string;
     changeUnavailable: string;
     moreChangeLines: string;
@@ -269,20 +374,8 @@ export interface Messages {
     moreFiles: string;
     modeChanged: string;
     emptyDiff: string;
-    tests: string;
-    exitCode: string;
-    signal: string;
-    timedOut: string;
-    truncated: string;
     fileChange: { added: string; modified: string; deleted: string };
     omitted: { binary: string; limit: string };
-    testStatus: { unconfigured: string; passed: string; failed: string; interrupted: string; 'not-run': string };
-    testReason: {
-      unconfigured: string;
-      'run-not-completed': string;
-      'capture-failed': string;
-      'start-failed': string;
-    };
   };
   runDetail: {
     hideOverview: string;
@@ -414,6 +507,11 @@ export const messages: Record<LocaleId, Messages> = {
       opening: '正在导入会话',
       open: '在 Insight 中打开',
       retry: '重新检查会话',
+      openScore: '查看整次运行评分卡',
+      absentScore: '当前 Insight 尚未导入整次运行。请先导入完整运行包。',
+      deniedScore: '当前账号无权访问 Insight 中的整次运行。',
+      unavailableScore: 'Insight 无法核实这次运行，请检查服务和运行信息后重试。',
+      traceHint: '单成员会话仅用于轨迹追踪。完整评分证据需在有权限的 Insight 中查看。',
       shareHint: '可在「版本 → 团队实验」中打开这条记录并补传 Insight 会话。',
       linkFailed: '会话已上传至 Insight，但项目引用未保存。请重试同一会话。',
       conflict: '远端实验的报告、快照或会话引用已变更。请获取远端更新后查看。',
@@ -467,9 +565,6 @@ export const messages: Record<LocaleId, Messages> = {
       isolationLimit: '文件快照上限为 10,000 项和 128 MiB。',
       isolationGraph: 'Graph 的 work_dir 必须留空或设为 .，工作流文件必须在工作区内。',
       isolationOutput: '工作树中的改动可在运行产物中查看，应用不会自动合并回原工作区。',
-      testCommand: '验收测试命令（可选）',
-      configHint: '工作流成功后在独立 Git 工作树中运行此命令。',
-      sessionConfigHint: '显式结束会话时生成最终报告。会话已完成时，才会运行此验收命令。',
       awaitingEnd: '可继续回复。结束会话后生成一份最终报告。',
       endSession: '结束会话',
       endSessionTitle: '结束会话并生成报告？',
@@ -483,12 +578,18 @@ export const messages: Record<LocaleId, Messages> = {
       experimentScope: '将保存运行结束时整棵工作树中已跟踪和未被 Git 忽略的文件到本地实验分支。',
       experimentMessage: '提交说明',
       experimentSaving: '正在提交…',
+      snapshotSaved: '实验快照已保存',
+      saveExperiment: '保存实验',
+      manualSaved: '实验已保存',
+      manualDetails: '普通调试未采集隔离文件快照。保存时间',
+      retrySave: '重试保存实验',
       experimentSaved: '实验记录已提交',
       experimentUnavailable: '无法保存此运行的 Git 文件树。',
       viewChange: '查看',
       changeBefore: '运行前',
       changeAfter: '运行后',
       changeContext: '显示变更行和附近的上下文。',
+      jsonPreview: 'JSON 结构预览',
       changePreview: '文件内容对照',
       changeUnavailable: '无法预览此文件的文本变更。',
       moreChangeLines: '显示更多行',
@@ -497,11 +598,6 @@ export const messages: Record<LocaleId, Messages> = {
       moreFiles: '显示更多文件',
       modeChanged: '文件权限发生变更。',
       emptyDiff: '没有文本行变更。',
-      tests: '验收测试',
-      exitCode: '退出码',
-      signal: '终止信号',
-      timedOut: '测试达到 5 分钟时限。',
-      truncated: '测试输出已截断。',
       fileChange: {
         added: '新增',
         modified: '修改',
@@ -510,19 +606,6 @@ export const messages: Record<LocaleId, Messages> = {
       omitted: {
         binary: '二进制文件，无文本 diff。',
         limit: '超出 diff 大小限制。',
-      },
-      testStatus: {
-        passed: '成功',
-        failed: '失败',
-        interrupted: '中断',
-        'not-run': '未执行',
-        unconfigured: '未配置',
-      },
-      testReason: {
-        unconfigured: '未填写验收测试命令。',
-        'run-not-completed': '工作流未成功完成。',
-        'capture-failed': '运行后的文件快照未采集成功。',
-        'start-failed': '无法启动测试命令。',
       },
     },
     runDetail: {
@@ -639,6 +722,76 @@ export const messages: Record<LocaleId, Messages> = {
     workspaceReady: '工作区已就绪',
     agent: 'Agent',
     workbench: '工作台',
+    experiments: '实验',
+    comparison: {
+      title: '对比实验',
+      open: '查看实验',
+      result: '对比结果',
+      field: '对比项',
+      differences: '仅看差异',
+      equal: '相同',
+      uncertain: '待核实',
+      metrics: '评分与用量',
+      setup: '运行与配置',
+      outputs: '产物差异',
+      unchanged: '没有已确认的差异',
+      clear: '清空选择',
+      delta: '总分差（B − A）',
+      unknown: '评分口径不同或无法核实，仅展示原始分数。',
+      context: '未记录评测集版本和用例，无法判断版本改动效果。',
+      input: '输入',
+      models: '执行模型',
+      env: '执行环境',
+      different: '不同',
+      artifacts: '查看产物',
+      noFiles: '未保存产物清单',
+      unverified: '仅有文件清单，无法核实内容',
+      changed: '文件差异不同',
+      same: '文件差异一致',
+      absent: '清单中无此项',
+      only: '仅见于',
+      sameLog: '日志内容一致',
+      diffLog: '日志内容不同',
+    },
+    catalog: {
+      edit: '编辑实验',
+      name: '实验名称',
+      notes: '备注',
+      tags: '标签（逗号分隔）',
+      required: '请输入实验名称。',
+      search: '搜索实验名称',
+      filters: '筛选',
+      tag: '实验标签',
+      workflow: '工作流',
+      source: '来源',
+      evaluation: '评测状态',
+      unscored: '未记录',
+      group: '按工作流分组',
+      all: '全部',
+      clear: '清空筛选',
+      noMatch: '没有符合条件的实验。',
+      conflict: '同一实验的版本或快照不一致，已分开列出。',
+      privateSource: '本地记录',
+      local: '本地执行',
+      personal: '本地实验',
+      empty: '暂无实验。请先完成隔离运行，或在「版本」中获取远端更新。',
+      missing: '此记录未保存该信息',
+      openRun: '打开原运行',
+      noRun: '当前工作区的运行历史中找不到原运行。',
+      teamRun: '团队报告不含原运行，请通过 Insight 查看已上传的会话。',
+      scoreModels: '运行模型',
+      inputHash: '输入摘要',
+      scoreDiff: '各来源保存的评分快照不同，请核对分数、时间和配置。',
+      offline: '离线，仅显示已同步的摘要、版本和评分。重新连接后可查看完整产物。',
+      cached: '离线实验摘要',
+      synced: '最近成功同步',
+      scoreMissing: '评分 · 未记录',
+      refresh: '刷新实验',
+      tree: '文件树已保存，尚未创建快照提交',
+      logs: '独立日志',
+      artifacts: '产物',
+      remote: '远程实验',
+    },
     versions: '版本',
     versionPage: {
       views: '版本视图',
@@ -750,6 +903,38 @@ export const messages: Record<LocaleId, Messages> = {
     insightHint: '正在加载 Context Insight。',
     insightLoadFailed: '无法加载观测视图。请确认 context-insight 可运行，然后重新打开观测页。',
     openInInsight: '在 Insight 中查看',
+    workflowScore: {
+      names: ['完成度', '行为可信', '质量', '效率', '冗余度', '自主性'],
+      incomplete: '评测证据不完整',
+      incompleteHelp: '评测证据不完整。请检查运行包和成员转录，补齐后再次点击「工作流评测」。已有会话证据仍可查看。',
+      member: '会话证据',
+      snapshot: '评分快照',
+      settings: '评分配置',
+      defaultProfile: '默认配置',
+      weights: '实际权重',
+      resources: '整次运行（Insight 成员合计，Controller 创建至结束）',
+      update: '更新评分快照',
+      current: '查看当前评分卡',
+      summary: '评分摘要',
+      total: '总分',
+      rule: '规则评分',
+      review: '模型评审',
+      none: '未发起',
+      completed: '已完成',
+      partial: '部分完成',
+      execution: '执行',
+      card: '完整评分卡',
+      unavailable: '未记录',
+      error: '评分失败',
+      notApplicable: '不适用',
+    },
+    workflowEvaluation: '工作流评测',
+    workflowProgress: {
+      score: '正在读取评分',
+      export: 'Controller 导出中',
+      transfer: '正在准备运行包',
+      import: 'Insight 导入中',
+    },
     noObservableSessions: '该运行没有可观测的会话',
     backgroundImage: '背景图',
     backgroundImageDescription: '文件区和运行区空态共用的背景图，支持常见图片格式（不超过 3MB）。',
@@ -837,6 +1022,11 @@ export const messages: Record<LocaleId, Messages> = {
       opening: 'Importing session',
       open: 'Open in Insight',
       retry: 'Check session again',
+      openScore: 'Open workflow scorecard',
+      absentScore: 'Import the full run bundle into this Insight instance first.',
+      deniedScore: 'You do not have permission to view this run in Insight.',
+      unavailableScore: 'Insight could not verify this run. Check the service and run details, then retry.',
+      traceHint: 'Individual sessions show traces only. Full scoring evidence requires access in Insight.',
       shareHint: 'To upload its Insight session, open this record under Versions → Team experiments.',
       linkFailed:
         'The session reached Insight, but the project reference could not be saved. Retry the same session.',
@@ -898,10 +1088,6 @@ export const messages: Record<LocaleId, Messages> = {
         'Leave the Graph work_dir empty or set it to a dot. Keep the workflow file inside the workspace.',
       isolationOutput:
         'Changes in the worktree appear under Run Artifacts. The original workspace receives no automatic merge.',
-      testCommand: 'Acceptance test command (optional)',
-      configHint: 'This command runs in the Git worktree after the workflow succeeds.',
-      sessionConfigHint:
-        'Ending the session generates the final report. The acceptance command runs if the session has completed.',
       awaitingEnd: 'You can continue replying. End the session to generate one final report.',
       endSession: 'End session',
       endSessionTitle: 'End session and generate the report?',
@@ -917,12 +1103,18 @@ export const messages: Record<LocaleId, Messages> = {
         'Saves all tracked and non-ignored files from the finished worktree on a local experiment branch.',
       experimentMessage: 'Commit message',
       experimentSaving: 'Committing…',
+      snapshotSaved: 'Experiment snapshot saved',
+      saveExperiment: 'Save experiment',
+      manualSaved: 'Experiment saved',
+      manualDetails: 'Debug runs have no isolated snapshot. Saved at',
+      retrySave: 'Retry saving experiment',
       experimentSaved: 'Experiment committed',
       experimentUnavailable: 'Could not preserve this run’s Git tree.',
       viewChange: 'View',
       changeBefore: 'Before run',
       changeAfter: 'After run',
       changeContext: 'Shows changed lines and surrounding context.',
+      jsonPreview: 'JSON preview',
       changePreview: 'File comparison',
       changeUnavailable: 'This file’s text changes cannot be previewed.',
       moreChangeLines: 'Show more lines',
@@ -931,11 +1123,6 @@ export const messages: Record<LocaleId, Messages> = {
       moreFiles: 'Show more files',
       modeChanged: 'File permissions changed.',
       emptyDiff: 'No text lines changed.',
-      tests: 'Acceptance tests',
-      exitCode: 'Exit code',
-      signal: 'Signal',
-      timedOut: 'The test reached the five-minute time limit.',
-      truncated: 'Test output was truncated.',
       fileChange: {
         added: 'Added',
         modified: 'Modified',
@@ -944,19 +1131,6 @@ export const messages: Record<LocaleId, Messages> = {
       omitted: {
         binary: 'Binary file. Text diff unavailable.',
         limit: 'Diff size limit exceeded.',
-      },
-      testStatus: {
-        passed: 'Passed',
-        failed: 'Failed',
-        interrupted: 'Interrupted',
-        'not-run': 'Not run',
-        unconfigured: 'Not configured',
-      },
-      testReason: {
-        unconfigured: 'No acceptance test command was configured.',
-        'run-not-completed': 'The workflow did not complete successfully.',
-        'capture-failed': 'The post-run file snapshot could not be captured.',
-        'start-failed': 'The test command could not start.',
       },
     },
     runDetail: {
@@ -1074,6 +1248,76 @@ export const messages: Record<LocaleId, Messages> = {
     workspaceReady: 'Workspace ready',
     agent: 'Agent',
     workbench: 'Workbench',
+    experiments: 'Experiments',
+    comparison: {
+      title: 'Compare experiments',
+      open: 'View experiment',
+      result: 'Result',
+      field: 'Field',
+      differences: 'Differences only',
+      equal: 'Same',
+      uncertain: 'Unverified',
+      metrics: 'Scores and usage',
+      setup: 'Run and settings',
+      outputs: 'Artifacts',
+      unchanged: 'No confirmed differences',
+      clear: 'Clear selection',
+      delta: 'Total difference (B − A)',
+      unknown: 'Different or unverified scoring settings. Only saved scores are shown.',
+      context: 'Evaluation set version and case are unknown. Version impact cannot be inferred.',
+      input: 'Inputs',
+      models: 'Execution models',
+      env: 'Environment',
+      different: 'Different',
+      artifacts: 'View artifacts',
+      noFiles: 'Artifact list not saved',
+      unverified: 'Only file metadata available. Contents unverified.',
+      changed: 'Patches differ',
+      same: 'Matching patches',
+      absent: 'Absent from list',
+      only: 'Only in',
+      sameLog: 'Matching log contents',
+      diffLog: 'Log contents differ',
+    },
+    catalog: {
+      edit: 'Edit experiment',
+      name: 'Experiment name',
+      notes: 'Notes',
+      tags: 'Tags (comma separated)',
+      required: 'Enter an experiment name.',
+      search: 'Search experiments by name',
+      filters: 'Filters',
+      tag: 'Experiment tag',
+      workflow: 'Workflow',
+      source: 'Source',
+      evaluation: 'Evaluation status',
+      unscored: 'Not recorded',
+      group: 'Group by workflow',
+      all: 'All',
+      clear: 'Clear filters',
+      noMatch: 'No matching experiments.',
+      conflict: 'Different versions or snapshots for this experiment are listed separately.',
+      privateSource: 'Local record',
+      local: 'Local execution',
+      personal: 'Local experiment',
+      empty: 'No experiments. Complete an isolated run or fetch updates in Versions.',
+      missing: 'Not saved in this record',
+      openRun: 'Open original run',
+      noRun: 'Original run not found in this workspace history.',
+      teamRun: 'Team reports omit the original run. Open uploaded sessions in Insight.',
+      scoreModels: 'Run models',
+      inputHash: 'Input digest',
+      scoreDiff: 'Saved scores differ across sources. Check scores, dates and settings.',
+      offline: 'Offline. Only synced summaries, versions and scores are available. Reconnect to view artifacts.',
+      cached: 'Offline experiment summaries',
+      synced: 'Last successful sync',
+      scoreMissing: 'Score · Not recorded',
+      refresh: 'Refresh experiments',
+      tree: 'File tree saved without a snapshot commit',
+      logs: 'Standalone logs',
+      artifacts: 'Artifacts',
+      remote: 'Remote experiment',
+    },
     versions: 'Versions',
     versionPage: {
       views: 'Version views',
@@ -1185,6 +1429,38 @@ export const messages: Record<LocaleId, Messages> = {
     insightHint: 'Loading Context Insight.',
     insightLoadFailed: 'Could not load Insight. Check that context-insight can run, then reopen the Insight view.',
     openInInsight: 'Open in Insight',
+    workflowScore: {
+      names: ['Completion', 'Trust', 'Quality', 'Efficiency', 'Redundancy', 'Autonomy'],
+      incomplete: 'Incomplete evaluation evidence',
+      incompleteHelp: 'Incomplete evaluation evidence. Check the export and restore missing transcripts, then retry.',
+      member: 'Session evidence',
+      snapshot: 'Score snapshot',
+      settings: 'Scoring settings',
+      defaultProfile: 'Default profile',
+      weights: 'Weights used',
+      resources: 'Whole run (Insight member total, Controller creation to finish)',
+      update: 'Update score snapshot',
+      current: 'Open current scorecard',
+      summary: 'Score summary',
+      total: 'Total',
+      rule: 'Rule score',
+      review: 'Model review',
+      none: 'Not requested',
+      completed: 'Complete',
+      partial: 'Partial',
+      execution: 'Execution',
+      card: 'Full scorecard',
+      unavailable: 'Not recorded',
+      error: 'Scoring failed',
+      notApplicable: 'Not applicable',
+    },
+    workflowEvaluation: 'Evaluate workflow',
+    workflowProgress: {
+      score: 'Reading score',
+      export: 'Exporting from Controller',
+      transfer: 'Preparing bundle',
+      import: 'Importing into Insight',
+    },
     noObservableSessions: 'This run has no observable sessions',
     backgroundImage: 'Background image',
     backgroundImageDescription: 'Background image for empty file and run views. Common image formats, up to 3MB.',

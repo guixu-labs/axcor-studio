@@ -23,6 +23,7 @@ export interface Run {
   maxIterations?: number;
   elapsedSeconds?: number;
   contextWindow?: number;
+  graphRun?: boolean;
   memberCount?: number;
   runningCount?: number;
   workflowVersion?: WorkflowVersion;
@@ -106,7 +107,7 @@ export interface CreateRunInput {
   maxIterations?: number;
   reviewerEnabled?: boolean;
   sessionOptions?: SessionStartOptions;
-  evidence?: { testCommand: string };
+  evidence?: Record<string, never>;
 }
 
 export interface RunEvent {

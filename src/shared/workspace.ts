@@ -33,7 +33,14 @@ export interface SshHostEntry {
 
 export type Workspace =
   | { kind: 'local'; id: string; root: string }
-  | { kind: 'ssh'; id: string; root: string; config: RemoteWorkspaceConfig; connected: boolean };
+  | {
+      kind: 'ssh';
+      id: string;
+      root: string;
+      config: RemoteWorkspaceConfig;
+      connected: boolean;
+      projectIdentity?: string;
+    };
 
 export interface WorkspaceFile {
   content: string;
@@ -46,7 +53,14 @@ export interface WorkspaceFileChange {
 }
 
 export type WorkspaceVersionKind =
-  'branch' | 'tag' | 'commit' | 'remote-branch' | 'remote-tag' | 'remote-commit' | 'shared-experiment';
+  | 'branch'
+  | 'tag'
+  | 'commit'
+  | 'remote-branch'
+  | 'remote-tag'
+  | 'remote-commit'
+  | 'shared-experiment'
+  | 'local-experiment';
 
 export interface FetchedProjectGitRef {
   kind: 'remote-branch' | 'remote-tag';
@@ -55,6 +69,7 @@ export interface FetchedProjectGitRef {
 }
 
 export interface WorkspaceVersions {
+  projectIdentity?: string;
   commit: string | null;
   branch?: string;
   refs: Array<{ kind: 'branch' | 'tag'; name: string; commit?: string }>;
@@ -68,7 +83,14 @@ export interface WorkspaceCommitResult {
 }
 
 export interface WorkspaceBridge {
-  listSharedExperiments(id: string, remote: string): Promise<{ records: SharedExperiment[]; unreadable: string[] }>;
+  experimentDiff(
+    id: string,
+    request: import('./experimentDiff').ExperimentDiffRequest,
+  ): Promise<import('./experimentDiff').ExperimentDiffResult>;
+  listSharedExperiments(
+    id: string,
+    remote: string,
+  ): Promise<{ records: SharedExperiment[]; unreadable: { id: string; reason: string }[] }>;
   readSharedExperimentFile(
     id: string,
     remote: string,
@@ -76,7 +98,7 @@ export interface WorkspaceBridge {
     tip: string,
     file: string,
   ): Promise<string | undefined>;
-  listVersions(id: string): Promise<WorkspaceVersions | null>;
+  listVersions(id: string, identifyProject?: boolean): Promise<WorkspaceVersions | null>;
   initWorkspaceGit(id: string): Promise<void>;
   fetchWorkspaceVersions(id: string, remote: string): Promise<void>;
   pushWorkspaceVersion(id: string, remote: string, kind: 'branch' | 'tag', name: string): Promise<void>;

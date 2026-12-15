@@ -23,6 +23,7 @@ export interface VersionSummary {
 }
 
 interface Props {
+  initialized: () => Promise<void>;
   changesRequest?: number;
   workspace?: Workspace;
   checkout: (kind: WorkspaceVersionKind, name: string, remote?: string, expectedCommit?: string) => Promise<void>;
@@ -36,6 +37,7 @@ interface Props {
 }
 
 export function WorkspaceVersionsPanel({
+  initialized,
   changesRequest,
   workspace,
   checkout,
@@ -280,7 +282,10 @@ export function WorkspaceVersionsPanel({
             disabled={disabled}
             onClick={() => {
               setSection('changes');
-              void writeGit(() => window.workbench.initWorkspaceGit(workspace.id));
+              void writeGit(async () => {
+                await window.workbench.initWorkspaceGit(workspace.id);
+                if (workspace.kind === 'ssh') await initialized();
+              });
             }}
           >
             {messages.initGit}

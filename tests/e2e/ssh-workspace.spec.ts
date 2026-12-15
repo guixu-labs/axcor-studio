@@ -1,3 +1,4 @@
+import sample from '../fixtures/workflowScore.json';
 import { test, expect } from '@playwright/test';
 import type { BrowserWindow } from 'electron';
 import type { ElectronApplication, Page } from 'playwright';
@@ -9,6 +10,7 @@ import path from 'node:path';
 import { launchWorkbench, workbenchPage } from './launch';
 
 test('opens an SSH workspace, saves and runs remotely, then reconnects with its draft and log cursor', async () => {
+  test.setTimeout(90_000);
   await exerciseRemoteWorkspace(false);
 });
 
@@ -146,7 +148,8 @@ Promise.all(forwards.map(forward => new Promise(resolve => {
   const helper = spawn('/bin/sh', ['-c', args.at(-1)], {
     stdio: 'inherit',
     env: {
-      ...process.env, HOME: ${JSON.stringify(scratch)}, PATH: ${JSON.stringify(bin)},
+      ...process.env, HOME: ${JSON.stringify(scratch)},
+      TMPDIR: ${JSON.stringify(scratch)}, PATH: ${JSON.stringify(bin)},
       GIT_CEILING_DIRECTORIES: ${JSON.stringify(scratch)},
       XDG_DATA_HOME: ${JSON.stringify(path.join(scratch, '.local', 'share'))},
       FIXTURE_HOST: args.at(-2), FIXTURE_SSH_PID: String(process.pid),
@@ -162,14 +165,43 @@ Promise.all(forwards.map(forward => new Promise(resolve => {
   await mkdir(npmBin, { recursive: true });
   await symlink(process.execPath, path.join(bin, 'node'));
   await writeFile(path.join(bin, 'npm'), '#!/bin/sh\nprintf "%s\\n" "$HOME/npm-global"\n', { mode: 0o755 });
+  const receipt = path.join(scratch, 'bundle-path');
+  const members = ['executor', 'test'].map(id => ({ id: 's_' + id, kind: 'session', sessionId: 'native-' + id }));
   const insight = path.join(npmBin, 'context-insight');
   await writeFile(
     insight,
     `#!/usr/bin/env node
 const http = require('node:http');
 const { writeFileSync } = require('node:fs');
+const runId = 'graph-remote';
+const members = ${JSON.stringify(members)};
+let dirPath;
+let unavailable = true;
 if (process.env.CONTEXT_NO_BROWSER !== '1') process.exit(2);
 http.createServer((request, response) => {
+  const send = data => response.end(JSON.stringify(data));
+  if (request.url === '/api/ingest/import-bundle') {
+    let body = '';
+    request.on('data', chunk => body += chunk);
+    request.on('end', () => {
+      dirPath = JSON.parse(body).dirPath;
+      writeFileSync(${JSON.stringify(receipt)}, dirPath);
+      const data = require('node:fs').readFileSync(dirPath + '/sessions/native-test.native/native-test.jsonl','utf8');
+      send({ok:data==='tests passed', jobId:'job', runId});
+    });
+    return;
+  }
+  if (request.url === '/api/ingest/import-bundle/status?jobId=job')
+    return send({job:{dirPath,jobId:'job',runId,step:'done',total:2,imported:2,existing:0,failed:0,missingFile:0}});
+  if (request.url === '/api/observe/run/graph-remote') {
+    const pendingMembers = members.map(m => ({...m, memberId:m.id, session:{taskId:m.sessionId, turns:2}}));
+    return send({run:{runId,kind:'run',import:{sourceDir:dirPath}},
+      viewModel:{runId,nodes:[{pendingMembers,attempts:[]}]}});
+  }
+  if (request.url === '/api/observe/run/graph-remote/score-export') {
+    if (unavailable) { unavailable=false; return response.writeHead(503).end(); }
+    return send(${JSON.stringify(sample).replaceAll(sample.run.runId, 'graph-remote')});
+  }
   if (request.url === '/api/observe/data?pageSize=1') {
     response.setHeader('content-type', 'application/json');
     response.end(JSON.stringify({ items: [] }));
@@ -217,10 +249,19 @@ http.createServer((request, response) => {
     member_count: 1,
     running_count: 1,
   };
+  const isolated = {
+    ...run,
+    run_id: 'isolated',
+    label: 'Isolated',
+    status: 'completed',
+    running_count: 0,
+    work_dir: '',
+  };
   const session = {
     id: 'session-remote',
     native_session_id: 'sdk-remote',
     name: 'Remote session',
+    project_dir: workspace,
     state: 'running',
     created_at_iso: run.created_at,
   };
@@ -231,11 +272,43 @@ http.createServer((request, response) => {
     };
     const url = new URL(request.url ?? '/', 'http://fixture');
     const current = stopped ? { ...run, status: 'stopped' } : run;
+    if (url.pathname === '/api/v1/runs/graph-remote/export') return reply({ task_id: 'ticket' });
+    if (url.pathname === '/api/v1/runs/graph-remote/export/ticket') return reply({ status: 'done' });
+    if (url.pathname === '/api/v1/runs/graph-remote/export/ticket/download') {
+      const manifest = {
+        id: run.run_id,
+        kind: 'workflow',
+        startedAt: run.created_at,
+        data: { members, exportDataComplete: true },
+      };
+      response.end(
+        execFileSync('python3', [
+          '-c',
+          `
+import sys,zipfile
+with zipfile.ZipFile(sys.stdout.buffer,'w') as z:
+    z.writestr('workflow.json',sys.argv[1])
+    for name in ['native-test','native-executor']:
+        z.writestr('sessions/'+name+'.native/'+name+'.jsonl','tests passed')
+`,
+          JSON.stringify(manifest),
+        ]),
+      );
+      return;
+    }
     if (request.method === 'POST') {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(Buffer.from(chunk));
       if (url.pathname === '/api/v1/runs') {
-        posts.push(JSON.parse(Buffer.concat(chunks).toString()));
+        const input = JSON.parse(Buffer.concat(chunks).toString());
+        if (input.work_dir !== workspace) {
+          isolated.work_dir = input.work_dir;
+          isolated.program_ref = input.program_path;
+          await writeFile(path.join(input.work_dir, 'generated.txt'), 'generated');
+          reply({ run_id: isolated.run_id });
+          return;
+        }
+        posts.push(input);
         reply({ run_id: run.run_id });
         return;
       }
@@ -252,11 +325,19 @@ http.createServer((request, response) => {
       }
     } else {
       if (url.pathname === '/api/v1/runs') {
-        reply({ runs: posts.length ? [current] : [] });
+        reply({ runs: [...(posts.length ? [current] : []), ...(isolated.work_dir ? [isolated] : [])] });
+        return;
+      }
+      if (url.pathname === '/api/v1/runs/isolated') {
+        reply({ run: isolated, sessions: [] });
+        return;
+      }
+      if (url.pathname === '/api/v1/runs/isolated/events') {
+        reply({ events: [], next_cursor: '', limit: 200 });
         return;
       }
       if (url.pathname === '/api/v1/runs/graph-remote') {
-        reply({ run: current, sessions: [] });
+        reply({ run: current, sessions: [{ session_id: 'executor' }, { session_id: 'test' }] });
         return;
       }
       if (url.pathname === '/api/v1/runs/graph-remote/events') {
@@ -455,7 +536,12 @@ net.createServer(socket => {
     await expect(controllerRow).toContainText('端口已被占用 · ' + controllerPort);
     const [installedHelper] = await readdir(installedHelpers);
     const helperPath = path.join(installedHelpers, installedHelper);
-    expect(await readFile(helperPath, 'utf8')).toBe(await readFile('remote/axcor-workspace-helper', 'utf8'));
+    expect(await readFile(helperPath, 'utf8')).toBe(
+      (await readFile('remote/axcor-workspace-helper', 'utf8')).replace(
+        '# EXPERIMENTS',
+        await readFile('remote/experiments.py', 'utf8'),
+      ),
+    );
     const helperInode = (await stat(helperPath)).ino;
     await closeOccupied();
     await retry.click();
@@ -476,6 +562,8 @@ net.createServer(socket => {
     expect((await stat(path.join(workspace, '.git'))).isDirectory()).toBe(true);
     const workspaceGit = (...args: string[]) =>
       execFileSync(git.stdout.trim(), ['-C', workspace, ...args], { encoding: 'utf8' }).trim();
+    workspaceGit('config', 'user.name', 'Fixture');
+    workspaceGit('config', 'user.email', 'fixture@example.test');
     workspaceGit('add', '.');
     workspaceGit('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'first');
     workspaceGit('tag', 'remote-release');
@@ -518,6 +606,29 @@ net.createServer(socket => {
     await expect(page.getByRole('tab')).toHaveCount(0);
     await explorer.getByRole('button', { name: 'workflow.yaml', exact: true }).click();
     await expect(page.getByRole('tab', { name: 'workflow.yaml' })).toBeVisible();
+    await page.getByRole('button', { name: '运行', exact: true }).click();
+    const configuration = page.getByRole('button', { name: '运行配置', exact: true });
+    if ((await configuration.getAttribute('aria-expanded')) === 'false') await configuration.click();
+    const isolation = page.getByRole('checkbox', { name: '隔离工作区运行' });
+    await isolation.check();
+    await expect(page.getByRole('textbox', { name: /验收测试命令/ })).toHaveCount(0);
+    await page.getByRole('button', { name: '运行工作流' }).click();
+    await expect(page.getByText('实验快照已保存', { exact: true })).toBeVisible();
+    expect(isolated.program_ref).toBe(path.join(isolated.work_dir, 'workflow.yaml'));
+    await expect.poll(() => workspaceGit('worktree', 'list')).not.toContain(isolated.work_dir);
+    const [record] = await page.evaluate(() => window.executionBackend.listLocalExperiments());
+    expect(record).toMatchObject({
+      sourceCommit: head,
+      executionEnvironment: docker ? 'docker' : 'ssh',
+      changes: [{ path: 'generated.txt' }],
+    });
+    expect(record.test).toBeUndefined();
+    expect(workspaceGit('show', record.snapshotTree + ':generated.txt')).toBe('generated');
+    if (!(await isolation.isVisible())) await configuration.click();
+    await isolation.uncheck();
+    await configuration.click();
+    await page.getByRole('tab', { name: 'workflow.yaml' }).click();
+    await workbench.click();
     await folder.click();
     await expect(explorer.getByRole('button', { name: 'existing.txt' })).toBeVisible();
     await writeFile(file, 'name: changed outside Axcor');
@@ -565,7 +676,7 @@ net.createServer(socket => {
     await page.getByRole('button', { name: '运行工作流' }).click();
     await expect.poll(() => posts[0]).toMatchObject({ program_path: file, work_dir: workspace });
     expect(await readFile(file, 'utf8')).toBe('name: saved before graph');
-    await expect(page.locator('.run-log-panel')).toContainText('server-log');
+    await expect(page.locator('.run-log-panel:visible')).toContainText('server-log');
     await expect.poll(() => cursors.includes('first-event')).toBe(true);
 
     await page.getByRole('tab', { name: 'workflow.yaml' }).click();
@@ -578,12 +689,42 @@ net.createServer(socket => {
     await startError.getByRole('button', { name: '关闭', exact: true }).click();
     expect(posts).toHaveLength(1);
     expect(await readFile(file, 'utf8')).toBe('name: external edit');
+    const experiments = page.getByRole('button', { name: '实验', exact: true });
+    await experiments.click();
+    const synced = page.getByText(/最近成功同步/);
+    await expect(synced).toBeVisible();
+    const refreshCatalog = page.getByRole('button', { name: '刷新实验' });
+    const beforeFailure = await synced.locator('time').getAttribute('datetime');
+    await rename(workspace, workspace + '-moved');
+    try {
+      await refreshCatalog.click();
+      const failedRefresh = page.getByRole('dialog', { name: '操作失败', exact: true });
+      await expect(failedRefresh).toBeVisible();
+      await failedRefresh.getByRole('button', { name: '关闭', exact: true }).click();
+      await expect(synced.locator('time')).toHaveAttribute('datetime', beforeFailure!);
+      await expect(page.locator('.version-experiment-row')).toHaveCount(1);
+    } finally {
+      await rename(workspace + '-moved', workspace);
+    }
+    await refreshCatalog.click();
+    await expect(synced.locator('time')).not.toHaveAttribute('datetime', beforeFailure!);
+    const syncTime = await synced.textContent();
+    await expect(page.locator('.version-experiment-row')).toHaveCount(1);
+    await page.getByRole('button', { name: '运行', exact: true }).click();
     process.kill(Number(await readFile(pidFile, 'utf8')));
     await expect(page.locator('.status-bar')).toContainText('SSH 已断开');
     const disconnected = page.getByRole('dialog', { name: 'SSH 已断开', exact: true });
     await expect(disconnected).toHaveAccessibleDescription(/重新连接/);
     await disconnected.getByRole('button', { name: '关闭', exact: true }).click();
     await expect(page.getByRole('button', { name: '运行工作流' })).toBeDisabled();
+    await experiments.click();
+    await expect(synced).toHaveText(syncTime!);
+    await expect(page.getByText(/离线，仅显示/)).toBeVisible();
+    const row = page.locator('.version-experiment-row');
+    await row.click();
+    const details = page.getByRole('tabpanel', { name: '远程实验' });
+    await expect(details).toContainText(head.slice(0, 8));
+    await expect(details).not.toContainText('generated.txt');
     const previousPolls = cursors.length;
     const reconnect = page.getByRole('button', { name: '重新连接' });
     if (docker) {
@@ -598,6 +739,11 @@ net.createServer(socket => {
     await expect(page.locator('.status-bar')).toContainText(
       docker ? 'SSH · fixture / dev-container:' : 'SSH · fixture',
     );
+    await details.getByRole('button', { name: /运行产物/ }).click();
+    await expect(details).toContainText('generated.txt');
+    await expect(row).toHaveCount(1);
+    await page.getByRole('button', { name: '运行', exact: true }).click();
+    await page.getByRole('tab', { name: 'workflow.yaml' }).click();
     await expect(page.locator('.view-lines')).toHaveText('name: unsaved draft');
     await expect.poll(() => cursors.slice(previousPolls)).toContain('first-event');
 
@@ -605,7 +751,31 @@ net.createServer(socket => {
     await page.getByRole('button', { name: '停止', exact: true }).click();
     await page.getByRole('dialog', { name: '停止工作流？' }).getByRole('button', { name: '停止' }).click();
     await expect.poll(() => stopped).toBe(true);
+    await page.getByRole('button', { name: '保存实验', exact: true }).click();
+    await expect(page.getByText('实验已保存', { exact: true })).toBeVisible();
 
+    const remoteInsightLoaded = async (route: string): Promise<boolean> =>
+      app!.evaluate(
+        ({ webContents }, target) =>
+          webContents.getAllWebContents().some(web => web.getURL().endsWith(target) && !web.isLoadingMainFrame()),
+        route,
+      );
+    const evaluate = page.getByRole('button', { name: '工作流评测' });
+    await evaluate.click();
+    const scoringError = page.getByRole('dialog', { name: '操作失败' });
+    await expect(scoringError).toContainText('503');
+    await scoringError.getByRole('button', { name: '关闭', exact: true }).click();
+    const importedDir = await readFile(receipt, 'utf8');
+    expect(path.dirname(importedDir)).toBe(await realpath(scratch));
+    await expect(stat(importedDir)).rejects.toMatchObject({ code: 'ENOENT' });
+    await evaluate.click();
+    await expect.poll(() => remoteInsightLoaded('/run/graph-remote?tab=score')).toBe(true);
+    expect(await readFile(receipt, 'utf8')).toBe(importedDir);
+    await page.getByRole('tab', { name: 'Remote Graph' }).click();
+    await expect(page.getByRole('region', { name: '评分摘要' })).toContainText('规则评分 35');
+    await page.getByRole('button', { name: '会话证据 s_test' }).click();
+    await expect.poll(() => remoteInsightLoaded('/run/graph-remote?tab=turns&member=native-test')).toBe(true);
+    await page.getByRole('tab', { name: 'Remote Graph' }).click();
     const config = page.getByRole('button', { name: '运行配置', exact: true });
     await expect(config).toHaveAttribute('aria-expanded', 'false');
     await config.click();
@@ -615,12 +785,8 @@ net.createServer(socket => {
     await page.getByRole('button', { name: '运行工作流' }).click();
     await expect.poll(() => posts[1]).toMatchObject({ project_dir: workspace, prompt: 'Run on the server' });
     await expect(page.getByRole('tab', { name: 'Remote session' })).toBeVisible();
-    const remoteInsightLoaded = async (route: string): Promise<boolean> =>
-      app!.evaluate(
-        ({ webContents }, target) =>
-          webContents.getAllWebContents().some(web => web.getURL().endsWith(target) && !web.isLoadingMainFrame()),
-        route,
-      );
+    await page.getByRole('button', { name: '保存实验', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: '实验已保存' })).toBeVisible();
     await page.getByRole('button', { name: '在 Insight 中查看' }).click();
     await expect.poll(() => remoteInsightLoaded('/run/solo:sdk-remote')).toBe(true);
 
@@ -630,9 +796,25 @@ net.createServer(socket => {
     ).toHaveCount(0);
     expect(await readFile(file, 'utf8')).toBe('name: external edit');
 
+    // A slow remote listing must not let a new score appear before its offline snapshot is saved.
+    // This project has no Git remotes until the sharing step after restart.
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('execution:experiment-remotes');
+      ipcMain.handle('execution:experiment-remotes', async () => {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        return [];
+      });
+    });
+    await experiments.click();
+    await expect(page.locator('.version-experiment-row').filter({ hasText: '规则评分 35' })).toBeVisible();
     await app.close();
     app = await launch();
     const restart = await app.firstWindow();
+    await restart.getByText('离线实验摘要', { exact: true }).click();
+    await expect(restart.getByText(/最近成功同步/)).toBeVisible();
+    await expect(restart.locator('body')).toContainText(head);
+    await expect(restart.getByText(/规则评分 35/)).toBeVisible();
+    await expect(restart.locator('body')).not.toContainText('generated.txt');
     const reopenedWindow = app.waitForEvent('window');
     await restart.getByRole('button', { name: '打开远程工作区' }).click();
     const reopenedForm = await reopenedWindow;
@@ -650,6 +832,11 @@ net.createServer(socket => {
     await submitRemoteWorkspace(reopenedForm);
     const reopened = await workbenchPage(app, false);
     await reopened.getByRole('button', { name: '运行', exact: true }).click();
+    await reopened.getByRole('option', { name: /Isolated/ }).click();
+    await expect(reopened.getByText('实验快照已保存', { exact: true })).toBeVisible();
+    expect(await reopened.evaluate(() => window.executionBackend.listLocalExperiments())).toEqual(
+      expect.arrayContaining([record, expect.objectContaining({ runId: session.id })]),
+    );
     await reopened.getByRole('option', { name: /Remote session/ }).click();
     await expect(reopened.getByRole('tab', { name: 'Remote session' })).toBeVisible();
     await reopened.getByRole('button', { name: '在 Insight 中查看' }).click();
@@ -658,6 +845,80 @@ net.createServer(socket => {
     expect(await readFile(controllerPidFile, 'utf8')).toBe(originalControllerPid);
     expect((await stat(helperPath)).ino).toBe(helperInode);
     expect(posts).toHaveLength(2);
+    await reopened.getByRole('button', { name: '实验', exact: true }).click();
+    await reopened.getByRole('button', { name: '刷新实验' }).click();
+    const catalog = reopened.locator('.version-experiment-row');
+    await expect(catalog).toHaveCount(3);
+    await catalog.filter({ hasText: '规则评分 35' }).click();
+    await expect(reopened.getByRole('tabpanel', { name: '远程实验' })).toContainText('graph-remote');
+    const listTab = reopened.getByRole('tab', { name: '实验列表' });
+    await listTab.click();
+    await expect(catalog.first()).toContainText(docker ? 'Docker' : 'SSH');
+    await catalog.filter({ hasText: session.id }).click();
+    const experiment = reopened.getByRole('tabpanel', { name: '远程实验' });
+    await expect(experiment).toContainText(session.id);
+    await expect(experiment).toContainText('实验已保存');
+    await listTab.click();
+    await catalog.filter({ hasText: '产物 · 1' }).click();
+    await experiment.getByRole('button', { name: /运行产物/ }).click();
+    await expect(experiment).toContainText('generated.txt');
+    const team = path.join(scratch, 'team.git');
+    workspaceGit('init', '--bare', '-q', team);
+    workspaceGit('remote', 'add', 'team', team);
+    workspaceGit('push', '-q', 'team', 'HEAD:refs/heads/main');
+    await experiment.getByRole('button', { name: '共享实验', exact: true }).click();
+    const share = experiment.getByRole('dialog', { name: '共享实验' });
+    await share.getByRole('button', { name: '预览共享' }).click();
+    await expect(share).toContainText('generated.txt');
+    await share.getByRole('button', { name: '确认共享' }).click();
+    await share.getByRole('button', { name: '完成' }).click();
+    const shared = workspaceGit(
+      '--git-dir',
+      team,
+      'show',
+      'experiments/' + record.experimentId!.slice(0, 12) + ':report.json',
+    );
+    expect(JSON.parse(shared)).toMatchObject({
+      id: record.experimentId,
+      sourceCommit: head,
+      executionEnvironment: docker ? 'docker' : 'ssh',
+    });
+    await listTab.click();
+    await reopened.getByRole('button', { name: '刷新实验' }).click();
+    const published = catalog.filter({ hasText: '团队实验 · team' });
+    await expect(reopened.getByRole('button', { name: '刷新实验' })).toBeEnabled();
+    const expand = reopened.locator('.directory-sources[title*="team"]');
+    if (await expand.count()) await expand.click();
+    await expect(published).toContainText(docker ? 'Docker' : 'SSH');
+    const syncedTeam = reopened.getByText(/最近成功同步/).locator('time');
+    const lastSuccess = await syncedTeam.getAttribute('datetime');
+    await rename(team, team + '-moved');
+    try {
+      await reopened.getByRole('button', { name: '刷新实验' }).click();
+      const failure = reopened.getByRole('dialog', { name: '操作失败' });
+      await expect(failure).toContainText('fetch');
+      await failure.getByRole('button', { name: '关闭' }).click();
+      await expect(reopened.getByRole('button', { name: '刷新实验' })).toBeEnabled();
+      await expect(syncedTeam).toHaveAttribute('datetime', lastSuccess!);
+      await expect(published).toBeVisible();
+    } finally {
+      await rename(team + '-moved', team);
+    }
+    await published.click();
+    await reopened.locator('.experiment-report:visible summary').filter({ hasText: 'generated.txt' }).click();
+    await expect(reopened.locator('.experiment-report:visible pre')).toContainText('generated');
+    await reopened.getByRole('button', { name: '打开实验快照', exact: true }).click();
+    await expect(reopened.getByRole('button', { name: 'generated.txt', exact: true })).toBeVisible();
+    const restored = await reopened.evaluate(async () => (await window.workbench.getWorkspace())?.root);
+    expect(restored).not.toBe(workspace);
+    expect(await readFile(path.join(restored!, 'generated.txt'), 'utf8')).toBe('generated');
+    await app.close();
+    app = await launch();
+    const offline = await app.firstWindow();
+    await offline.getByText('离线实验摘要', { exact: true }).click();
+    const cachedTeam = offline.locator('article').filter({ hasText: '团队实验 · team' });
+    await expect(cachedTeam).toContainText(JSON.parse(shared).snapshotCommit);
+    await expect(cachedTeam).not.toContainText('generated.txt');
   } finally {
     await app?.close();
     await closeOccupied();

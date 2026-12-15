@@ -10,7 +10,11 @@ import type { WorkflowVersion } from './shared/protocol';
 const execFileAsync = promisify(execFile);
 export const RUN_EVIDENCE_WORKTREES = path.join(os.tmpdir(), 'axcor-run-evidence');
 
-export async function git(cwd: string, args: string[], env = process.env, input?: string): Promise<string> {
+// Sharing can run entirely in the execution workspace. Never forward desktop environment variables.
+export type GitRoot = string | { execute(args: string[], input?: string): Promise<string> };
+
+export async function git(cwd: GitRoot, args: string[], env = process.env, input?: string): Promise<string> {
+  if (typeof cwd !== 'string') return cwd.execute(args, input);
   const gitEnv = { ...env };
   if (env.AXCOR_STUDIO_GIT_HOME) {
     // The development runtime isolates service data. Project Git uses the user's credential configuration.
@@ -93,7 +97,7 @@ export async function removeGitWorktree(worktree: GitWorktree): Promise<void> {
 
 const experimentRef = (key: string): string => 'refs/axcor/experiments/' + key;
 
-export async function retainExperimentTree(worktree: GitWorktree, key: string): Promise<void> {
+export async function retainExperimentTree(worktree: GitWorktree, key: string, baseCommit: string): Promise<string> {
   const root = await realpath(await git(worktree.directory, ['rev-parse', '--show-toplevel']));
   if (root !== worktree.directory) throw new Error('The experiment directory is no longer an isolated Git worktree.');
   const gitDir = ['rev-parse', '--path-format=absolute', '--git-common-dir'];
@@ -105,8 +109,20 @@ export async function retainExperimentTree(worktree: GitWorktree, key: string): 
 
   await git(worktree.directory, ['add', '--all', '--', '.']);
   const tree = await git(worktree.directory, ['write-tree']);
-  await git(worktree.repository, ['update-ref', experimentRef(key), tree, '']);
+  // Keep both objects reachable even if the source branch is later rewritten.
+  const sourceRef = 'refs/axcor/experiment-sources/' + key;
+  const transaction = `create ${experimentRef(key)} ${tree}\ncreate ${sourceRef} ${baseCommit}\n`;
+  await git(worktree.repository, ['update-ref', '--stdin'], process.env, transaction).catch(async error => {
+    // The previous attempt may have installed the refs before report persistence failed.
+    const verify = `verify ${experimentRef(key)} ${tree}\nverify ${sourceRef} ${baseCommit}\n`;
+    await git(worktree.repository, ['update-ref', '--stdin'], process.env, verify).catch(() => {
+      throw error;
+    });
+  });
+  return tree;
 }
+
+const previewRef = (key: string): string => 'refs/axcor/experiment-previews/' + key;
 
 export async function createExperimentCommit(
   repository: string,
@@ -115,6 +131,7 @@ export async function createExperimentCommit(
   runId: string,
   createdAt: string,
   message: string,
+  preview = false,
 ): Promise<{ branch: string; commit: string }> {
   if (
     typeof message !== 'string' ||
@@ -129,19 +146,22 @@ export async function createExperimentCommit(
   const ref = 'refs/heads/' + branch;
   const tree = await git(repository, ['rev-parse', '--verify', experimentRef(key) + '^{tree}']);
   const marker = 'Axcor-Experiment: ' + key;
-  const existing = await git(repository, ['rev-parse', '--verify', '--quiet', ref]).catch(
-    (error: { code?: number }) => {
-      if (error.code === 1) return undefined;
-      throw error;
-    },
-  );
-  if (existing) {
-    const record = await git(repository, ['show', '-s', '--format=%T%n%P%n%B', existing]);
-    const [existingTree, parent] = record.split('\n', 2);
-    if (existingTree !== tree || parent !== baseCommit || !record.trimEnd().endsWith('\n' + marker)) {
-      throw new Error('The experiment branch already points to a different commit.');
+  for (const candidate of [ref, previewRef(key)]) {
+    const existing = await git(repository, ['rev-parse', '--verify', '--quiet', candidate]).catch(
+      (error: { code?: number }) => {
+        if (error.code === 1) return undefined;
+        throw error;
+      },
+    );
+    if (existing) {
+      const record = await git(repository, ['--no-replace-objects', 'show', '-s', '--format=%T%n%P%n%B', existing]);
+      const [existingTree, parent] = record.split('\n', 2);
+      if (existingTree !== tree || parent !== baseCommit || !record.trimEnd().endsWith('\n' + marker)) {
+        throw new Error('The experiment branch already points to a different commit.');
+      }
+      if (!preview && candidate !== ref) await git(repository, ['update-ref', '--create-reflog', ref, existing, '']);
+      return { branch, commit: existing };
     }
-    return { branch, commit: existing };
   }
 
   const commit = await git(repository, [
@@ -154,12 +174,14 @@ export async function createExperimentCommit(
     '-m',
     `Run: ${JSON.stringify(runId)}\nRun created: ${JSON.stringify(createdAt)}\n${marker}`,
   ]);
-  await git(repository, ['update-ref', '--create-reflog', ref, commit, '']);
+  await git(repository, ['update-ref', '--create-reflog', preview ? previewRef(key) : ref, commit, '']);
   return { branch, commit };
 }
 
 export async function releaseExperimentTree(repository: string, key: string): Promise<void> {
+  await git(repository, ['update-ref', '-d', previewRef(key)]);
   await git(repository, ['update-ref', '-d', experimentRef(key)]);
+  await git(repository, ['update-ref', '-d', 'refs/axcor/experiment-sources/' + key]);
 }
 
 export async function prepareGitCheckout(
@@ -247,12 +269,12 @@ export async function prepareGitCheckout(
   }
 }
 
-export async function listProjectGitRemotes(root: string): Promise<string[]> {
+export async function listProjectGitRemotes(root: GitRoot): Promise<string[]> {
   const remotes = await git(root, ['remote']);
   return remotes ? remotes.split(/\r?\n/) : [];
 }
 
-export async function assertProjectGitRemote(root: string, remote: string): Promise<void> {
+export async function assertProjectGitRemote(root: GitRoot, remote: string): Promise<void> {
   if (typeof remote !== 'string' || !(await listProjectGitRemotes(root)).includes(remote)) {
     throw new Error('Choose a Git remote configured in this project.');
   }
@@ -262,7 +284,7 @@ function fetchedRefsRoot(remote: string): string {
   return 'refs/axcor/remotes/' + createHash('sha256').update(remote).digest('hex') + '/';
 }
 
-export async function gitNetwork(root: string, args: string[]): Promise<string> {
+export async function gitNetwork(root: GitRoot, args: string[]): Promise<string> {
   try {
     return await git(root, args, { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' });
   } catch (error) {
@@ -277,7 +299,7 @@ export async function gitNetwork(root: string, args: string[]): Promise<string> 
   }
 }
 
-export async function fetchProjectGitRemote(root: string, remote: string): Promise<void> {
+export async function fetchProjectGitRemote(root: GitRoot, remote: string): Promise<void> {
   await assertProjectGitRemote(root, remote);
   const refs = fetchedRefsRoot(remote);
   // Store fetched refs separately so tags from different remotes never overwrite local tags.
@@ -297,7 +319,7 @@ export async function fetchProjectGitRemote(root: string, remote: string): Promi
   ]);
 }
 
-export async function listFetchedProjectGitRefs(root: string, remote: string): Promise<FetchedProjectGitRef[]> {
+export async function listFetchedProjectGitRefs(root: GitRoot, remote: string): Promise<FetchedProjectGitRef[]> {
   const prefix = fetchedRefsRoot(remote);
   const refs = await git(root, [
     'for-each-ref',
