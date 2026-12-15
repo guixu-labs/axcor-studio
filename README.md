@@ -132,6 +132,19 @@ SSH 用户需要能在宿主机上执行 Docker 命令。容器内需要 Python 
 
 遇到本地或远程启动失败、连接超时或运行异常时，参见[日志排查指南](docs/axcor-studio-log-troubleshooting.md)。
 
+## 真实 Controller 联调
+
+在 macOS 或 Linux 上安装 Node.js 22.14+、带 venv 的 Python 3、uv 和 curl。以下命令按 `package.json` 锁定的版本准备 Controller、Graph、Insight 和 smart-agent，并单独运行 Controller 测试。已按「准备环境」安装 Controller 和 Graph 时，可以直接运行第二条命令。
+
+```bash
+bash scripts/prepare-runtime.sh --service-tests
+npm run test:e2e -- tests/e2e/real-controller.spec.ts
+```
+
+测试从 Studio 启动页打开独立工作区，通过真实 Graph 插件执行一个 Bash 节点，核对运行状态和输出文件。第二个 Studio 实例复用服务后退出，原实例仍可访问 API 和 Hook。原实例退出后，测试重新绑定两个端口，验证监听已释放。另有三项测试分别制造 API 端口、Hook 端口和同目录实例锁冲突，确认现有服务不受影响，解除冲突后可在启动页重试。
+
+这组测试用本地夹具提供 Insight 接口，无需模型凭据。CI 运行完整 E2E 时会分别执行真实 Controller 和真实 Insight 测试。缺少对应运行环境时，本地会跳过相关测试，CI 会失败。`--service-tests` 不会将工作树标记为已完成桌面运行环境准备。
+
 ## 真实 Insight 联调
 
 在 macOS 或 Linux 上，安装 Node.js 22.14+ 和带 venv 的 Python 3 后执行以下命令。准备脚本按 `package.json` 中的版本安装并构建 Insight，单独为 smart-agent 安装 Python 依赖，无需下载 Controller 和 Graph。Controller 使用测试夹具。
@@ -141,7 +154,7 @@ bash scripts/prepare-runtime.sh --insight-test
 npm run test:e2e -- tests/e2e/real-insight.spec.ts
 ```
 
-准备完成后，`npm run test:e2e` 会自动运行真实联调。本地缺少测试运行环境时，Playwright 会跳过这项测试并提示准备命令。CI 会先准备环境，缺少依赖或联调失败都会让检查失败。
+准备完成后，`npm run test:e2e` 会自动运行真实联调。
 
 测试在临时目录启动独立实例，验证 Studio 跨端口复用和退出保留。随后强制结束测试启动器、暂停其 Next.js 进程并保留 smart-agent，再次打开 Studio，检查异常进程清理、服务恢复和退出回收。
 
