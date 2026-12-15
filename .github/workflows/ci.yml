@@ -28,7 +28,9 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
-      - name: Run Electron E2E
+      - name: Prepare real Context Insight and smart-agent
+        run: bash scripts/prepare-runtime.sh --insight-test
+      - name: Run Electron E2E including real Insight
         run: npm run test:e2e
       - name: Upload E2E diagnostics
         if: failure()

@@ -1,3 +1,4 @@
+import { captureStartupOutput, stopOwned } from '../serviceProcess';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import os from 'node:os';
@@ -11,19 +12,21 @@ const STARTUP_WAIT_MS = 20_000;
 const POLL_INTERVAL_MS = 500;
 
 let starting = false;
-type BackendProcess = { child: ChildProcess; port: string; failure?: ServiceStartupError };
+let closing = false;
+type BackendProcess = { child: ChildProcess; port: string; output: () => string; failure?: ServiceStartupError };
 let spawnedBackend: BackendProcess | undefined;
 
 /**
  * Stop the execution backend this workbench started, if any. Instances
  * that were already running (reused) are never touched.
  */
-export function stopExecutionBackendIfStarted(): void {
+export async function stopExecutionBackendIfStarted(quit = false): Promise<void> {
+  if (quit) closing = true;
   const child = spawnedBackend?.child;
   spawnedBackend = undefined;
   if (child && !child.killed) {
     console.log(`[${EXECUTION_BACKEND_COMMAND}] stopping instance started by the workbench (pid ${child.pid})`);
-    child.kill();
+    await stopOwned(child);
   }
 }
 
@@ -72,16 +75,12 @@ function spawnExecutionBackend(port: string): Promise<BackendProcess> {
       env,
       cwd,
       detached: true,
-      stdio: ['ignore', 'ignore', 'pipe'],
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
-    const instance: BackendProcess = { child, port };
+    const instance: BackendProcess = { child, port, output: captureStartupOutput(child) };
     spawnedBackend = instance;
-    let stderr = '';
-    child.stderr?.on('data', (chunk: Buffer) => {
-      stderr = (stderr + chunk.toString()).slice(-2000);
-    });
     child.once('close', (code, signal) => {
-      instance.failure ??= serviceExitError(code, signal, stderr);
+      instance.failure ??= serviceExitError(code, signal, instance.output());
       if (spawnedBackend === instance) spawnedBackend = undefined;
     });
     child.once('error', error => {
@@ -104,19 +103,25 @@ export async function ensureExecutionBackendRunning(
 ): Promise<boolean> {
   const baseUrl = `http://127.0.0.1:${port}`;
   if (await isExecutionBackendReachable(baseUrl)) return true;
-  if (starting) return false;
+  if (starting || closing) return false;
   starting = true;
   try {
     onStarting?.();
-    if (spawnedBackend && spawnedBackend.port !== port) stopExecutionBackendIfStarted();
+    if (spawnedBackend && spawnedBackend.port !== port) await stopExecutionBackendIfStarted();
+    if (closing) return false;
     const instance = spawnedBackend ?? (await spawnExecutionBackend(port));
     const deadline = Date.now() + STARTUP_WAIT_MS;
     while (Date.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, POLL_INTERVAL_MS));
-      if (await isExecutionBackendReachable(baseUrl)) return true;
+      if (await isExecutionBackendReachable(baseUrl)) {
+        instance.output();
+        return true;
+      }
       if (instance.failure) throw instance.failure;
     }
-    throw new ServiceStartupError('timeout', baseUrl);
+    const detail = instance.output();
+    await stopExecutionBackendIfStarted();
+    throw new ServiceStartupError('timeout', [baseUrl, detail].filter(Boolean).join('\n'));
   } finally {
     starting = false;
   }

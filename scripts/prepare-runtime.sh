@@ -4,7 +4,13 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 runtime="$PWD/.runtime"
 
-for tool in node npm uv curl; do
+tools=(node npm uv curl)
+home="$runtime/home"
+if [ "${1:-}" = --insight-test ]; then
+  tools=(node npm python3)
+  home="$runtime/insight-test-home"
+fi
+for tool in "${tools[@]}"; do
   command -v "$tool" >/dev/null || { printf 'Required command: %s\n' "$tool" >&2; exit 1; }
 done
 node -e 'const [major, minor] = process.versions.node.split(".").map(Number);
@@ -13,8 +19,10 @@ if (major < 22 || (major === 22 && minor < 14)) {
   process.exit(1);
 }'
 
-mkdir -p "$runtime/home"
-rm -f "$runtime/ready"
+mkdir -p "$home"
+if [ "${1:-}" != --insight-test ]; then
+  rm -f "$runtime/ready"
+fi
 runtime_dependencies="$(node <<'NODE'
 const { runtimeDependencies } = require('./package.json');
 const insight = runtimeDependencies?.['context-insight'];
@@ -51,8 +59,44 @@ insight_bin="$runtime/insight/bin/context-insight"
 if [ ! -x "$insight_bin" ] || ! node -e 'process.exit(require(process.argv[1]).version === process.argv[2] ? 0 : 1)' \
   "$insight_package/package.json" "$insight_version"; then
   npm_userconfig="$(npm config get userconfig)"
-  HOME="$runtime/home" npm_config_userconfig="$npm_userconfig" \
+  HOME="$home" npm_config_userconfig="$npm_userconfig" \
     npm install --global --prefix "$runtime/insight" "context-insight@$insight_version"
+fi
+
+check_version() {
+  local component="$1" expected="$2" actual="$3"
+  if [ "$actual" != "$expected" ]; then
+    printf '%s: expected version %s, got %s\n' "$component" "$expected" "$actual" >&2
+    return 1
+  fi
+  printf '%s %s\n' "$component" "$actual"
+}
+
+insight_output="$(CONTEXT_INSIGHT_HOME="$home/.context-insight" "$insight_bin" --version)"
+check_version 'Context Insight' "$insight_version" "${insight_output#Context-Insight v}"
+# Let Prisma apply migrations to a local SQLite file on the first launch.
+insight_home="$home/.context-insight"
+(umask 077; mkdir -p "$insight_home"; touch "$insight_home/insight.db")
+(
+  cd "$insight_package"
+  export HOME="$home" CONTEXT_INSIGHT_HOME="$insight_home"
+  export DATABASE_URL="file:$insight_home/insight.db" CONTEXT_PROXY_DIR="$insight_home/proxy"
+  unset INSIGHT_DIST_DIR
+  # The npm install can leave Prisma's placeholder client in place.
+  node node_modules/prisma/build/index.js generate
+  node node_modules/prisma/build/index.js migrate deploy
+  if [ ! -f .next/BUILD_ID ]; then
+    node node_modules/next/dist/bin/next build
+  fi
+)
+
+if [ "${1:-}" = --insight-test ]; then
+  venv="$runtime/insight-python"
+  if [ ! -x "$venv/bin/python" ]; then
+    python3 -m venv "$venv"
+  fi
+  "$venv/bin/python" -m pip install -r "$insight_package/smart-agent/requirements.txt"
+  exit 0
 fi
 
 # Graph can keep the same wheel filename across releases.
@@ -95,17 +139,6 @@ download_wheel "$graph"
 uv venv --allow-existing --python 3.12 "$runtime/controller"
 uv pip install --python "$runtime/controller/bin/python" "$wheels/$kernel" "$wheels/$graph"
 
-check_version() {
-  local component="$1" expected="$2" actual="$3"
-  if [ "$actual" != "$expected" ]; then
-    printf '%s: expected version %s, got %s\n' "$component" "$expected" "$actual" >&2
-    return 1
-  fi
-  printf '%s %s\n' "$component" "$actual"
-}
-
-insight_output="$(CONTEXT_INSIGHT_HOME="$runtime/home/.context-insight" "$insight_bin" --version)"
-check_version 'Context Insight' "$insight_version" "${insight_output#Context-Insight v}"
 kernel_output="$("$runtime/controller/bin/workflow-controller" --version)"
 check_version 'Workflow Controller Kernel' "$kernel_version" "${kernel_output#workflow-controller, version }"
 installed_graph="$(
@@ -114,20 +147,5 @@ installed_graph="$(
 check_version 'Workflow Controller Graph' "$graph_version" "$installed_graph"
 "$runtime/controller/bin/workflow-controller" serve --help >/dev/null
 
-# Let Prisma apply migrations to a local SQLite file on the first launch.
-insight_home="$runtime/home/.context-insight"
-(umask 077; mkdir -p "$insight_home"; touch "$insight_home/insight.db")
-(
-  cd "$insight_package"
-  export HOME="$runtime/home" CONTEXT_INSIGHT_HOME="$insight_home"
-  export DATABASE_URL="file:$insight_home/insight.db" CONTEXT_PROXY_DIR="$insight_home/proxy"
-  unset INSIGHT_DIST_DIR
-  # The npm install can leave Prisma's placeholder client in place.
-  node node_modules/prisma/build/index.js generate
-  node node_modules/prisma/build/index.js migrate deploy
-  if [ ! -f .next/BUILD_ID ]; then
-    node node_modules/next/dist/bin/next build
-  fi
-)
 touch "$runtime/ready"
 printf '\n准备完成。请在仓库根目录执行 npm start。\n'

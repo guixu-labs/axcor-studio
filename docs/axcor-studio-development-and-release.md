@@ -35,7 +35,9 @@ npm test
 npm run test:e2e
 ```
 
-HTTP 和 Electron E2E 测试使用本地 fixture，`MockExecutionClient` 用于隔离测试。真实 Controller 和 Insight 的验证需单独记录。依赖中固定了 `@electron/rebuild` 版本，避免旧版本引入托管在 GitHub 上的 `@electron/node-gyp` 源码依赖。
+CI 在 Electron E2E 前运行 `bash scripts/prepare-runtime.sh --insight-test`。本地执行同一命令后，完整 E2E 会自动包含[真实 Insight 联调](../README.md#真实-insight-联调)。该用例验证跨端口复用、崩溃恢复和退出回收，Controller 使用本地夹具。其余测试使用夹具或 `MockExecutionClient` 验证异常条件和界面交互。真实 Controller 的验证需单独记录。
+
+依赖中固定了 `@electron/rebuild` 版本，避免旧版本引入托管在 GitHub 上的 `@electron/node-gyp` 源码依赖。
 
 单独运行受影响的单元测试可用 `node --test --import tsx tests/<name>.test.ts`。验证特定界面或跨进程流程可用 `npm run test:e2e -- tests/e2e/<name>.spec.ts`。
 
