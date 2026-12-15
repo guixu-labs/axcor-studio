@@ -1,10 +1,9 @@
 import { app, safeStorage } from 'electron';
-import { readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { readAgentFile, saveAgentFile, type AgentFile } from './ideAgentFile';
 import path from 'node:path';
 import type { AgentDraft, AgentFailure, AgentSettings } from '../shared/ideAgent';
 
-type Stored = { endpoint: string; model: string; encrypted?: string };
-type Model = Pick<Stored, 'endpoint' | 'model'> & { key: string };
+type Model = Pick<AgentFile, 'endpoint' | 'model'> & { key: string };
 export type AgentChunk =
   { type: 'text'; text: string } | { type: 'tool'; id: string; name: string; arguments: string } | { type: 'done' };
 class ModelError extends Error {
@@ -13,34 +12,25 @@ class ModelError extends Error {
   }
 }
 const file = () => path.join(app.getPath('userData'), 'ide-agent.json');
-function read(): Stored {
+function read(): AgentFile {
   try {
-    const { endpoint, model, encrypted } = JSON.parse(readFileSync(file(), 'utf8'));
-    if (
-      typeof endpoint === 'string' &&
-      typeof model === 'string' &&
-      (encrypted === undefined || typeof encrypted === 'string')
-    )
-      return { endpoint, model, encrypted };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { endpoint: '', model: '' };
-  }
-  throw new ModelError('storage');
-}
-function summary({ endpoint, model, encrypted }: Stored): AgentSettings {
-  return { endpoint, model, hasKey: !!encrypted };
-}
-function requireVault() {
-  if (
-    !safeStorage.isEncryptionAvailable() ||
-    (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')
-  )
+    return readAgentFile(file());
+  } catch {
     throw new ModelError('storage');
+  }
 }
-function unlock({ endpoint, encrypted }: Stored) {
-  if (!encrypted) return '';
+function summary({ endpoint, model, apiKey, encrypted }: AgentFile): AgentSettings {
+  return { endpoint, model, hasKey: !!(apiKey || encrypted) };
+}
+function unlock({ endpoint, apiKey, encrypted }: AgentFile) {
+  if (!encrypted) return apiKey ?? '';
+  // Only old profiles need Electron's credential store. Migrate on explicit save.
   try {
-    requireVault();
+    if (
+      !safeStorage.isEncryptionAvailable() ||
+      (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')
+    )
+      throw new ModelError('storage');
     const saved = JSON.parse(safeStorage.decryptString(Buffer.from(encrypted, 'base64')));
     if (saved.endpoint === endpoint && typeof saved.key === 'string') return saved.key;
   } catch {
@@ -166,14 +156,9 @@ async function testAndSave(draft: AgentDraft): Promise<AgentSettings | AgentFail
     return 'invalid';
   }
   const signal = AbortSignal.timeout(30000);
-  let encrypted: string | undefined;
   try {
     const previous = read();
     if (!key && !draft.removeKey && endpoint === previous.endpoint) key = unlock(previous);
-    if (key) {
-      requireVault();
-      encrypted = safeStorage.encryptString(JSON.stringify({ endpoint, key })).toString('base64');
-    }
   } catch {
     return 'storage';
   }
@@ -208,9 +193,8 @@ async function testAndSave(draft: AgentDraft): Promise<AgentSettings | AgentFail
     return error instanceof SyntaxError ? 'protocol' : 'network';
   }
   try {
-    const saved = { endpoint, model, encrypted };
-    writeFileSync(file() + '.tmp', JSON.stringify(saved), { mode: 0o600 });
-    renameSync(file() + '.tmp', file());
+    const saved = { endpoint, model, apiKey: key };
+    saveAgentFile(file(), saved);
     return summary(saved);
   } catch {
     return 'storage';

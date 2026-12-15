@@ -1,3 +1,5 @@
+import { readFile, writeFile, stat } from 'node:fs/promises';
+import path from 'node:path';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { test, expect } from '@playwright/test';
@@ -92,26 +94,66 @@ test('IDE Agent saves a tested streaming model independently of the workflow ser
     await page.reload();
     await open();
     await expect(page.getByLabel('模型', { exact: true })).toHaveValue('fixture');
-    if (
-      await app.evaluate(
-        ({ safeStorage }) =>
-          safeStorage.isEncryptionAvailable() &&
-          (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
-      )
-    ) {
-      await key.fill('fixture-secret');
-      await save.click();
-      await expect(key).toHaveValue('');
-      expect(receivedKey).toBe(true);
-      await save.click();
-      await expect(page.getByText('连接成功，已保存。')).toBeVisible();
-      expect(receivedKey).toBe(true);
-      await page.getByLabel('地址', { exact: true }).fill('http://127.0.0.1:' + address.port + '/v2');
-      scenario = 'auth';
-      await save.click();
-      await expect(error).toContainText('认证失败');
-      expect(receivedKey).toBe(false);
-    }
+    const file = path.join(await app.evaluate(({ app }) => app.getPath('userData')), 'ide-agent.json');
+    const endpoint = 'http://127.0.0.1:' + address.port + '/v1';
+    const saved = async () => JSON.parse(await readFile(file, 'utf8'));
+    await app.evaluate(({ safeStorage }) => {
+      safeStorage.isEncryptionAvailable = () => false;
+    });
+    await key.fill('fixture-secret');
+    await save.click();
+    await expect(key).toHaveValue('');
+    expect(receivedKey).toBe(true);
+    expect(await saved()).toEqual({ endpoint, model: 'fixture', apiKey: 'fixture-secret' });
+    if (process.platform !== 'win32') expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expect(await page.evaluate(() => window.ideAgent.read())).toEqual({ endpoint, model: 'fixture', hasKey: true });
+    await page.reload();
+    await open();
+    await expect(key).toHaveAttribute('placeholder', '留空沿用原地址的密钥');
+    receivedKey = false;
+    await save.click();
+    await expect(page.getByText('连接成功，已保存。')).toBeVisible();
+    expect(receivedKey).toBe(true);
+    const url = page.getByLabel('地址', { exact: true });
+    await url.fill('http://127.0.0.1:' + address.port + '/v2');
+    scenario = 'auth';
+    await save.click();
+    await expect(error).toContainText('认证失败');
+    expect(receivedKey).toBe(false);
+    await close.click();
+    expect(await saved()).toEqual({ endpoint, model: 'fixture', apiKey: 'fixture-secret' });
+    await url.fill(endpoint);
+    scenario = 'success';
+    await page.getByLabel('移除已保存密钥').check();
+    await save.click();
+    await expect(page.getByText('连接成功，已保存。')).toBeVisible();
+    expect(await saved()).toEqual({ endpoint, model: 'fixture' });
+    await writeFile(file, JSON.stringify({ endpoint, model: 'fixture', encrypted: 'legacy' }));
+    await page.reload();
+    await open();
+    await save.click();
+    await expect(error).toContainText('重新填写或移除密钥');
+    await close.click();
+    expect((await saved()).encrypted).toBe('legacy');
+    await key.fill('fixture-secret');
+    await save.click();
+    await expect(page.getByText('连接成功，已保存。')).toBeVisible();
+    expect(await saved()).toEqual({ endpoint, model: 'fixture', apiKey: 'fixture-secret' });
+    await writeFile(file, JSON.stringify({ endpoint, model: 'fixture', encrypted: 'legacy' }));
+    await app.evaluate(({ safeStorage }, endpoint) => {
+      safeStorage.isEncryptionAvailable = () => true;
+      safeStorage.getSelectedStorageBackend = () => 'gnome_libsecret';
+      safeStorage.decryptString = () => JSON.stringify({ endpoint, key: 'fixture-secret' });
+    }, endpoint);
+    await page.reload();
+    await open();
+    await expect(key).toHaveAttribute('placeholder', '留空沿用原地址的密钥');
+    expect((await saved()).encrypted).toBe('legacy');
+    receivedKey = false;
+    await save.click();
+    await expect(page.getByText('连接成功，已保存。')).toBeVisible();
+    expect(receivedKey).toBe(true);
+    expect(await saved()).toEqual({ endpoint, model: 'fixture', apiKey: 'fixture-secret' });
   } finally {
     server.close();
     await app.close();
