@@ -162,7 +162,14 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     expect(posts).toHaveLength(0);
     expect(git('worktree', 'list').toString()).not.toContain('axcor-run-evidence');
     offline = false;
-    await button('运行').click();
+    await ask('change settings');
+    await button('修改配置').click();
+    await expect(button('确认启动')).toHaveCount(0);
+    await expect(page.getByLabel('询问 Agent')).toHaveValue('change settings');
+    await expect(button('发送')).toBeVisible();
+    expect(posts).toHaveLength(0);
+    await page.getByLabel('运行名称', { exact: true }).fill('review-demo');
+    await page.getByLabel('询问 Agent').fill('');
     await page.getByRole('checkbox', { name: '隔离工作区运行' }).check();
     await page.getByRole('textbox', { name: /验收测试命令/ }).fill('git rev-parse HEAD');
     await page.getByLabel('Agent 运行时', { exact: true }).selectOption('opencode');
@@ -174,6 +181,7 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await expect(button('查看确认')).toBeVisible();
     expect(posts).toHaveLength(0);
     await expect(log).toContainText('graph-demo');
+    await expect(log.locator('.start-review')).toContainText('review-demo');
     await expect(log.locator('.agent-params > div').filter({ hasText: '供应商索引' })).toContainText('7');
     const approved = git('rev-parse', 'HEAD').toString().trim();
     await expect(log).toContainText('git rev-parse HEAD');

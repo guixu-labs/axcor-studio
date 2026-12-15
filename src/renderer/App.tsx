@@ -187,6 +187,7 @@ export default function App(): JSX.Element {
   };
   const [explorerWidth, setExplorerWidth] = useState(220);
   const [layout, setLayout] = useState(() => loadWorkbenchState('workbench.layout', createWorkbenchLayout()));
+  const [configRequest, requestConfig] = useState(0);
   const magicBar = useRef<HTMLInputElement>(null);
   const [agentOpen, setAgentOpen] = useState(false);
   const [agentWidth, setAgentWidth] = useState(380);
@@ -1059,6 +1060,9 @@ export default function App(): JSX.Element {
     setReviewRuns(false);
   };
   const showSidebar = layout.sidebarVisible && !insightFromRail;
+  useEffect(() => {
+    if (!showSidebar || activeNavigation !== 'runs') requestConfig(0);
+  }, [showSidebar, activeNavigation]);
   const activeRail = settingsOpen
     ? 'settings'
     : insightFromRail
@@ -1131,6 +1135,7 @@ export default function App(): JSX.Element {
         <RunsList
           key={monitoredRun?.id}
           monitoring={!!monitoredRun}
+          configRequest={configRequest}
           runs={runs}
           selectedRunId={selectedRunId}
           onSelectRun={id => openContentTab({ kind: 'run', resource: id })}
@@ -1559,6 +1564,13 @@ export default function App(): JSX.Element {
           <AgentSidebar
             chat={chat}
             close={() => setAgentOpen(false)}
+            openConfig={() => {
+              setInsightFromRail(false);
+              setLayout(previous => ({ ...previous, sidebarVisible: true }));
+              setRuntime('workflow');
+              setActiveNavigation('runs');
+              requestConfig(n => n + 1);
+            }}
             openRun={openAgentRun}
             openRuns={() => {
               setInsightFromRail(false);

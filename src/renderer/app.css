@@ -3590,6 +3590,13 @@ h3.settings-field-title {
   color: color-mix(in srgb, var(--accent) 72%, var(--text));
   white-space: nowrap;
 }
+.agent-review-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-bottom: 6px;
+}
 .agent-markdown {
   line-height: 1.65;
   margin: 0 0 16px;

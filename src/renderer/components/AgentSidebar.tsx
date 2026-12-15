@@ -182,13 +182,17 @@ export function useAgentChat(
     setDraft,
     send,
     status,
-    stop: () => window.ideAgent.stop(active.current).catch(() => report(agentLabels[locale].network)),
+    stop: () => {
+      setReview(undefined);
+      return window.ideAgent.stop(active.current).catch(() => report(agentLabels[locale].network));
+    },
   };
 }
 export function AgentSidebar({
   chat,
   openRun,
   openRuns,
+  openConfig,
   workspace,
   english,
   settingsOpen,
@@ -196,6 +200,7 @@ export function AgentSidebar({
   configure,
 }: {
   openRuns: () => void;
+  openConfig: () => void;
   openRun: (id: string) => void;
   chat: ReturnType<typeof useAgentChat>;
   workspace?: Workspace;
@@ -263,6 +268,11 @@ export function AgentSidebar({
         <strong>
           <span aria-hidden="true">✦</span> Agent
         </strong>
+        {workspace?.kind === 'local' && !chat.review && (
+          <button className="agent-inline" disabled={working} onClick={openConfig}>
+            {english ? 'Run settings' : '设置运行参数'}
+          </button>
+        )}
         <span role="status">{progress}</span>
         <button className="icon-button" aria-label={english ? 'Close Agent' : '收起 Agent'} onClick={close}>
           ×
@@ -367,7 +377,18 @@ export function AgentSidebar({
           </button>
         )}
         {chat.review && (
-          <Approval key={chat.review.token} review={chat.review} english={english} decide={chat.decide} />
+          <Approval
+            key={chat.review.token}
+            review={chat.review}
+            english={english}
+            decide={chat.decide}
+            edit={() => {
+              const original = [...chat.lines].reverse().find(line => line.type === 'user');
+              if (original?.type === 'user' && !chat.draft) chat.setDraft(original.text);
+              chat.stop();
+              openConfig();
+            }}
+          />
         )}
       </div>
       {model === '' ? (
@@ -460,7 +481,9 @@ function Approval({
   review,
   english,
   decide,
+  edit,
 }: {
+  edit: () => void;
   review: StartReview;
   english: boolean;
   decide: (approved: boolean) => void;
@@ -469,6 +492,7 @@ function Approval({
   const parameters: Record<string, unknown> = JSON.parse(review.parameters);
   const labels = new Map(
     Object.entries({
+      maxParallel: english ? 'Max parallel' : '最大并行数',
       label: english ? 'Label' : '运行名称',
       runtime: english ? 'Runtime' : '运行时',
       model: english ? 'Model' : '模型',
@@ -478,7 +502,17 @@ function Approval({
   );
   return (
     <section className="start-review">
-      <strong>{english ? 'Local · isolated Git worktree' : '本地 · 隔离 Git 工作树'}</strong>
+      <div className="agent-review-heading">
+        <strong>{english ? 'Local · isolated Git worktree' : '本地 · 隔离 Git 工作树'}</strong>
+        <button className="agent-inline" onClick={edit}>
+          {english ? 'Edit settings' : '修改配置'}
+        </button>
+      </div>
+      <small>
+        {english
+          ? 'Editing cancels this approval. Send again after editing.'
+          : '修改配置会取消本次确认，请修改后重新发送。'}
+      </small>
       <dl>
         <dt>{english ? 'Workflow' : '工作流'}</dt>
         <dd>{review.workflow}</dd>
