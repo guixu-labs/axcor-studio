@@ -282,6 +282,10 @@ npm run test:e2e -- tests/e2e/real-insight.spec.ts
 | 构建与分发     | Vite、Electron Forge、npm                   |
 | 测试与代码检查 | Node.js 测试运行器、tsx、Playwright、ESLint |
 
+## 提交变更
+
+提交 PR 前运行 `node scripts/check-pr-size.mjs origin/main` 预览改动规模。目标分支不同请替换 `origin/main`。CI 仅提醒，详见 [PR 拆分与规模检查](docs/agents/pr-guidelines.md)。
+
 ## 许可证
 
 [MIT](LICENSE)
