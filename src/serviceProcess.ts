@@ -23,8 +23,13 @@ export async function terminate(pid: number, verify: () => boolean): Promise<voi
     }
     const deadline = performance.now() + (signal === 'SIGTERM' ? 3500 : 1000);
     while (performance.now() < deadline) {
-      if (!alive(pid)) return;
+      // macOS can temporarily reject a group probe while the child is being reaped.
       await delay(50);
+      try {
+        if (!alive(pid)) return;
+      } catch (error) {
+        if (pid >= 0 || (error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
+      }
     }
   }
   if (alive(pid)) throw new Error(`Service PID ${pid} did not stop`);

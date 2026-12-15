@@ -82,3 +82,15 @@ test('reaps a service that ignores SIGTERM', { skip: process.platform === 'win32
   await stopOwned(child);
   assert.equal(child.signalCode, 'SIGKILL');
 });
+
+test('retries a transient group probe error only after signalling', async t => {
+  const { terminate } = await import('../src/serviceProcess');
+  const signals: Array<number | string | undefined> = [];
+  t.mock.method(process, 'kill', (_pid: number, signal?: number | string) => {
+    signals.push(signal);
+    if (signals.length <= 2) return true;
+    throw Object.assign(new Error('kill'), { code: signals.length === 3 ? 'EPERM' : 'ESRCH' });
+  });
+  await terminate(-12345, () => true);
+  assert.deepEqual(signals, [0, 'SIGTERM', 0, 0]);
+});
