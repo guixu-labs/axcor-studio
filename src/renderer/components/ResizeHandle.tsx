@@ -11,18 +11,24 @@ export function ResizeHandle({ direction, onResize }: ResizeHandleProps): JSX.El
       role="separator"
       aria-orientation={horizontal ? 'vertical' : 'horizontal'}
       tabIndex={0}
+      onKeyDown={event => {
+        if (event.key === (horizontal ? 'ArrowLeft' : 'ArrowUp')) onResize(-12);
+        else if (event.key === (horizontal ? 'ArrowRight' : 'ArrowDown')) onResize(12);
+        else return;
+        event.preventDefault();
+      }}
       onPointerDown={event => {
-        event.currentTarget.setPointerCapture(event.pointerId);
+        const handle = event.currentTarget;
+        handle.setPointerCapture(event.pointerId);
         const start = horizontal ? event.clientX : event.clientY;
         const move = (moveEvent: PointerEvent): void =>
           onResize((horizontal ? moveEvent.clientX : moveEvent.clientY) - start);
         const stop = (): void => {
-          event.currentTarget.releasePointerCapture(event.pointerId);
-          event.currentTarget.removeEventListener('pointermove', move);
-          event.currentTarget.removeEventListener('pointerup', stop);
+          handle.removeEventListener('pointermove', move);
+          handle.removeEventListener('lostpointercapture', stop);
         };
-        event.currentTarget.addEventListener('pointermove', move);
-        event.currentTarget.addEventListener('pointerup', stop);
+        handle.addEventListener('pointermove', move);
+        handle.addEventListener('lostpointercapture', stop);
       }}
     />
   );

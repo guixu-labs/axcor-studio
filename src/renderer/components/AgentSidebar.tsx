@@ -1,0 +1,653 @@
+import { AgentMarkdown } from './AgentMarkdown';
+import type { ReportError } from './WorkbenchErrorDialog';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  isAgentWorkflow,
+  type AgentEvent,
+  type AgentRun,
+  type StartOptions,
+  type StartReview,
+  type TurnStatus,
+} from '../../shared/ideAgent';
+import { remoteWorkspaceLabel, type Workspace } from '../../shared/workspace';
+import { agentLabels } from './AgentSettingsPanel';
+import type { LocaleId } from '../i18n';
+
+function isRunQuery(name: string) {
+  return name === 'list_workflow_runs' || name === 'get_workflow_run';
+}
+type Line = Exclude<AgentEvent, StartReview> | { type: 'user'; text: string } | { type: 'stopped'; name: string };
+function finishTools(previous: Line[]): Line[] {
+  return previous.map(line =>
+    line.type === 'tool' && line.state === 'running' ? { type: 'stopped', name: line.name } : line,
+  );
+}
+export function useAgentChat(
+  workspace: Workspace | undefined,
+  editor: string | undefined,
+  locale: LocaleId,
+  report: ReportError,
+  openChanges: () => void,
+  source: string,
+  options: Omit<StartOptions, 'digest'>,
+  runtime: string,
+) {
+  const english = locale === 'en-US';
+  const workspaceId = workspace?.id;
+  const workflow = isAgentWorkflow(editor) && /\.ya?ml$/i.test(editor) ? editor : undefined;
+  const [sessions, setSessions] = useState(new Map<string, Line[]>());
+  const lines = workspaceId ? (sessions.get(workspaceId) ?? []) : [];
+  const setLines = useCallback(
+    (update: (previous: Line[]) => Line[]) => {
+      if (!workspaceId) return;
+      setSessions(previous => new Map(previous).set(workspaceId, update(previous.get(workspaceId) ?? [])));
+    },
+    [workspaceId],
+  );
+  const remoteConnected = workspace?.kind === 'ssh' && workspace.connected;
+  const [draft, setDraft] = useState('');
+  const failed = useRef(false);
+  const [status, setStatus] = useState<'failed' | TurnStatus | 'working' | 'idle'>('idle');
+  const active = useRef('');
+  const [review, setReview] = useState<StartReview>();
+  const invalidated = useRef(false);
+  const configuration = JSON.stringify(options);
+  useLayoutEffect(() => {
+    if (!active.current) return;
+    invalidated.current = true;
+    setReview(undefined);
+    void window.ideAgent.invalidate(active.current).catch(() => report(agentLabels[locale].network));
+  }, [workflow, source, configuration, runtime, report, locale]);
+  useLayoutEffect(() => {
+    setReview(undefined);
+    setStatus('idle');
+    setDraft('');
+    const unsubscribe = window.ideAgent.subscribe((id, event) => {
+      if (event.type === 'receipt') {
+        setSessions(previous =>
+          new Map(previous).set(event.workspaceId, [...(previous.get(event.workspaceId) ?? []).slice(-159), event]),
+        );
+        return;
+      }
+      if (id !== active.current) return;
+      if (event.type === 'review') {
+        if (!invalidated.current) setReview(event);
+        return;
+      }
+      if (event.type === 'tool' && event.state === 'failed') {
+        const messages = {
+          invalid: english ? 'Invalid tool arguments. Rephrase the request.' : '工具参数无效，请重新提问。',
+          unknown: english ? 'Unknown tool. Check the model and retry.' : '模型请求了未知工具，请检查模型后重试。',
+          denied: english
+            ? 'Tool access denied. Check workspace and retry.'
+            : '工具调用被拒绝，请检查工作空间后重试。',
+          failed: isRunQuery(event.name)
+            ? english
+              ? 'Could not load workflow runs. Check the Axcor connection and retry.'
+              : '无法加载工作流运行记录，请检查 Axcor 连接后重试。'
+            : english
+              ? 'Tool failed. Check workspace and retry.'
+              : '工具执行失败，请检查工作空间后重试。',
+        };
+        setReview(undefined);
+        if (!failed.current)
+          report(
+            event.message ?? messages[event.error],
+            undefined,
+            event.action === 'changes'
+              ? { label: english ? 'Open changes' : '打开变更', run: openChanges }
+              : undefined,
+          );
+        failed.current = true;
+      }
+      setLines(previous => {
+        const last = previous.at(-1);
+        if (last?.type === 'text' && event.type === 'text')
+          return [...previous.slice(0, -1), { type: 'text', text: last.text + event.text }];
+        if (event.type === 'tool' && event.state !== 'running')
+          return previous.map(line =>
+            line.type === 'tool' && line.state === 'running' && line.id === event.id ? event : line,
+          );
+        return [...previous.slice(-159), event];
+      });
+    });
+    return () => {
+      unsubscribe();
+      if (active.current) {
+        setLines(finishTools);
+        void window.ideAgent.stop(active.current).catch(() => report(agentLabels[locale].network));
+      }
+      active.current = '';
+    };
+  }, [setLines, remoteConnected, english, report, workspaceId, locale, openChanges]);
+  function send(message?: string) {
+    const prompt = (message ?? draft).trim();
+    if (!workspaceId || active.current || !prompt) return false;
+    const id = crypto.randomUUID();
+    active.current = id;
+    invalidated.current = false;
+    failed.current = false;
+    setLines(previous => [...previous.slice(-159), { type: 'user', text: prompt }]);
+    setStatus('working');
+    if (message === undefined) setDraft('');
+    void runTurn(id, workspaceId, prompt);
+    return true;
+  }
+  async function runTurn(id: string, workspaceId: string, prompt: string) {
+    const list = [...lines]
+      .reverse()
+      .find(line => line.type === 'tool' && line.name === 'list_workflow_runs' && line.state === 'done');
+    const displayedRunIds =
+      list?.type === 'tool' && list.state === 'done' && Array.isArray(list.result)
+        ? list.result.map(run => run.id)
+        : undefined;
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
+    if (active.current !== id) return;
+    const digest = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
+    const result = await window.ideAgent
+      .send({
+        id,
+        prompt,
+        workspaceId,
+        displayedRunIds,
+        workflow,
+        english,
+        start: { ...options, digest, dirty: options.dirty || invalidated.current },
+      })
+      .catch(() => 'network' as const);
+    if (active.current !== id) return;
+    active.current = '';
+    setReview(undefined);
+    setStatus(result === 'done' && failed.current ? 'failed' : result);
+    setLines(finishTools);
+    const errors = {
+      ...agentLabels[locale],
+      protocol: english
+        ? 'Reply interrupted or invalid. Check the model and retry.'
+        : '回答中断或格式无效，请检查模型后重试。',
+      truncated: english
+        ? 'The reply reached the output limit. Select Continue answer to resume.'
+        : '回复达到输出上限，内容未完成。可点击「继续回答」。',
+      duplicate: english ? 'Duplicate tool call. Retry the request.' : '模型重复调用工具，请重新提问。',
+      limit: english ? 'Turn limit reached. Shorten your request.' : '已达到回合或内容上限，请缩短问题后重试。',
+      timeout: english ? 'Turn timed out after 90 seconds. Try again.' : '本次对话超过 90 秒，请重试。',
+      busy: english ? 'Another turn is active. Retry shortly.' : '仍有对话在进行，请稍后重试。',
+    };
+    if (result !== 'done' && result !== 'cancelled') report(errors[result]);
+  }
+  return {
+    lines,
+    report,
+    review,
+    decide(approved: boolean) {
+      if (!review) return;
+      setReview(undefined);
+      void window.ideAgent
+        .decide(active.current, review.token, approved)
+        .catch(() => report(agentLabels[locale].network));
+    },
+    workflow,
+    draft,
+    setDraft,
+    send,
+    status,
+    stop: () => {
+      setReview(undefined);
+      return window.ideAgent.stop(active.current).catch(() => report(agentLabels[locale].network));
+    },
+  };
+}
+export function AgentSidebar({
+  chat,
+  openRun,
+  openRuns,
+  openChanges,
+  openConfig,
+  workspace,
+  english,
+  settingsOpen,
+  close,
+  configure,
+}: {
+  openRuns: () => void;
+  openConfig: () => void;
+  openChanges: () => void;
+  openRun: (id: string) => void;
+  chat: ReturnType<typeof useAgentChat>;
+  workspace?: Workspace;
+  english: boolean;
+  settingsOpen: boolean;
+  close: () => void;
+  configure: () => void;
+}) {
+  const { report } = chat;
+  const [model, setModel] = useState<string>();
+  const input = useRef<HTMLTextAreaElement>(null);
+  const setup = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!settingsOpen) (model ? input : setup).current?.focus();
+  }, [model, settingsOpen]);
+  const log = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (settingsOpen) return;
+    let live = true;
+    window.ideAgent
+      .read()
+      .then(settings => {
+        if (live) setModel(settings.model);
+      })
+      .catch(() => {
+        if (!live) return;
+        setModel('');
+        report(agentLabels[english ? 'en-US' : 'zh-CN'].storage);
+      });
+    return () => {
+      live = false;
+    };
+  }, [settingsOpen, english, report]);
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [chat.lines, chat.review, model]);
+  const working = chat.status === 'working';
+  const last = chat.lines.at(-1);
+  const canContinue =
+    chat.status === 'truncated' ||
+    (chat.status === 'done' && last?.type === 'text' && /[,，、：:]\s*$/.test(last.text));
+  const status = english
+    ? { working: 'Thinking…', done: 'Complete', cancelled: 'Cancelled', idle: '', failed: 'Failed' }
+    : { working: '思考中…', done: '已完成', cancelled: '已取消', idle: '', failed: '失败' };
+  const label = english ? 'Ask Agent' : '询问 Agent';
+  const remote = workspace?.kind === 'ssh';
+  const location = remote ? remoteWorkspaceLabel(workspace.config, workspace.root) : workspace?.root;
+  const environment = remote ? (workspace.config.container ? 'Docker' : 'SSH') : english ? 'Local' : '本地';
+  const suggestions = [english ? 'Show recent workflow runs' : '最近有哪些运行？'];
+  if (!remote && chat.workflow) suggestions.push(english ? 'Run the current workflow' : '运行我正在编辑的工作流');
+  const progress = chat.review
+    ? english
+      ? 'Awaiting approval'
+      : '等待确认'
+    : chat.status === 'truncated'
+      ? english
+        ? 'Incomplete'
+        : '未完成'
+      : chat.status in status
+        ? status[chat.status as keyof typeof status]
+        : status.failed;
+  return (
+    <aside className="agent-sidebar" aria-label="IDE Agent">
+      <div className="agent-heading">
+        <strong>
+          <span aria-hidden="true">✦</span> Agent
+        </strong>
+        {workspace?.kind === 'local' && !chat.review && (
+          <button className="agent-inline" disabled={working} onClick={openConfig}>
+            {english ? 'Run settings' : '设置运行参数'}
+          </button>
+        )}
+        <span role="status">{progress}</span>
+        <button className="icon-button" aria-label={english ? 'Close Agent' : '收起 Agent'} onClick={close}>
+          ×
+        </button>
+      </div>
+      <div className="agent-context">
+        <span title={location}>
+          {workspace
+            ? environment + ' · ' + (workspace.root.split(/[/\\]/).filter(Boolean).at(-1) || location)
+            : english
+              ? 'No workspace'
+              : '未打开工作空间'}
+        </span>
+        <span title={chat.workflow}>
+          {chat.workflow
+            ? (english ? 'Workflow · ' : '工作流 · ') + chat.workflow
+            : english
+              ? 'Open a workflow file in Workbench.'
+              : '请在工作台打开工作流文件。'}
+        </span>
+      </div>
+      <div role="log" aria-label="Agent" ref={log}>
+        {!chat.lines.length && model !== undefined && (
+          <div className="agent-welcome">
+            <strong>{english ? 'Workflow assistant' : '工作流助手'}</strong>
+            <p>
+              {!workspace
+                ? english
+                  ? 'Open a workspace from the startup page.'
+                  : '请从启动页打开工作空间。'
+                : remote
+                  ? english
+                    ? 'Check runs in this remote workspace. Starting a run requires a local Git workspace.'
+                    : '可查询远程运行记录。启动工作流需切换到本地 Git 工作空间。'
+                  : english
+                    ? 'Check run status or open a YAML file to request an isolated run.'
+                    : '查看最近的运行，或打开 YAML 文件，确认后在本地隔离运行工作流。'}
+            </p>
+            {workspace &&
+              model &&
+              suggestions.map(prompt => (
+                <button
+                  key={prompt}
+                  onClick={() => {
+                    chat.setDraft(prompt);
+                    input.current?.focus();
+                  }}
+                >
+                  {prompt}
+                  <span aria-hidden="true">↗</span>
+                </button>
+              ))}
+          </div>
+        )}
+        {chat.lines.map((line, index) => {
+          if (line.type === 'receipt') {
+            const id = line.runId;
+            return (
+              <button className="agent-run" key={index} onClick={id ? () => openRun(id) : openRuns}>
+                {id
+                  ? (english ? 'Accepted · ' : '已受理 · ') + id + (english ? ' · Open details' : ' · 打开详情')
+                  : english
+                    ? 'Submission uncertain · Check runs'
+                    : '启动结果不确定 · 核对运行列表'}{' '}
+                →
+              </button>
+            );
+          }
+          if (line.type === 'text') return <AgentMarkdown key={index} text={line.text} />;
+          if (line.type === 'user')
+            return (
+              <p key={index} className={line.type}>
+                {line.text}
+              </p>
+            );
+          if (line.type === 'tool' && line.state === 'done') {
+            if (Array.isArray(line.result))
+              return (
+                <WorkflowRuns key={index} name={line.name} runs={line.result} english={english} openRun={openRun} />
+              );
+            if (line.result === 'clarify')
+              return (
+                <p key={index}>
+                  {english ? 'Choose a run number or provide a run ID.' : '请选择运行序号或提供运行 ID。'}
+                </p>
+              );
+          }
+          return (
+            <div key={index}>
+              <ToolProgress line={line} english={english} waiting={!!chat.review} />
+              {line.type === 'tool' && line.state === 'failed' && line.action === 'changes' && (
+                <button className="agent-inline" onClick={openChanges}>
+                  {english ? 'Open changes' : '打开变更'}
+                </button>
+              )}
+            </div>
+          );
+        })}
+        {canContinue && (
+          <button
+            className="agent-inline"
+            onClick={() =>
+              chat.send(
+                english
+                  ? 'Continue the previous answer without repeating any operations.'
+                  : '请接着上次的回答继续说明，不要重复执行操作。',
+              )
+            }
+          >
+            {english ? 'Continue answer' : '继续回答'}
+          </button>
+        )}
+        {chat.review && (
+          <Approval
+            key={chat.review.token}
+            review={chat.review}
+            english={english}
+            decide={chat.decide}
+            edit={() => {
+              const original = [...chat.lines].reverse().find(line => line.type === 'user');
+              if (original?.type === 'user' && !chat.draft) chat.setDraft(original.text);
+              chat.stop();
+              openConfig();
+            }}
+          />
+        )}
+      </div>
+      {model === '' ? (
+        <div className="agent-setup">
+          <p>{english ? 'Connect a model to start chatting.' : '连接模型后即可开始对话。'}</p>
+          <button className="primary-button" ref={setup} data-agent-focus onClick={configure}>
+            {english ? 'Configure model' : '配置模型'}
+          </button>
+        </div>
+      ) : (
+        model && (
+          <div className="agent-composer">
+            <textarea
+              ref={input}
+              data-agent-focus
+              rows={1}
+              aria-label={label}
+              placeholder={english ? 'Ask Agent · Shift + Enter for a new line' : '询问 Agent · Shift + Enter 换行'}
+              maxLength={4000}
+              disabled={!workspace}
+              value={chat.draft}
+              onChange={e => chat.setDraft(e.target.value)}
+              onKeyDown={e => {
+                if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)
+                  return;
+                e.preventDefault();
+                if (!working && !e.repeat) void chat.send();
+              }}
+            />
+            <div className="agent-actions">
+              <button className="agent-model" title={model} onClick={configure}>
+                {model} ▾
+              </button>
+              {working ? (
+                <button onClick={chat.stop}>{english ? 'Stop' : '停止'}</button>
+              ) : (
+                <button
+                  className="primary-button"
+                  disabled={!workspace || !chat.draft.trim()}
+                  onClick={() => void chat.send()}
+                >
+                  {english ? 'Send' : '发送'}
+                </button>
+              )}
+            </div>
+          </div>
+        )
+      )}
+    </aside>
+  );
+}
+
+function toolLabel(name: string, english: boolean) {
+  switch (name) {
+    case 'list_workflow_runs':
+      return english ? 'Recent runs' : '最近运行';
+    case 'get_workflow_run':
+      return english ? 'Run status' : '运行状态';
+    case 'start_current_workflow':
+      return english ? 'Isolated run' : '隔离启动';
+    default:
+      return name;
+  }
+}
+
+function ToolProgress({
+  line,
+  english,
+  waiting,
+}: {
+  line: Extract<Line, { type: 'tool' | 'stopped' }>;
+  english: boolean;
+  waiting: boolean;
+}) {
+  let detail: string;
+  if (line.type === 'stopped') detail = english ? 'Stopped' : '已停止';
+  else if (line.state === 'running')
+    detail = waiting ? (english ? 'Awaiting approval' : '等待确认') : english ? 'Running…' : '执行中…';
+  else if (line.state === 'failed') detail = line.message || (english ? 'Failed' : '请求失败');
+  else if (line.result === 'declined') detail = english ? 'Declined' : '已拒绝';
+  else detail = english ? 'Complete' : '已完成';
+  return (
+    <small className="agent-progress" title={line.name}>
+      {toolLabel(line.name, english)} · {detail}
+    </small>
+  );
+}
+
+function Approval({
+  review,
+  english,
+  decide,
+  edit,
+}: {
+  edit: () => void;
+  review: StartReview;
+  english: boolean;
+  decide: (approved: boolean) => void;
+}) {
+  const [copied, setCopied] = useState<boolean>();
+  const parameters: Record<string, unknown> = JSON.parse(review.parameters);
+  const labels = new Map(
+    Object.entries({
+      maxParallel: english ? 'Max parallel' : '最大并行数',
+      label: english ? 'Label' : '运行名称',
+      runtime: english ? 'Runtime' : '运行时',
+      model: english ? 'Model' : '模型',
+      provider_index: english ? 'Provider index' : '供应商索引',
+      variables: english ? 'Variables' : '变量',
+    }),
+  );
+  return (
+    <section className="start-review">
+      <div className="agent-review-heading">
+        <strong>{english ? 'Local · isolated Git worktree' : '本地 · 隔离 Git 工作树'}</strong>
+        <button className="agent-inline" onClick={edit}>
+          {english ? 'Edit settings' : '修改配置'}
+        </button>
+      </div>
+      <small>
+        {english
+          ? 'Editing cancels this approval. Send again after editing.'
+          : '修改配置会取消本次确认，请修改后重新发送。'}
+      </small>
+      <dl>
+        <dt>{english ? 'Workflow' : '工作流'}</dt>
+        <dd>{review.workflow}</dd>
+        <dt>{english ? 'Workspace' : '工作空间'}</dt>
+        <dd>{review.root}</dd>
+        <dt>
+          Git SHA{' '}
+          <button
+            className="text-button"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(review.commit);
+                setCopied(true);
+              } catch {
+                setCopied(false);
+              }
+            }}
+          >
+            {copied === undefined
+              ? english
+                ? 'Copy'
+                : '复制'
+              : copied
+                ? english
+                  ? 'Copied'
+                  : '已复制'
+                : english
+                  ? 'Copy manually'
+                  : '请手动复制'}
+          </button>
+        </dt>
+        <dd>
+          <code>{review.commit}</code>
+        </dd>
+      </dl>
+      <details open>
+        <summary>
+          {english ? 'Run parameters' : '运行参数'} · {Object.keys(parameters).length}
+        </summary>
+        <dl className="agent-params">
+          {Object.entries(parameters).map(([key, value]) => (
+            <div key={key}>
+              <dt title={key}>{labels.get(key) ?? key}</dt>
+              <dd>{typeof value === 'string' ? value : JSON.stringify(value)}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
+      <div className="agent-actions">
+        <button onClick={() => decide(false)}>{english ? 'Decline' : '拒绝'}</button>
+        <button className="primary-button" onClick={() => decide(true)}>
+          {english ? 'Confirm run' : '确认启动'}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+const runStates = new Map(
+  Object.entries({
+    completed: '已完成',
+    running: '运行中',
+    failed: '失败',
+    pending: '等待中',
+    cancelled: '已取消',
+    queued: '排队中',
+    succeeded: '成功',
+  }),
+);
+function WorkflowRuns({
+  name,
+  runs,
+  english,
+  openRun,
+}: {
+  name: string;
+  runs: AgentRun[];
+  english: boolean;
+  openRun: (id: string) => void;
+}) {
+  const list = name === 'list_workflow_runs';
+  const format = new Intl.DateTimeFormat(english ? 'en-US' : 'zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
+  return (
+    <div className="agent-results">
+      <small title={name}>
+        {toolLabel(name, english)} · {runs.length}
+      </small>
+      {!runs.length && (
+        <p>
+          {list
+            ? english
+              ? 'No workflow runs in this workspace.'
+              : '当前工作空间没有可见的工作流运行。'
+            : english
+              ? 'Run not found in this workspace.'
+              : '当前工作空间未找到该运行。'}
+        </p>
+      )}
+      {runs.map((run, index) => {
+        const date = new Date(run.createdAt);
+        return (
+          <button className="agent-run" key={run.id} onClick={() => openRun(run.id)}>
+            <strong>
+              {list && index + 1 + '. '}
+              {run.name}
+            </strong>
+            <span>{run.id}</span>
+            <b data-state={run.status}>{english ? run.status : (runStates.get(run.status) ?? run.status)}</b>
+            <time dateTime={run.createdAt} title={run.createdAt}>
+              {Number.isNaN(date.getTime()) ? run.createdAt : format.format(date)}
+            </time>
+            <span className="agent-link">{english ? 'Open details' : '打开详情'} →</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}

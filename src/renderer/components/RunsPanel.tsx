@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { SessionModelOption } from '../../shared/executionBackendIpc';
 import type {
   GraphRunParams,
@@ -76,6 +76,7 @@ export function supportsCpx(runtime: string): boolean {
 interface RunsListProps {
   runs: Run[];
   monitoring: boolean;
+  configRequest?: number;
   selectedRunId?: string;
   onSelectRun: (runId: string) => void;
   onRun: () => void;
@@ -124,6 +125,7 @@ interface RunsListProps {
 }
 
 export function RunsList({
+  configRequest,
   monitoring,
   runs,
   selectedRunId,
@@ -168,6 +170,9 @@ export function RunsList({
   messages,
 }: RunsListProps): JSX.Element {
   const [configOpen, setConfigOpen] = useState(!monitoring);
+  useEffect(() => {
+    if (configRequest) setConfigOpen(true);
+  }, [configRequest]);
   const isolationHelpDialog = useRef<HTMLDialogElement>(null);
   const isolationHelpId = useId();
   const thinkingModes = reviewerModel?.thinkingModes ?? [];

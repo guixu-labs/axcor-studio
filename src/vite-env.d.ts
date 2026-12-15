@@ -4,6 +4,7 @@ declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
 declare const MAIN_WINDOW_VITE_NAME: string;
 
 interface Window {
+  ideAgent: import('./shared/ideAgent').AgentSettingsBridge;
   setNativeColorScheme(scheme: 'light' | 'dark'): void;
   startup: import('./shared/startup').StartupBridge;
   workbench: import('./shared/workspace').WorkspaceBridge;

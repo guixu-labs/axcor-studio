@@ -28,7 +28,13 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
-      - name: Run Electron E2E
+      - name: Prepare Controller, Graph, Insight and smart-agent
+        run: |
+          if ! command -v uv >/dev/null; then
+            brew install uv
+          fi
+          bash scripts/prepare-runtime.sh --service-tests
+      - name: Run Electron E2E including real Controller and Insight
         run: npm run test:e2e
       - name: Upload E2E diagnostics
         if: failure()

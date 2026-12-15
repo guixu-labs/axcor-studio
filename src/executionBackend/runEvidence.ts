@@ -37,7 +37,7 @@ import { compareSnapshots, snapshotWorkspace, type FileState, type Snapshot } fr
 
 type ReadRun = (id: string) => Promise<BackendRunDetailResponse | undefined>;
 type ReadSession = (id: string) => Promise<BackendSessionRecord | undefined>;
-type Submit = (input: CreateRunInput, accepted: (runId: string) => void, version: WorkflowVersion) => Promise<Run>;
+type Submit<T> = (input: CreateRunInput, accepted: (runId: string) => void, version: WorkflowVersion) => Promise<T>;
 
 interface Capture {
   artifacts?: RunEvidence['artifacts'];
@@ -69,6 +69,19 @@ async function legacyRef(root: string, id: string, record: RunEvidence) {
   );
 }
 
+export class InvalidWorkDirectory extends Error {}
+export function parseExclusiveWorkflow(source: string) {
+  const config = parse(source, { schema: 'core', merge: true }) as {
+    work_dir?: unknown;
+    workflow?: unknown;
+    nodes?: unknown;
+  } | null;
+  if (config?.work_dir != null && config.work_dir !== '' && config.work_dir !== '.') {
+    throw new InvalidWorkDirectory('Exclusive evidence requires the workflow work_dir to be empty or ".".');
+  }
+  return config;
+}
+
 export class RunEvidenceCollector {
   private readonly stop = new AbortController();
   private readonly failedCaptures = new Map<string, Capture>();
@@ -83,7 +96,12 @@ export class RunEvidenceCollector {
     private readonly pollMs = 1000,
   ) {}
 
-  async start(input: CreateRunInput, submit: Submit, readSession?: ReadSession): Promise<Run> {
+  async start<T extends Run | string = Run>(
+    input: CreateRunInput,
+    submit: Submit<T>,
+    readSession?: ReadSession,
+    revision = 'HEAD',
+  ): Promise<T> {
     if (!input.workspacePath || !input.evidence) throw new Error('Run evidence requires a local workspace.');
     const root = await fs.realpath(input.workspacePath);
     if (input.runtime === 'workflow' && !input.programPath) throw new Error('A workflow file is required.');
@@ -91,7 +109,7 @@ export class RunEvidenceCollector {
     const checkout = await prepareGitCheckout(
       input.workspacePath,
       input.runtime === 'workflow' ? input.programPath : undefined,
-      'HEAD',
+      revision,
       RUN_EVIDENCE_WORKTREES,
     );
     const directory = checkout.workspacePath;
@@ -124,7 +142,8 @@ export class RunEvidenceCollector {
           },
           checkout.version,
         );
-        if (input.runtime === 'session') await this.registerSession(capture, run);
+        if (typeof run === 'string') this.watch(capture, run);
+        else if (input.runtime === 'session') await this.registerSession(capture, run);
         else this.watch(capture, run.id, run);
         return run;
       } catch (error) {
@@ -157,12 +176,7 @@ export class RunEvidenceCollector {
       throw new Error('The workflow file exceeds the 2 MiB evidence validation limit.');
     }
     const text = await fs.readFile(program, 'utf8');
-    const config = parse(text, { schema: 'core', merge: true }) as {
-      work_dir?: unknown;
-    } | null;
-    if (config?.work_dir != null && config.work_dir !== '' && config.work_dir !== '.') {
-      throw new Error('Exclusive evidence requires the workflow work_dir to be empty or ".".');
-    }
+    parseExclusiveWorkflow(text);
     return { path: program, artifacts: readArtifactRules(text) };
   }
 
@@ -574,6 +588,7 @@ export class RunEvidenceCollector {
         runId: run.id,
         runCreatedAt: run.createdAt,
         workspaceRoot: capture.root,
+        executionDirectory: capture.directory,
         baselineAt: capture.baselineAt,
         state: 'collecting',
       };

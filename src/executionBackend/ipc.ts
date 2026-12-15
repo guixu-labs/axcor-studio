@@ -72,7 +72,7 @@ export function registerExecutionBackendIpc(
   rememberWorkflowVersion: (workDir: string, programRef: string, version: WorkflowVersion) => Promise<void>,
   remoteEvidence: () => RemoteEvidence,
   workflowTransfer: (workspaceId: string) => RemoteWorkflowTransfer | undefined,
-): void {
+): RunEvidenceCollector {
   const evidence = new RunEvidenceCollector(path.join(app.getPath('userData'), 'run-evidence'), async id =>
     isRemoteBackend() ? undefined : getWorkflowRunDetails(id),
   );
@@ -469,4 +469,5 @@ export function registerExecutionBackendIpc(
   );
   ipcMain.on('execution:subscribe-events', (_event, runId: string) => subscribeExecutionEvents(runId));
   ipcMain.on('execution:unsubscribe-events', (_event, runId: string) => unsubscribeExecutionEvents(runId));
+  return evidence;
 }

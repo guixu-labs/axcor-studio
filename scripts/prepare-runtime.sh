@@ -4,7 +4,20 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 runtime="$PWD/.runtime"
 
-for tool in node npm uv curl; do
+tools=(node npm uv curl)
+home="$runtime/home"
+mode="${1:-}"
+if [ "$mode" = --insight-test ] || [ "$mode" = --service-tests ]; then
+  tools=(node npm python3)
+  if [ "$mode" = --service-tests ]; then
+    tools+=(uv curl)
+  fi
+  home="$runtime/insight-test-home"
+elif [ -n "$mode" ]; then
+  echo 'Usage: bash scripts/prepare-runtime.sh [--insight-test|--service-tests]' >&2
+  exit 2
+fi
+for tool in "${tools[@]}"; do
   command -v "$tool" >/dev/null || { printf 'Required command: %s\n' "$tool" >&2; exit 1; }
 done
 node -e 'const [major, minor] = process.versions.node.split(".").map(Number);
@@ -13,8 +26,10 @@ if (major < 22 || (major === 22 && minor < 14)) {
   process.exit(1);
 }'
 
-mkdir -p "$runtime/home"
-rm -f "$runtime/ready"
+mkdir -p "$home"
+if [ -z "$mode" ]; then
+  rm -f "$runtime/ready"
+fi
 runtime_dependencies="$(node <<'NODE'
 const { runtimeDependencies } = require('./package.json');
 const insight = runtimeDependencies?.['context-insight'];
@@ -51,28 +66,9 @@ insight_bin="$runtime/insight/bin/context-insight"
 if [ ! -x "$insight_bin" ] || ! node -e 'process.exit(require(process.argv[1]).version === process.argv[2] ? 0 : 1)' \
   "$insight_package/package.json" "$insight_version"; then
   npm_userconfig="$(npm config get userconfig)"
-  HOME="$runtime/home" npm_config_userconfig="$npm_userconfig" \
+  HOME="$home" npm_config_userconfig="$npm_userconfig" \
     npm install --global --prefix "$runtime/insight" "context-insight@$insight_version"
 fi
-
-# Graph can keep the same wheel filename across releases.
-wheels="$runtime/wheels/$axcor_release"
-release_url="https://github.com/guixu-labs/axcor/releases/download/$axcor_release"
-mkdir -p "$wheels"
-download_wheel() {
-  local filename="$1" wheel="$wheels/$1"
-  if [ ! -f "$wheel" ]; then
-    curl --fail --silent --show-error --location --connect-timeout 15 --max-time 120 \
-      "$release_url/$filename" --output "$wheel.part"
-    mv "$wheel.part" "$wheel"
-  fi
-}
-kernel="workflow_controller_kernel-$kernel_version-py3-none-any.whl"
-graph="workflow_controller_plugin_graph-$graph_version-py3-none-any.whl"
-download_wheel "$kernel"
-download_wheel "$graph"
-uv venv --allow-existing --python 3.12 "$runtime/controller"
-uv pip install --python "$runtime/controller/bin/python" "$wheels/$kernel" "$wheels/$graph"
 
 check_version() {
   local component="$1" expected="$2" actual="$3"
@@ -83,22 +79,14 @@ check_version() {
   printf '%s %s\n' "$component" "$actual"
 }
 
-insight_output="$(CONTEXT_INSIGHT_HOME="$runtime/home/.context-insight" "$insight_bin" --version)"
+insight_output="$(CONTEXT_INSIGHT_HOME="$home/.context-insight" "$insight_bin" --version)"
 check_version 'Context Insight' "$insight_version" "${insight_output#Context-Insight v}"
-kernel_output="$("$runtime/controller/bin/workflow-controller" --version)"
-check_version 'Workflow Controller Kernel' "$kernel_version" "${kernel_output#workflow-controller, version }"
-installed_graph="$(
-  "$runtime/controller/bin/python" -c 'from importlib.metadata import version; print(version("workflow-controller-plugin-graph"))'
-)"
-check_version 'Workflow Controller Graph' "$graph_version" "$installed_graph"
-"$runtime/controller/bin/workflow-controller" serve --help >/dev/null
-
 # Let Prisma apply migrations to a local SQLite file on the first launch.
-insight_home="$runtime/home/.context-insight"
+insight_home="$home/.context-insight"
 (umask 077; mkdir -p "$insight_home"; touch "$insight_home/insight.db")
 (
   cd "$insight_package"
-  export HOME="$runtime/home" CONTEXT_INSIGHT_HOME="$insight_home"
+  export HOME="$home" CONTEXT_INSIGHT_HOME="$insight_home"
   export DATABASE_URL="file:$insight_home/insight.db" CONTEXT_PROXY_DIR="$insight_home/proxy"
   unset INSIGHT_DIST_DIR
   # The npm install can leave Prisma's placeholder client in place.
@@ -108,5 +96,64 @@ insight_home="$runtime/home/.context-insight"
     node node_modules/next/dist/bin/next build
   fi
 )
+
+if [ -n "$mode" ]; then
+  venv="$runtime/insight-python"
+  if [ ! -x "$venv/bin/python" ]; then
+    python3 -m venv "$venv"
+  fi
+  "$venv/bin/python" -m pip install -r "$insight_package/smart-agent/requirements.txt"
+  if [ "$mode" = --insight-test ]; then exit 0; fi
+fi
+
+# Graph can keep the same wheel filename across releases.
+wheels="$runtime/wheels/$axcor_release"
+release_url="https://github.com/guixu-labs/axcor/releases/download/$axcor_release"
+mkdir -p "$wheels"
+download_wheel() {
+  local filename="$1" wheel="$wheels/$1"
+  local attempt status code delay=1
+  [ -f "$wheel" ] && return 0
+
+  # Start each attempt at GitHub so it can issue a fresh release asset redirect.
+  for attempt in 1 2 3 4 5; do
+    printf '下载 %s (%s/5)\n' "$filename" "$attempt" >&2
+    if status="$(curl --http1.1 --fail --silent --show-error --location --connect-timeout 30 --max-time 300 \
+      --write-out '%{http_code}' --output "$wheel.part" "$release_url/$filename")"; then
+      mv "$wheel.part" "$wheel"
+      return 0
+    else
+      code=$?
+    fi
+    rm -f "$wheel.part"
+    case "$code:$status" in
+      5:*|6:*|7:*|16:*|18:*|28:*|52:*|55:*|56:*|92:*|22:408|22:429|22:5??) ;;
+      *) break ;;
+    esac
+    [ "$attempt" -lt 5 ] || break
+    printf '%s 秒后重试…\n' "$delay" >&2
+    sleep "$delay"
+    delay=$((delay * 2))
+  done
+  printf '下载失败，请检查网络或代理后重新运行脚本：%s/%s\n' "$release_url" "$filename" >&2
+  printf '也可从上述官方地址下载完整文件，放到 %s 后重试。\n' "$wheel" >&2
+  return "$code"
+}
+kernel="workflow_controller_kernel-$kernel_version-py3-none-any.whl"
+graph="workflow_controller_plugin_graph-$graph_version-py3-none-any.whl"
+download_wheel "$kernel"
+download_wheel "$graph"
+uv venv --allow-existing --python 3.12 "$runtime/controller"
+uv pip install --python "$runtime/controller/bin/python" "$wheels/$kernel" "$wheels/$graph"
+
+kernel_output="$("$runtime/controller/bin/workflow-controller" --version)"
+check_version 'Workflow Controller Kernel' "$kernel_version" "${kernel_output#workflow-controller, version }"
+installed_graph="$(
+  "$runtime/controller/bin/python" -c 'from importlib.metadata import version; print(version("workflow-controller-plugin-graph"))'
+)"
+check_version 'Workflow Controller Graph' "$graph_version" "$installed_graph"
+"$runtime/controller/bin/workflow-controller" serve --help >/dev/null
+
+if [ "$mode" = --service-tests ]; then exit 0; fi
 touch "$runtime/ready"
 printf '\n准备完成。请在仓库根目录执行 npm start。\n'

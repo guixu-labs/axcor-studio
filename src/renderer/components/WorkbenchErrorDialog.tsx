@@ -2,8 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 
 export const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-type ReportError = (error: unknown, title?: string) => void;
-type WorkbenchError = { message: string; title?: string };
+type ErrorAction = { label: string; run: () => void };
+export type ReportError = (error: unknown, title?: string, action?: ErrorAction) => void;
+type WorkbenchError = { message: string; title?: string; action?: ErrorAction };
 
 export const WorkbenchErrorContext = createContext<ReportError>(() => {
   throw new Error('WorkbenchErrorContext is missing.');
@@ -15,12 +16,12 @@ export function useReportError(): ReportError {
 
 export function useWorkbenchErrors() {
   const [errors, setErrors] = useState<WorkbenchError[]>([]);
-  const reportError = useCallback<ReportError>((error, title) => {
+  const reportError = useCallback<ReportError>((error, title, action) => {
     const message = errorMessage(error);
     setErrors(previous =>
       previous.some(item => item.message === message && item.title === title)
         ? previous
-        : [...previous, { message, title }],
+        : [...previous, { message, title, action }],
     );
   }, []);
   const dismissError = useCallback(() => setErrors(previous => previous.slice(1)), []);
@@ -61,6 +62,11 @@ export function WorkbenchErrorDialog({
         {error?.message}
       </p>
       <form className="workbench-dialog-actions" method="dialog">
+        {error?.action && (
+          <button type="submit" className="secondary-button" onClick={error.action.run}>
+            {error.action.label}
+          </button>
+        )}
         <button className="primary-button" type="submit" ref={close}>
           {closeLabel}
         </button>

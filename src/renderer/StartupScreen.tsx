@@ -229,8 +229,12 @@ export function StartupScreen(): JSX.Element {
                     )}
                   </span>
                   {(status.reason || status.detail) && (
-                    <small>
+                    <small tabIndex={0}>
                       {[status.reason && copy.reasons[status.reason], status.detail].filter(Boolean).join(' · ')}
+                      {status.phase === 'failed' &&
+                        (english
+                          ? '\nCheck the configuration and process owner. Retry after resolving the conflict.'
+                          : '\n请检查配置和进程归属，解决冲突后点击「重试」。')}
                     </small>
                   )}
                 </li>

@@ -1,3 +1,5 @@
+import { MagicBar } from './components/MagicBar';
+import { AgentSidebar, useAgentChat } from './components/AgentSidebar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { WorkbenchExecutionClient } from './services/executionClient';
 import type { SessionModelOption } from '../shared/executionBackendIpc';
@@ -184,6 +186,21 @@ export default function App(): JSX.Element {
     });
     activateTab(tab);
   };
+  const openAgentRun = async (id: string) => {
+    const scope = generation.current;
+    try {
+      const latest = await client.getRun(id);
+      if (scope !== generation.current) return;
+      setRuns(previous =>
+        previous.some(item => item.id === latest.id)
+          ? previous.map(item => (item.id === latest.id ? latest : item))
+          : [latest, ...previous],
+      );
+      openContentTab({ kind: 'run', resource: id });
+    } catch (error) {
+      if (scope === generation.current) reportError(error);
+    }
+  };
   const closeContentTab = (tab: ContentTab): void => {
     const key = tabKey(tab);
     const index = contentTabs.findIndex(item => tabKey(item) === key);
@@ -215,7 +232,37 @@ export default function App(): JSX.Element {
   };
   const [explorerWidth, setExplorerWidth] = useState(220);
   const [layout, setLayout] = useState(() => loadWorkbenchState('workbench.layout', createWorkbenchLayout()));
+  const [changesRequest, requestChanges] = useState(0);
+  const [configRequest, requestConfig] = useState(0);
+  const openChanges = useCallback(() => {
+    setInsightFromRail(false);
+    setLayout(previous => ({ ...previous, sidebarVisible: true }));
+    setExperimentsFullWidth(false);
+    setActiveNavigation('versions');
+    requestChanges(n => n + 1);
+  }, []);
+  const magicBar = useRef<HTMLInputElement>(null);
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [agentWidth, setAgentWidth] = useState(380);
+  const [agentSettings, setAgentSettings] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  useEffect(() => {
+    if (settingsOpen || pendingClosePath || errorDialogOpen) return;
+    const focusAgent = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.isComposing) return;
+      if (event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        magicBar.current?.focus();
+        return;
+      }
+      if (event.key.toLowerCase() !== 'l') return;
+      event.preventDefault();
+      setAgentOpen(true);
+      document.querySelector<HTMLElement>('.agent-sidebar [data-agent-focus]')?.focus();
+    };
+    window.addEventListener('keydown', focusAgent, true);
+    return () => window.removeEventListener('keydown', focusAgent, true);
+  }, [settingsOpen, pendingClosePath, errorDialogOpen]);
   const [theme, setTheme] = useState<ThemeId>(() =>
     migrateLegacyThemeId(loadWorkbenchState('workbench.theme', defaultTheme.id)),
   );
@@ -238,7 +285,8 @@ export default function App(): JSX.Element {
   const [runProgramPath, setRunProgramPath] = useState('');
   const [graphVariables, setGraphVariables] = useState<GraphVariableRow[]>([]);
   const [graphOptions, setGraphOptions] = useState<GraphRunParams>({});
-  const [graphModel, setGraphModel] = useState('');
+  const replayModel = useRef<string>();
+  const [graphModel, setGraphModel] = useState<SessionModelOption>();
   const [maxParallel, setMaxParallel] = useState('');
   const [runPrompt, setRunPrompt] = useState('');
   const [sessionPrompt, setSessionPrompt] = useState('');
@@ -258,6 +306,9 @@ export default function App(): JSX.Element {
   const importedToInsight = useRef(new Set<string>());
   const t = messages[locale];
   const english = locale === 'en-US';
+  const editor =
+    activeTab?.kind === 'file' && Object.hasOwn(contents, activeTab.resource) ? activeTab.resource : undefined;
+
   const remoteCopy = remoteWorkspaceCopy(english);
   const remote = workspace?.kind === 'ssh';
   const disconnected = remote && !workspace.connected;
@@ -265,7 +316,34 @@ export default function App(): JSX.Element {
   const sessionModelOptions =
     modelRuntime === loadedModelRuntime && Array.isArray(sessionModels) ? sessionModels : [];
   const selectedModel = sessionModelOptions.find(
-    option => option.model === (runtime === 'workflow' ? graphModel : sessionModel),
+    option => option.model === (runtime === 'workflow' ? graphModel?.model : sessionModel),
+  );
+  const variables = Object.fromEntries(
+    graphVariables.filter(row => row.key.trim()).map(row => [row.key.trim(), row.value]),
+  );
+  const params: GraphRunParams = { ...graphOptions };
+  if (Object.keys(variables).length) params.variables = JSON.stringify(variables);
+  if (runPrompt.trim()) params.starting_prompt = runPrompt.trim();
+  if (graphOptions.runtime && graphModel) {
+    params.model = graphModel.model;
+    params.provider_index = graphModel.providerIndex;
+  }
+  const parsedMaxParallel = Number.parseInt(maxParallel, 10);
+
+  const chat = useAgentChat(
+    workspace,
+    editor,
+    locale,
+    reportError,
+    openChanges,
+    editor ? contents[editor] : '',
+    {
+      dirty: Object.keys(contents).some(isFileDirty) || checkingOut,
+      params,
+      label: runLabel.trim() || (editor ? fileName(editor) : ''),
+      maxParallel: parsedMaxParallel >= 1 ? parsedMaxParallel : undefined,
+    },
+    runtime,
   );
   const reviewerModel = Array.isArray(reviewerModels)
     ? reviewerModels.find(option => option.providerIndex === sessionOptions.reviewer_provider_index)
@@ -365,7 +443,7 @@ export default function App(): JSX.Element {
   }, [loadWorkspaceTree, reportError]);
   useEffect(() => {
     if (!modelRuntime || activeNavigation !== 'runs' || settingsOpen || disconnected) return;
-    const setModel = runtime === 'workflow' ? setGraphModel : setSessionModel;
+
     let cancelled = false;
     setSessionModels('loading');
     void (async () => {
@@ -374,12 +452,19 @@ export default function App(): JSX.Element {
         if (cancelled) return;
         setLoadedModelRuntime(modelRuntime);
         setSessionModels(options);
-        setModel(current => (options.some(option => option.model === current) ? current : ''));
+        if (runtime === 'workflow') {
+          const requested = replayModel.current;
+          replayModel.current = undefined;
+          setGraphModel(current => options.find(option => option.model === (requested ?? current?.model)));
+        } else setSessionModel(current => (options.some(option => option.model === current) ? current : ''));
       } catch (error) {
         if (cancelled) return;
         reportError(error, t.sessionModelsUnavailable);
         setSessionModels('unavailable');
-        setModel('');
+        if (runtime === 'workflow') {
+          replayModel.current = undefined;
+          setGraphModel(undefined);
+        } else setSessionModel('');
       }
     })();
     return () => {
@@ -888,7 +973,8 @@ export default function App(): JSX.Element {
   };
   const changeGraphOptions = (options: GraphRunParams): void => {
     if (options.runtime !== graphOptions.runtime) {
-      setGraphModel('');
+      replayModel.current = undefined;
+      setGraphModel(undefined);
       setSessionModels('loading');
     }
     setGraphOptions(options);
@@ -913,9 +999,16 @@ export default function App(): JSX.Element {
     setRuntime(engine);
     setRunProgramPath(record.workflowPath ?? '');
     setRunLabel(name);
+    delete options.provider_index;
     setGraphOptions({ ...options, runtime: engine === 'workflow' ? recipe?.engine : undefined });
     setGraphVariables(Object.entries<string>(JSON.parse(variables || '{}')).map(([key, value]) => ({ key, value })));
-    setGraphModel(model ?? recipe?.model ?? '');
+    const requested = engine === 'workflow' ? (model ?? recipe?.model) : undefined;
+    const match =
+      recipe?.engine === loadedModelRuntime
+        ? sessionModelOptions.find(option => option.model === requested)
+        : undefined;
+    replayModel.current = match ? undefined : requested;
+    setGraphModel(match);
     setMaxParallel(recipe?.parallel?.toString() ?? '');
     setRunPrompt(starting_prompt ?? '');
     setSessionRuntime(engine === 'session' ? (recipe?.engine ?? 'claude_sdk') : 'claude_sdk');
@@ -1024,17 +1117,6 @@ export default function App(): JSX.Element {
           ? programPath.slice(workspace.root.length + 1)
           : programPath;
         if (!isolated && relativeProgram) await saveFile(relativeProgram);
-        const variables = Object.fromEntries(
-          graphVariables.filter(row => row.key.trim()).map(row => [row.key.trim(), row.value]),
-        );
-        const params: GraphRunParams = { ...graphOptions };
-        if (Object.keys(variables).length) params.variables = JSON.stringify(variables);
-        if (runPrompt.trim()) params.starting_prompt = runPrompt.trim();
-        if (graphOptions.runtime && selectedModel) {
-          params.model = selectedModel.model;
-          params.provider_index = selectedModel.providerIndex;
-        }
-        const parsedMaxParallel = Number.parseInt(maxParallel, 10);
         submitted = true;
         created = await create({
           workflowId: file,
@@ -1126,6 +1208,10 @@ export default function App(): JSX.Element {
   };
   const experimentView = experimentsFullWidth && !!activeTab;
   const showSidebar = layout.sidebarVisible && !insightFromRail && !experimentView;
+  useEffect(() => {
+    if (!showSidebar || activeNavigation !== 'versions') requestChanges(0);
+    if (!showSidebar || activeNavigation !== 'runs') requestConfig(0);
+  }, [showSidebar, activeNavigation]);
   const activeRail = settingsOpen
     ? 'settings'
     : insightFromRail
@@ -1254,6 +1340,7 @@ export default function App(): JSX.Element {
             }
           }}
           checkingOut={checkingOut}
+          changesRequest={changesRequest}
           messages={t.versionPage}
           experimentMessages={t}
           openVersion={version => {
@@ -1297,6 +1384,7 @@ export default function App(): JSX.Element {
           <RunsList
             key={replay?.origin.id ?? monitoredRun?.id}
             monitoring={!!monitoredRun && !replay}
+            configRequest={configRequest}
             runs={runs}
             selectedRunId={selectedRunId}
             onSelectRun={id => openContentTab({ kind: 'run', resource: id })}
@@ -1334,7 +1422,11 @@ export default function App(): JSX.Element {
             sessionModel={selectedModel?.model ?? ''}
             sessionModels={sessionModelOptions}
             sessionModelPlaceholder={sessionModelPlaceholder}
-            onSessionModelChange={runtime === 'workflow' ? setGraphModel : setSessionModel}
+            onSessionModelChange={
+              runtime === 'workflow'
+                ? model => setGraphModel(sessionModelOptions.find(option => option.model === model))
+                : setSessionModel
+            }
             sessionSystemPrompt={sessionSystemPrompt}
             onSessionSystemPromptChange={setSessionSystemPrompt}
             sessionMaxIterations={sessionMaxIterations}
@@ -1351,6 +1443,10 @@ export default function App(): JSX.Element {
         </>
       ),
     },
+  };
+  const configureAgent = () => {
+    setAgentSettings(true);
+    setSettingsOpen(true);
   };
   const workbench = (
     <main
@@ -1378,11 +1474,31 @@ export default function App(): JSX.Element {
           <button className="icon-button" type="button" aria-label={t.forward} title={t.forward}>
             ›
           </button>
-          <button className="quick-search" type="button">
-            {t.search}
-          </button>
         </div>
+        <MagicBar
+          key={workspace?.id}
+          input={magicBar}
+          placeholder={t.magicBar}
+          locale={locale}
+          hasWorkspace={!!workspace}
+          busy={chat.status === 'working'}
+          waiting={!!chat.review}
+          open={() => setAgentOpen(true)}
+          configure={configureAgent}
+          report={reportError}
+          send={chat.send}
+        />
         <div className="topbar-actions">
+          <button
+            className="agent-toggle"
+            aria-label={t.agent}
+            aria-pressed={agentOpen}
+            aria-keyshortcuts="Control+L Meta+L"
+            title="Agent (⌘ / Ctrl + L)"
+            onClick={() => setAgentOpen(open => !open)}
+          >
+            <span aria-hidden="true">✦</span> Agent
+          </button>
           <div className="workspace-remote-actions">
             {disconnected && workspace.kind === 'ssh' && (
               <button
@@ -1840,6 +1956,43 @@ export default function App(): JSX.Element {
           )}
         </div>
       </section>
+      {agentOpen && (
+        <div className="agent-dock" style={{ width: agentWidth }}>
+          <ResizeHandle
+            direction="horizontal"
+            onResize={delta => {
+              const maxWidth = Math.min(566, window.innerWidth * 0.4);
+              const startWidth = Math.min(maxWidth, agentWidth);
+              setAgentWidth(Math.max(326, Math.min(maxWidth, startWidth - delta)));
+            }}
+          />
+          <AgentSidebar
+            chat={chat}
+            close={() => setAgentOpen(false)}
+            openChanges={openChanges}
+            openConfig={() => {
+              setInsightFromRail(false);
+              setLayout(previous => ({ ...previous, sidebarVisible: true }));
+              setRuntime('workflow');
+              setExperimentsFullWidth(false);
+              setActiveNavigation('runs');
+              requestConfig(n => n + 1);
+            }}
+            openRun={openAgentRun}
+            openRuns={() => {
+              setInsightFromRail(false);
+              setLayout(previous => ({ ...previous, sidebarVisible: true }));
+              setExperimentsFullWidth(false);
+              setActiveNavigation('runs');
+              void refreshRuns().catch(reportError);
+            }}
+            workspace={workspace}
+            english={english}
+            settingsOpen={settingsOpen}
+            configure={configureAgent}
+          />
+        </div>
+      )}
       <footer className="status-bar">
         <span className="status-live">
           <i aria-hidden="true" />
@@ -1907,6 +2060,7 @@ export default function App(): JSX.Element {
       />
       {settingsOpen && (
         <SettingsModal
+          initialAgent={agentSettings}
           theme={theme}
           typography={typography}
           locale={locale}
@@ -1917,7 +2071,10 @@ export default function App(): JSX.Element {
           onThemeChange={setTheme}
           onTypographyChange={setTypography}
           onLocaleChange={setLocale}
-          onClose={() => setSettingsOpen(false)}
+          onClose={() => {
+            setSettingsOpen(false);
+            setAgentSettings(false);
+          }}
           messages={t}
         />
       )}

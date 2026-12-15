@@ -1,3 +1,4 @@
+import { registerAgent } from './main/ideAgentIpc';
 import { app, BrowserWindow, ipcMain, nativeTheme, screen, type WebContents } from 'electron';
 import path from 'node:path';
 import sshAskpass from '../remote/ssh-askpass.sh?raw';
@@ -229,7 +230,7 @@ app.whenReady().then(() => {
     splashWindow.destroy();
   });
   workspaces.register(sender => sender === workbenchWindow?.webContents, isRemoteChooser);
-  registerExecutionBackendIpc(
+  const evidence = registerExecutionBackendIpc(
     sender => sender === workbenchWindow?.webContents,
     input => workspaces.prepareRun(input),
     () => workspaces.insightTarget(),
@@ -238,6 +239,12 @@ app.whenReady().then(() => {
     (workDir, programRef, version) => workspaces.rememberWorkflowVersion(workDir, programRef, version),
     () => workspaces.remoteEvidence(),
     id => workspaces.workflowTransfer(id),
+  );
+  registerAgent(
+    () => workbenchWindow?.webContents,
+    () => workspaces.workspace,
+    evidence,
+    workspaces,
   );
   ipcMain.handle('insight:show', (_event, path: string, bounds: InsightBounds, isDark: boolean) => {
     return showInsight(path, bounds, isDark, workspaces.insightTarget());
@@ -254,12 +261,22 @@ app.whenReady().then(() => {
   });
 });
 
-app.on('before-quit', () => {
+process.on('SIGTERM', () => app.quit());
+process.on('SIGINT', () => app.quit());
+
+let servicesStopped = false;
+app.on('before-quit', event => {
+  if (servicesStopped) return;
+  event.preventDefault();
+  if (quitting) return;
   quitting = true;
   workspaces.close();
   stopAllExecutionPolls();
-  stopExecutionBackendIfStarted();
-  stopInsightIfStarted();
+  void Promise.allSettled([stopExecutionBackendIfStarted(true), stopInsightIfStarted()]).then(results => {
+    for (const result of results) if (result.status === 'rejected') console.error(result.reason);
+    servicesStopped = true;
+    app.quit();
+  });
 });
 
 app.on('window-all-closed', () => {

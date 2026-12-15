@@ -50,6 +50,7 @@ export interface RunEvidence {
   runCreatedAt: string;
   workspaceRoot: string;
   projectIdentity?: string;
+  executionDirectory?: string;
   baselineAt: string;
   capturedAt?: string;
   outcome?: EvidenceRunOutcome;
