@@ -1,7 +1,9 @@
+import { artifactKind } from '../workbench/artifacts';
+import { recipeFor } from '../workbench/replay';
 import { useExperimentEvidence } from './useExperimentEvidence';
-import { ExperimentComparison, type ComparisonActions } from './ExperimentComparison';
+import type { ComparisonActions } from './ExperimentComparison';
 import { ExperimentSummary, OfflineTeam } from './OfflineExperiments';
-import { ExperimentScore, scoreLabel } from './ExperimentScore';
+import { ExperimentScore } from './ExperimentScore';
 import { cacheSummaries, readSummaries } from '../workbench/experimentCache';
 import { ExperimentFilters } from './ExperimentFilters';
 import { ExperimentNotes, experimentNotes, useNotesRevision, localRunTime } from './ExperimentNotes';
@@ -11,7 +13,7 @@ import type { SharedExperiment } from '../../shared/sharedExperiment';
 import type { Workspace } from '../../shared/workspace';
 import type { Messages } from '../i18n';
 import { EvidenceReport } from './EvidencePanel';
-import { acceptanceStatus } from './EvidenceTests';
+import { useLinkedExperiments } from '../workbench/linkedExperiments';
 import { CommitReference, teamEnvironment } from './SharedExperimentPanel';
 import { useReportError } from './WorkbenchErrorDialog';
 
@@ -30,7 +32,10 @@ function identity(entry: CatalogEntry) {
       : record.experiment?.state === 'committed'
         ? record.experiment.commit
         : undefined;
-  const key = 'local' in entry ? id : JSON.stringify([entry.remote, entry.record.tip]);
+  const key =
+    'local' in entry
+      ? JSON.stringify([entry.local.projectIdentity, entry.local.linkedSource, id])
+      : JSON.stringify([entry.remote, entry.record.tip]);
   // An uncommitted tree cannot establish that two reports refer to the same snapshot.
   const groupKey =
     record.sourceCommit && snapshot
@@ -48,10 +53,11 @@ async function loadCatalog(workspace: Workspace, refresh: boolean, reportError: 
   };
   const unreadable: string[] = [];
   const { id } = workspace;
+  const versions = workspace.kind === 'local' ? await window.workbench.listVersions(id, true) : undefined;
   const names =
     workspace.kind === 'ssh'
       ? await window.executionBackend.listExperimentRemotes()
-      : ((await window.workbench.listVersions(id))?.remotes?.map(remote => remote.name) ?? []);
+      : (versions?.remotes?.map(remote => remote.name) ?? []);
   for (const name of names) {
     if (refresh) await window.workbench.fetchWorkspaceVersions(id, name).catch(failure);
     const team = await window.workbench.listSharedExperiments(id, name).catch(failure);
@@ -60,16 +66,21 @@ async function loadCatalog(workspace: Workspace, refresh: boolean, reportError: 
     for (const { id, reason } of team.unreadable) unreadable.push(name + ' · ' + id.slice(0, 12) + ' · ' + reason);
   }
 
-  return { entries, unreadable, failed };
+  return { entries, unreadable, failed, projectIdentity: versions?.projectIdentity };
 }
 
 export function ExperimentCatalog({
-  runActions,
+  onCompare,
+  onDeleted,
+  active,
   scoreRevision,
   workspace,
   messages,
   open,
 }: {
+  onCompare: (entries: CatalogEntry[]) => void;
+  onDeleted: (id: string) => void;
+  active: boolean;
   scoreRevision: number;
   workspace?: Workspace;
   messages: Messages;
@@ -88,14 +99,27 @@ export function ExperimentCatalog({
   const offline = workspace?.kind === 'ssh' && !workspace.connected;
   const team = offline ? undefined : live;
   const local = offline ? cache?.records : (personal ?? cache?.records);
-  const result = (local || team) && {
-    entries: [...(local ?? []).map((local): CatalogEntry => ({ local })), ...(team?.entries ?? [])],
-    unreadable: team?.unreadable ?? [],
-  };
+  const { linked, controls } = useLinkedExperiments(
+    workspace,
+    personal,
+    team?.entries,
+    messages,
+    team?.projectIdentity,
+  );
+  const result =
+    local || team || linked.length
+      ? {
+          entries: [
+            ...[...(local ?? []), ...linked].map((local): CatalogEntry => ({ local })),
+            ...(team?.entries ?? []),
+          ],
+          unreadable: team?.unreadable ?? [],
+        }
+      : undefined;
   const lastRefresh = useRef(0);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!workspace || (workspace.kind === 'ssh' && !workspace.connected)) {
+    if (!active || !workspace || (workspace.kind === 'ssh' && !workspace.connected)) {
       setBusy(false);
       return;
     }
@@ -109,9 +133,9 @@ export function ExperimentCatalog({
       const records = await window.executionBackend.listLocalExperiments(workspace.kind === 'ssh').catch(fail);
       if (!current) return;
       if (!records && workspace.kind === 'ssh') return;
-      if (records && workspace.kind === 'local') setPersonal(records);
       const data = await loadCatalog(workspace, requested, fail);
       if (!current) return;
+      if (records && workspace.kind === 'local') setPersonal(records);
       if (workspace.kind === 'ssh' && records && !data.failed) {
         // Closing the window as soon as a score appears must leave the synced snapshot available offline.
         if (!data.unreadable.length) setCache(cacheSummaries(localStorage, workspace, records, data.entries));
@@ -130,176 +154,107 @@ export function ExperimentCatalog({
     return () => {
       current = false;
     };
-  }, [scoreRevision, workspace, refresh, reportError, messages.sharedExperiment.unreadable]);
-  const [picked, setPicked] = useState<string[]>([]);
-  const [comparing, setComparing] = useState(false);
-  const selected = picked.flatMap(key => result?.entries.filter(entry => identity(entry).key === key) ?? []);
-  const keys = selected.map(entry => identity(entry).key);
+  }, [active, scoreRevision, workspace, refresh, reportError, messages.sharedExperiment.unreadable]);
   if (!workspace) return <p className="sidebar-notice">{messages.noWorkspace}</p>;
-  const environment = workspace.kind === 'local' ? labels.local : workspace.config.container ? 'Docker' : 'SSH';
-  const source = workspace.kind === 'local' ? labels.privateSource : environment;
+  if (!result && busy) return <p className="sidebar-notice">{messages.sharedExperiment.loading}</p>;
+  const project =
+    (workspace.kind === 'ssh'
+      ? workspace.projectIdentity
+      : (team?.projectIdentity ?? personal?.find(item => item.projectIdentity)?.projectIdentity)) ??
+    team?.entries[0]?.record.notesOwner ??
+    workspace.root;
   return (
-    <>
-      <button
-        type="button"
-        className="secondary-button sidebar-button"
-        disabled={busy || (workspace.kind === 'ssh' && !workspace.connected)}
-        onClick={() => setRefresh(refresh + 1)}
-      >
-        {busy ? messages.sharedExperiment.loading : labels.refresh}
-      </button>
-      {workspace.kind === 'ssh' && !workspace.connected && <p className="sidebar-notice">{labels.offline}</p>}
+    <div className="experiment-directory">
+      {offline && <p className="sidebar-notice">{labels.offline}</p>}
       {cache && (
         <p className="sidebar-notice">
           {labels.synced} · <time dateTime={cache.syncedAt}>{localRunTime(cache.syncedAt)}</time>
         </p>
       )}
-      {offline && cache && workspace.projectIdentity && (
-        <div className="sidebar-notice">
-          <OfflineTeam cache={cache} project={workspace.projectIdentity} messages={messages} />
-        </div>
+      {offline && cache && workspace.kind === 'ssh' && workspace.projectIdentity && (
+        <OfflineTeam cache={cache} project={workspace.projectIdentity} messages={messages} />
       )}
-      {!(offline && cache?.team?.length) && result && !result.entries.length && !result.unreadable.length && (
-        <p className="sidebar-notice">{labels.empty}</p>
-      )}
-      {!!result?.entries.length && (
-        <>
-          <div className="comparison-actions">
-            <button
-              type="button"
-              className="secondary-button"
-              disabled={selected.length !== 2}
-              onClick={() => setComparing(true)}
-            >
-              {messages.comparison.title} ({selected.length}/2)
-            </button>
-            {!!selected.length && (
-              <button className="secondary-button" onClick={() => setPicked([])}>
-                {messages.comparison.clear}
-              </button>
-            )}
-          </div>
-          {comparing && selected.length === 2 && (
-            <ExperimentComparison
-              entries={selected}
-              workspace={workspace}
-              open={open}
-              messages={messages}
-              runActions={runActions}
-              close={() => setComparing(false)}
-            />
-          )}
-          <ExperimentFilters
-            labels={labels}
-            rows={result.entries.map(entry => {
-              const record = metadata(entry);
-              const { name, tags } = experimentNotes(
-                'remote' in entry ? (entry.record.notesOwner ?? workspace.id) : workspace.id,
-                record,
-                'remote' in entry ? entry.remote : undefined,
-              );
-              return {
-                entry,
-                name,
-                tags,
-                ...identity(entry),
-                timestamp: Date.parse(record.runCreatedAt),
-                workflow: record.workflowPath || labels.missing,
-                source: 'local' in entry ? source : entry.remote,
-                score: JSON.stringify(record.scoreSnapshot, (_, value) =>
-                  value && typeof value === 'object' && !Array.isArray(value)
-                    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
-                    : value,
-                ),
-                acceptance:
-                  'local' in entry && entry.local.summary?.status
-                    ? messages.evidence.testStatus[entry.local.summary.status]
-                    : record.test
-                      ? acceptanceStatus(record.test, messages.evidence)
-                      : labels.missing,
-                evaluation: record.scoreSnapshot
-                  ? record.scoreSnapshot.review === 'none'
-                    ? messages.workflowScore.rule
-                    : messages.workflowScore.review + ' · ' + messages.workflowScore[record.scoreSnapshot.review]
-                  : labels.unscored,
-              };
-            })}
+      <ExperimentFilters
+        key={project}
+        project={project}
+        workspace={workspace}
+        messages={messages}
+        open={open}
+        controls={controls}
+        onCompare={onCompare}
+        onDeleted={id => {
+          onDeleted(id);
+          setRefresh(n => n + 1);
+        }}
+        refresh={
+          <button
+            type="button"
+            className="secondary-button directory-refresh"
+            aria-label={busy ? messages.sharedExperiment.loading : labels.refresh}
+            title={labels.refresh}
+            aria-busy={busy}
+            disabled={busy || offline}
+            onClick={() => setRefresh(n => n + 1)}
           >
-            {({ entry, name, tags, snapshot, key, acceptance }) => {
-              const { scoreSnapshot, runCreatedAt, sourceCommit, standaloneLogs } = metadata(entry);
-              const local = 'local' in entry;
-              const changes = local ? entry.local.changes : entry.record.changes;
-              return (
-                <div key={key} className="comparison-pick">
-                  <input
-                    type="checkbox"
-                    aria-label={messages.comparison.title + ' · ' + name + ' · ' + (local ? source : entry.remote)}
-                    checked={keys.includes(key)}
-                    disabled={keys.length === 2 && !keys.includes(key)}
-                    onChange={event =>
-                      setPicked(event.target.checked ? [...keys, key] : keys.filter(item => item !== key))
-                    }
-                  />
-                  <button type="button" className="version-experiment-row" title={name} onClick={() => open(entry)}>
-                    <strong>{name}</strong>
-                    {tags.length > 0 && <small>#{tags.join(' #')}</small>}
-                    <small>
-                      <time dateTime={runCreatedAt} title={runCreatedAt}>
-                        {localRunTime(runCreatedAt)}
-                      </time>
-                    </small>
-                    <small>
-                      {local
-                        ? environment + ' · ' + (workspace.kind === 'local' ? labels.privateSource : workspace.root)
-                        : teamEnvironment(entry.record, messages) +
-                          ' · ' +
-                          messages.sharedExperiment.team +
-                          ' · ' +
-                          entry.remote}
-                    </small>
-                    <small className="experiment-row-status">
-                      <span>
-                        {messages.evidence.tests} · {acceptance}
-                      </span>
-                      <code title={sourceCommit}>{sourceCommit?.slice(0, 8) || labels.missing}</code>
-                    </small>
-                    {snapshot && (
-                      <small title={snapshot}>
-                        {messages.sharedExperiment.snapshot} · {snapshot.slice(0, 12)}
-                      </small>
-                    )}
-                    {scoreSnapshot && (
-                      <small title={scoreSnapshot.scoredAt}>
-                        {localRunTime(scoreSnapshot.scoredAt)} · {messages.workflowScore.review}{' '}
-                        {messages.workflowScore[scoreSnapshot.review]}
-                      </small>
-                    )}
-                    <small className="experiment-row-status">
-                      <span>{scoreLabel(scoreSnapshot, messages)}</span>
-                      <span>
-                        {labels.artifacts} ·{' '}
-                        {changes
-                          ? changes.length + (standaloneLogs?.length ?? 0)
-                          : local && entry.local.summary?.artifacts !== undefined
-                            ? entry.local.summary.artifacts
-                            : labels.missing}
-                      </span>
-                    </small>
-                  </button>
-                </div>
-              );
-            }}
-          </ExperimentFilters>
-        </>
-      )}
-      <ul className="sidebar-list">
-        {result?.unreadable.map(key => (
-          <li className="sidebar-notice" key={key}>
-            {messages.sharedExperiment.unreadable} · {key}
-          </li>
-        ))}
-      </ul>
-    </>
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M20 10a8.2 8.2 0 1 0-.8 6M20 4v6h-6" />
+            </svg>
+          </button>
+        }
+        rows={(result?.entries ?? []).map(entry => {
+          const record = metadata(entry);
+          const local = 'local' in entry;
+          const notes = experimentNotes(
+            local ? workspace.id : (entry.record.notesOwner ?? workspace.id),
+            record,
+            local ? undefined : entry.remote,
+          );
+          const changes = local ? entry.local.changes : entry.record.changes;
+          const environment = local
+            ? entry.local.executionEnvironment === 'docker'
+              ? 'Docker'
+              : entry.local.executionEnvironment === 'ssh'
+                ? 'SSH'
+                : labels.local
+            : teamEnvironment(entry.record, messages);
+          return {
+            entry,
+            ...identity(entry),
+            notes,
+            name: notes.name,
+            tags: notes.tags,
+            record,
+            changes,
+            environment,
+            timestamp: Date.parse(record.runCreatedAt),
+            workflow: record.workflowPath || '',
+            source: local
+              ? (entry.local.linkedSource ?? (workspace.kind === 'local' ? labels.privateSource : environment))
+              : entry.remote,
+            evaluation: record.scoreSnapshot
+              ? record.scoreSnapshot.review === 'none'
+                ? messages.workflowScore.rule
+                : messages.workflowScore.review + ' · ' + messages.workflowScore[record.scoreSnapshot.review]
+              : labels.unscored,
+          };
+        })}
+      />
+      {result?.unreadable.map(key => (
+        <p className="sidebar-notice" key={key}>
+          {messages.sharedExperiment.unreadable} · {key}
+        </p>
+      ))}
+    </div>
   );
 }
 
@@ -335,10 +290,14 @@ function ExperimentDetail({
   messages,
   openRun,
   scoreAction,
+  artifacts,
   onCheckout,
+  replay,
 }: {
   workspaceId: string;
   record: LocalExperiment;
+  artifacts?: boolean;
+  replay?: (original: boolean) => Promise<void>;
   messages: Messages;
   onCheckout: (runId: string, createdAt: string) => Promise<void>;
   scoreAction?: (update: boolean) => Promise<void>;
@@ -359,15 +318,34 @@ function ExperimentDetail({
   const labels = messages.sharedExperiment;
   const copyLabel = messages.versionPage.copyCommit;
   const { experiment, workflowPath, sourceCommit, runId, runCreatedAt } = record;
+  const zh = messages.experiments === '实验';
+  const [tab, setTab] = useState(artifacts ? 2 : 0);
+  const { recipe } = recipeFor(workspaceId, record);
+  const categories = ['deliverable', 'source', 'config', 'internal'] as const;
+  const headings = zh
+    ? ['业务产物', '源码与其他变更', '运行配置', '内部文件']
+    : ['Deliverables', 'Source and other changes', 'Configuration', 'Internal files'];
+  const grouped = categories.map(
+    kind => record.changes?.filter(file => artifactKind(file, record.artifacts) === kind) ?? [],
+  );
+  const tabs = zh
+    ? ['概览', '评分详情', '运行产物', '配置', '日志']
+    : ['Overview', 'Scoring', 'Artifacts', 'Configuration', 'Logs'];
+  const selectReplay = async (original: boolean) => {
+    setBusy(true);
+    try {
+      await replay?.(original);
+    } catch (error) {
+      reportError(error);
+    } finally {
+      setBusy(false);
+    }
+  };
   const { missing } = messages.catalog;
   return (
-    <article className="version-detail experiment-report">
+    <article className="version-detail experiment-report catalog-detail">
       <header className="version-detail-heading">
         <div>
-          <span>
-            {record.executionEnvironment ? messages.catalog.remote : messages.catalog.personal} ·{' '}
-            {scoreLabel(record.scoreSnapshot, messages)}
-          </span>
           <ExperimentNotes workspaceId={workspaceId} record={record} messages={messages} />
         </div>
         {openRun && (
@@ -376,63 +354,166 @@ function ExperimentDetail({
           </button>
         )}
       </header>
-      <ExperimentScore snapshot={record.scoreSnapshot} messages={messages} />
-      {scoreAction && (
-        <div className="experiment-score-actions">
-          <button className="secondary-button" disabled={busy} onClick={() => void action(false)}>
-            {messages.workflowScore.current}
+      <nav className="detail-sections">
+        {tabs.map((title, i) => (
+          <button key={i} aria-pressed={tab === i} onClick={() => setTab(i)}>
+            {title}
+            {i === 2 && record.changes ? ' · ' + record.changes.length : ''}
           </button>
-          <button className="secondary-button" disabled={busy} onClick={() => void action(true)}>
-            {messages.workflowScore.update}
-          </button>
-          {busy && <span role="status">{messages.workflowProgress.score}</span>}
-        </div>
-      )}
-      {!openRun && <p>{messages.catalog.noRun}</p>}
-      <dl className="shared-experiment-metadata">
-        <dt>{labels.run}</dt>
-        <dd>{runId}</dd>
-        <dt>{labels.runCreated}</dt>
-        <dd>{localRunTime(runCreatedAt)}</dd>
-        <dt>{labels.workflowFile}</dt>
-        <dd>{workflowPath || missing}</dd>
-        <dt>{labels.version}</dt>
-        <dd>{sourceCommit ? <CommitReference commit={sourceCommit} copyLabel={copyLabel} /> : missing}</dd>
-        <dt>{labels.snapshot}</dt>
-        <dd>
-          {experiment?.state === 'committed' ? (
-            <>
-              <CommitReference commit={experiment.commit} copyLabel={copyLabel} /> {experiment.branch}
-            </>
-          ) : experiment?.state === 'ready' ? (
-            messages.catalog.tree
-          ) : (
-            experiment?.error || missing
+        ))}
+      </nav>
+      <div className="catalog-body">
+        <div className="catalog-results">
+          {tab === 0 && (
+            <div className="experiment-kpis">
+              <span>
+                {messages.workflowScore.execution}
+                <strong>
+                  {record.outcome ? messages.runDetail.status[record.outcome] : messages.workflowScore.unavailable}
+                </strong>
+              </span>
+              <span>
+                {messages.runDetail.elapsed}
+                <strong>
+                  {record.scoreSnapshot?.durationMs == null
+                    ? '—'
+                    : (record.scoreSnapshot.durationMs / 1000).toLocaleString() + ' s'}
+                </strong>
+              </span>
+              <span>
+                Token<strong>{record.scoreSnapshot?.totalTokens?.toLocaleString() ?? '—'}</strong>
+              </span>
+              <span>
+                {headings[0]}
+                <strong>{record.changes ? grouped[0].length : '—'}</strong>
+              </span>
+            </div>
           )}
-        </dd>
-      </dl>
-      {!record.test && (
-        <p>
-          {messages.evidence.tests} · {missing}
-        </p>
-      )}
-      {!record.changes && (
-        <p>
-          {messages.evidence.files} · {missing}
-        </p>
-      )}
-      <EvidenceReport evidence={record} messages={messages} onCheckout={onCheckout} />
-      <h3>{messages.catalog.logs}</h3>
-      {record.standaloneLogs?.length ? (
-        record.standaloneLogs.map(log => (
-          <details key={log.path}>
-            <summary>{log.path}</summary>
-            <pre className="evidence-payload">{log.content}</pre>
-          </details>
-        ))
-      ) : (
-        <p>{missing}</p>
-      )}
+          {(tab === 0 || tab === 1) && (
+            <>
+              {!record.scoreSnapshot && <p>{messages.catalog.scoreMissing}</p>}
+              <ExperimentScore compact={tab === 0} snapshot={record.scoreSnapshot} messages={messages} />
+              {scoreAction && (
+                <div className="experiment-score-actions">
+                  <button className="secondary-button" disabled={busy} onClick={() => void action(false)}>
+                    {messages.workflowScore.current}
+                  </button>
+                  <button className="secondary-button" disabled={busy} onClick={() => void action(true)}>
+                    {messages.workflowScore.update}
+                  </button>
+                  {busy && <span role="status">{messages.workflowProgress.score}</span>}
+                </div>
+              )}
+            </>
+          )}
+          {(tab === 0 || tab === 2) && (
+            <>
+              <EvidenceReport
+                evidence={{
+                  ...record,
+                  changes: undefined,
+                  capturedAt: tab === 2 || record.manual ? record.capturedAt : undefined,
+                }}
+                messages={messages}
+                onCheckout={onCheckout}
+              />
+              {!record.changes && !record.manual && (
+                <p>
+                  {messages.evidence.files} · {missing}
+                </p>
+              )}
+              {record.changes?.length === 0 && <p>{messages.evidence.noChanges}</p>}
+              {grouped.map(
+                (changes, i) =>
+                  changes.length > 0 && (
+                    <details key={i} className="artifact-section" open={i === 0 || i === 1}>
+                      <summary>
+                        {headings[i]} · {changes.length}
+                      </summary>
+                      <EvidenceReport
+                        evidence={{ ...record, manual: false, capturedAt: undefined, changes }}
+                        messages={messages}
+                      />
+                    </details>
+                  ),
+              )}
+            </>
+          )}
+          {tab === 3 && (
+            <>
+              <h3>{messages.comparison.setup}</h3>
+              <p>
+                {messages.comparison.env} · {record.executionEnvironment ?? messages.catalog.local}
+              </p>
+              <p>
+                {messages.comparison.models} · {record.scoreSnapshot?.models?.join(', ') || recipe?.model || missing}
+              </p>
+              <p>
+                {messages.comparison.input} · {record.scoreSnapshot?.inputHash || missing}
+              </p>
+              {record.artifacts && <pre>{JSON.stringify(record.artifacts, null, 2)}</pre>}
+            </>
+          )}
+          {tab === 4 && !record.standaloneLogs?.length && <p>{missing}</p>}
+          {(tab === 4 || tab === 0) && !!record.standaloneLogs?.length && (
+            <section>
+              <h3>{messages.catalog.logs}</h3>
+              {record.standaloneLogs.map(log => (
+                <details key={log.path}>
+                  <summary>{log.path}</summary>
+                  <pre className="evidence-payload">{log.content}</pre>
+                </details>
+              ))}
+            </section>
+          )}
+        </div>
+        <aside>
+          {recipe?.origin && (
+            <p title={recipe.origin.id}>
+              {zh ? '来源实验' : 'Based on'} · {recipe.origin.name}
+            </p>
+          )}
+          {replay && (
+            <div className="experiment-replay">
+              <button
+                className="secondary-button"
+                disabled={busy || !sourceCommit}
+                onClick={() => void selectReplay(true)}
+              >
+                {zh ? '复现实验' : 'Reproduce'}
+              </button>
+              <button className="secondary-button" disabled={busy} onClick={() => void selectReplay(false)}>
+                {zh ? '基于此实验运行' : 'Run with changes'}
+              </button>
+            </div>
+          )}
+
+          <dl className="shared-experiment-metadata">
+            <dt>{messages.comparison.env}</dt>
+            <dd>{record.executionEnvironment?.toUpperCase() ?? messages.catalog.local}</dd>
+            <dt>{labels.runCreated}</dt>
+            <dd>{localRunTime(runCreatedAt)}</dd>
+            <dt>{labels.workflowFile}</dt>
+            <dd>{workflowPath || missing}</dd>
+            <dt>{labels.version}</dt>
+            <dd>{sourceCommit ? <CommitReference commit={sourceCommit} copyLabel={copyLabel} /> : missing}</dd>
+            <dt>{labels.snapshot}</dt>
+            <dd>
+              {experiment?.state === 'committed' ? (
+                <>
+                  <CommitReference commit={experiment.commit} copyLabel={copyLabel} /> {experiment.branch}
+                </>
+              ) : experiment?.state === 'ready' ? (
+                messages.catalog.tree
+              ) : (
+                experiment?.error || missing
+              )}
+            </dd>
+            <dt>{labels.run}</dt>
+            <dd>{runId}</dd>
+          </dl>
+        </aside>
+      </div>
     </article>
   );
 }

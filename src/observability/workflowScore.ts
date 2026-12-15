@@ -15,6 +15,8 @@ interface ExportFile {
     computedAt: string;
     status: string;
     framework: {
+      coverage?: number;
+      veto?: { triggered: boolean } | null;
       totalScore: number | null;
       weightsUsed: Record<string, number>;
       profile?: { id: string; name: string } | null;
@@ -82,6 +84,16 @@ export function parseWorkflowScore(data: unknown, runId: string, count: number):
     runId,
     computedAt: card.computedAt,
     total: percent(card.framework.totalScore),
+    coverage:
+      typeof card.framework.coverage === 'number' && card.framework.coverage >= 0 && card.framework.coverage <= 1
+        ? card.framework.coverage
+        : undefined,
+    vetoed:
+      card.framework.veto === null
+        ? false
+        : typeof card.framework.veto?.triggered === 'boolean'
+          ? card.framework.veto.triggered
+          : undefined,
     dimensions: ['D1', 'D2', 'D3', 'D4', 'D5', 'D6'].map(id => {
       const d = card.dimensions.find(item => item.dimensionId === id);
       const score = percent(d?.score ?? null);
@@ -148,6 +160,8 @@ export function snapshotWorkflowScore(
     runCreatedAt: run.created_at,
     scoredAt: score.computedAt,
     total: score.total,
+    coverage: score.coverage,
+    vetoed: score.vetoed,
     dimensions: score.dimensions.map(({ id, status, score }) => ({ id, status, score })),
     review: score.review,
     reviewer: score.reviewer,

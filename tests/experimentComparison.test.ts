@@ -35,3 +35,14 @@ test('reports a signed score difference only for matching, verifiable score sett
   assert.equal(scoreDifference(undefined, next), undefined);
   assert.equal(scoreDifference(score, { ...next, review: 'partial' }), undefined);
 });
+
+import { comparability } from '../src/shared/experimentComparison';
+test('only verified inputs, models and environment allow directional conclusions', () => {
+  const a = { ...score, inputHash: 'a'.repeat(64), models: ['a', 'b'] };
+  assert.equal(comparability(a, { ...a, models: ['b', 'a'] }, 'ssh', 'ssh'), 'direct');
+  assert.equal(comparability(a, a), 'reference');
+  assert.equal(comparability(a, a, 'local', 'ssh'), 'reference');
+  assert.equal(comparability(a, { ...a, inputHash: undefined }, 'local', 'local'), 'reference');
+  assert.equal(comparability(a, { ...a, models: ['a'] }, 'local', 'local'), 'reference');
+  assert.equal(comparability(a, undefined), 'incompatible');
+});

@@ -23,10 +23,6 @@ export function ExperimentSummary({ record, messages }: { record: LocalExperimen
           : record.snapshotTree || messages.catalog.missing}
       </p>
       <p>
-        {messages.evidence.tests} ·{' '}
-        {record.summary.status ? messages.evidence.testStatus[record.summary.status] : messages.catalog.missing}
-      </p>
-      <p>
         {messages.catalog.artifacts} · {record.summary.artifacts ?? messages.catalog.missing}
       </p>
       <ExperimentScore snapshot={record.scoreSnapshot} messages={messages} />
@@ -67,9 +63,6 @@ export function OfflineTeam({
         </p>
         <p>
           {messages.sharedExperiment.snapshot} · {row.snapshotCommit}
-        </p>
-        <p>
-          {messages.evidence.tests} · {messages.evidence.testStatus[row.status]}
         </p>
         <p>
           {messages.catalog.artifacts} · {row.artifacts}

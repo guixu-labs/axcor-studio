@@ -1,3 +1,4 @@
+import { experimentDiff } from '../experimentDiff';
 import { readWorkflowScore, snapshotWorkflowScore } from '../observability/workflowScore';
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import path from 'node:path';
@@ -81,6 +82,22 @@ export function registerExecutionBackendIpc(
       throw new Error('Invalid workspace caller.');
     }
   };
+  ipcMain.handle('workspace:experiment-diff', async (event, id: string, request) => {
+    guard(event);
+    workflowTransfer(id);
+    const host = isRemoteBackend() ? remoteEvidence() : undefined;
+    const root = host ? host.git : experimentWorkspace();
+    const result = await experimentDiff(root, request, () =>
+      host ? host.list(true) : evidence.listExperiments(experimentWorkspace()),
+    );
+    workflowTransfer(id);
+    return result;
+  });
+  ipcMain.handle('execution:delete-local-experiment', async (event, id: string, experimentId: string) => {
+    guard(event);
+    workflowTransfer(id);
+    return evidence.deleteLocalExperiment(experimentWorkspace(), experimentId);
+  });
   ipcMain.handle('execution:list-local-experiments', (event, summariesOnly = false) => {
     guard(event);
     if (isRemoteBackend()) return remoteEvidence().list(summariesOnly);

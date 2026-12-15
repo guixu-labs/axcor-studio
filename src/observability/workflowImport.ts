@@ -94,6 +94,12 @@ async function insight<T>(url: string, signal: AbortSignal, dirPath?: string): P
   return body;
 }
 
+// Graph exports pending nodes and attempts that never created a session as synthetic members.
+// Keep them in the identity check, but only real sessions can supply transcripts.
+function requiresTranscript(id: string, sessionId: string | null | undefined) {
+  return sessionId !== null || !/^m[a-f0-9]{24}$/.test(id);
+}
+
 function sessionRefs(detail: Detail) {
   return detail.viewModel.nodes
     .flatMap(node => [
@@ -115,7 +121,7 @@ export async function stillImported(value: Imported, url: string, workspace: Abo
   if (!response.ok) throw new Error('核对 Insight 导入失败 HTTP ' + response.status);
   const detail = (await response.json()) as Detail;
   signal.throwIfAborted();
-  const refs = sessionRefs(detail);
+  const refs = sessionRefs(detail).filter(r => requiresTranscript(r.memberId, r.sessionId));
   return (
     detail.run.runId === value.runId &&
     detail.run.kind === 'run' &&
@@ -246,15 +252,16 @@ export async function importWorkflow(
     )
       throw new Error(mismatch);
     const available = refs.filter(r => r.sessionId && r.session?.taskId === r.sessionId && r.session.turns > 0);
+    const required = members.filter(m => requiresTranscript(m.id, m.sessionId));
     const complete =
       manifest.data?.exportDataComplete === true &&
-      members.length > 0 &&
-      members.every(m => m.sessionId && transcripts.has(m.sessionId)) &&
+      required.length > 0 &&
+      required.every(m => m.sessionId && transcripts.has(m.sessionId)) &&
       result.failed === 0 &&
       result.missingFile === 0 &&
-      result.total === new Set(members.map(m => m.sessionId)).size &&
+      result.total === new Set(required.map(m => m.sessionId)).size &&
       result.imported + result.existing === result.total &&
-      available.length === members.length;
+      available.length === required.length;
     return {
       runId,
       run,

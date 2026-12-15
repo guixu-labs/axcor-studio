@@ -85,6 +85,10 @@ const testStartupCode = /(?:^| )(EACCES|EAGAIN|EINVAL|EIO|EISDIR|EMFILE|ENFILE|E
 
 // The report crosses a Git trust boundary. Rebuild the public fields on both export and import.
 function publicScore(value: ScoreSnapshot, runId: string, runCreatedAt: string): ScoreSnapshot {
+  requireReport(
+    value?.coverage === undefined || (Number.isFinite(value.coverage) && value.coverage >= 0 && value.coverage <= 1),
+  );
+  requireReport(value?.vetoed === undefined || typeof value.vetoed === 'boolean');
   const percent = (n: number) => Number.isFinite(n) && n >= 0 && n <= 100;
   const label = (s: unknown) => textWithin(s, 512) && !/[\r\n\0]/.test(s);
   requireReport(value?.runId === runId && value.runCreatedAt === runCreatedAt && percent(value.total));
@@ -114,6 +118,8 @@ function publicScore(value: ScoreSnapshot, runId: string, runCreatedAt: string):
     runId,
     runCreatedAt,
     total,
+    coverage: value.coverage,
+    vetoed: value.vetoed,
     scoredAt,
     dimensions,
     review,
@@ -139,6 +145,23 @@ function readReport(raw: string, expectedId: string): SharedExperimentReport {
   requireReport(data?.schemaVersion === 1 && typeof data.id === 'string' && experimentId.test(data.id));
   const id = data.id;
   const { executionEnvironment } = data;
+  const notes = data.publicNotes;
+  const rules = data.artifacts;
+  if (notes !== undefined) {
+    requireReport(
+      notes && textWithin(notes.name, 2048) && textWithin(notes.purpose, 8192) && textWithin(notes.explanation, 8192),
+    );
+    requireReport(['pending', 'recommend', 'improve', 'reject'].includes(notes.conclusion));
+    requireReport(Array.isArray(notes.tags) && notes.tags.length <= 100 && notes.tags.every(t => textWithin(t, 512)));
+  }
+  if (rules !== undefined) {
+    requireReport(
+      rules &&
+        [rules.include, rules.exclude].every(
+          a => Array.isArray(a) && a.length <= 64 && a.every(s => textWithin(s, 1024)),
+        ),
+    );
+  }
   requireReport(executionEnvironment === undefined || ['local', 'ssh', 'docker'].includes(executionEnvironment));
   requireReport(id === expectedId || id.slice(0, shortIdLength) === expectedId);
   const { snapshotCommit, sourceCommit, workflowPath, runId, runCreatedAt, outcome, test, standaloneLogs } = data;
@@ -176,6 +199,16 @@ function readReport(raw: string, expectedId: string): SharedExperimentReport {
     id,
     snapshotCommit,
     sourceCommit,
+    ...(notes && {
+      publicNotes: {
+        name: notes.name,
+        purpose: notes.purpose,
+        conclusion: notes.conclusion,
+        explanation: notes.explanation,
+        tags: notes.tags,
+      },
+    }),
+    ...(rules && { artifacts: { include: rules.include, exclude: rules.exclude } }),
     ...(executionEnvironment && { executionEnvironment }),
     ...(workflowPath !== undefined && { workflowPath }),
     runId,
@@ -487,7 +520,7 @@ export async function previewSharedExperiment(
   workflowPath?: string,
   confirmation?: ExperimentShareConfirmation,
 ): Promise<ExperimentSharePreview> {
-  if (evidence.experiment?.state !== 'committed' || !evidence.outcome || !evidence.test) {
+  if (evidence.experiment?.state !== 'committed' || !evidence.outcome) {
     throw new Error('Save the local experiment before sharing it.');
   }
   const snapshotCommit = evidence.experiment.commit;
@@ -507,7 +540,7 @@ export async function previewSharedExperiment(
       runCreatedAt: evidence.runCreatedAt,
       outcome: evidence.outcome,
       scoreSnapshot: evidence.scoreSnapshot,
-      test: evidence.test,
+      test: { status: 'not-run', reason: 'unconfigured' },
       standaloneLogs: [],
     }),
     id,
@@ -565,7 +598,15 @@ export async function publishSharedExperiment(
   }
   const standaloneLogs = preview.optionalLogs.filter(log => confirmation.logs.includes(log.path));
   if (standaloneLogs.length !== confirmation.logs.length) throw new Error('Invalid selection of standalone logs.');
-  const report = readReport(JSON.stringify({ ...preview.report, standaloneLogs }), preview.report.id);
+  const report = readReport(
+    JSON.stringify({
+      ...preview.report,
+      standaloneLogs,
+      publicNotes: confirmation.publicNotes,
+      artifacts: confirmation.artifacts,
+    }),
+    preview.report.id,
+  );
   const ref = 'refs/heads/' + branchPrefix + report.id.slice(0, shortIdLength);
   const reconcile = async (): Promise<boolean> => {
     let tip: string;

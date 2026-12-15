@@ -1,3 +1,4 @@
+import { customRunName, readArtifactRules } from '../shared/artifactRules';
 import { listProjectGitRemotes } from '../workflowCheckout';
 import { previewSharedExperiment, confirmSharedExperiment } from '../sharedExperiments';
 import type { ExperimentShareConfirmation } from '../shared/sharedExperiment';
@@ -141,15 +142,18 @@ export class RemoteEvidence {
     let run: Run;
     let directory: string | null | undefined;
     let program: string | undefined;
+    let runName: string | undefined;
     if (isSessionRun(runId)) {
       const session = await getSessionRunDetails(runId);
       run = mapSession(session);
       directory = session.project_dir;
+      runName = customRunName(session.name);
     } else {
       const detail = await getWorkflowRunDetails(runId);
       run = mapRun(detail.run);
       directory = detail.run.work_dir;
       program = detail.run.program_ref;
+      runName = customRunName(detail.run.label, program);
     }
     if (directory !== this.root || run.id !== runId || run.createdAt !== runCreatedAt) {
       throw new Error('Controller run does not belong to this workspace.');
@@ -158,6 +162,7 @@ export class RemoteEvidence {
       runId,
       runCreatedAt,
       status: run.status,
+      runName,
       workflowPath: run.workflowVersion?.path ?? program,
       sourceCommit: run.workflowVersion?.commit,
     });
@@ -170,7 +175,7 @@ export class RemoteEvidence {
     if (workflow && !input.programPath) throw new Error('A workflow file is required.');
     const checkout = await this.request<Checkout>('prepare', {
       path: workflow ? input.programPath : undefined,
-      command: input.evidence?.testCommand.trim() ?? '',
+      runName: customRunName(input.label, input.programPath),
     });
     const { token, directory, source } = checkout;
     const isolated: CreateRunInput = { ...input, workspacePath: directory, programPath: undefined };
@@ -189,6 +194,8 @@ export class RemoteEvidence {
         const config = parse(checkout.program ?? '', { schema: 'core', merge: true });
         if (![undefined, null, '', '.'].includes(config?.work_dir))
           throw new Error('Isolated workflow work_dir must be empty or ".".');
+        const artifacts = readArtifactRules(checkout.program ?? '');
+        if (artifacts) await this.request('configure', { token, artifacts });
         isolated.programPath = path.posix.join(directory, input.programPath);
         await remember(directory, isolated.programPath, version);
       }

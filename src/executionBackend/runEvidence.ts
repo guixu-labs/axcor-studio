@@ -1,5 +1,5 @@
+import { customRunName, readArtifactRules } from '../shared/artifactRules';
 import { projectIdentity } from '../experimentProject';
-import { spawn } from 'node:child_process';
 import type { ScoreSnapshot } from '../shared/workflowScore';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -18,12 +18,7 @@ import {
   RUN_EVIDENCE_WORKTREES,
   type GitWorktree,
 } from '../workflowCheckout';
-import {
-  EVIDENCE_DIRTY_WORKSPACE,
-  type EvidenceTest,
-  type LocalExperiment,
-  type RunEvidence,
-} from '../shared/runEvidence';
+import { EVIDENCE_DIRTY_WORKSPACE, type LocalExperiment, type RunEvidence } from '../shared/runEvidence';
 import {
   ExecutionBackendApiError,
   mapRun,
@@ -40,77 +35,17 @@ import {
 import type { ExperimentLog, ExperimentShareConfirmation, SharedExperimentReport } from '../shared/sharedExperiment';
 import { compareSnapshots, snapshotWorkspace, type FileState, type Snapshot } from './evidenceSnapshot';
 
-const testTimeLimit = 5 * 60 * 1000;
-const outputLimit = 64 * 1024;
-
-function terminateTest(pid: number): void {
-  if (process.platform === 'win32') {
-    const taskkill = spawn('taskkill', ['/pid', String(pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' });
-    taskkill.on('error', () => {});
-    return;
-  }
-  try {
-    process.kill(-pid, 'SIGKILL');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') console.error('[evidence] test termination failed', error);
-  }
-}
-
-function runTest(command: string, cwd: string, signal: AbortSignal, timeoutMs: number): Promise<EvidenceTest> {
-  if (signal.aborted) return Promise.resolve({ status: 'not-run', reason: 'start-failed' });
-  return new Promise(resolve => {
-    const child = spawn(command, { cwd, shell: true, detached: process.platform !== 'win32', windowsHide: true });
-    let output = Buffer.alloc(0);
-    let truncated = false;
-    let timedOut = false;
-    const collect = (chunk: Buffer): void => {
-      const remaining = outputLimit - output.length;
-      truncated ||= chunk.length > remaining;
-      if (remaining > 0) output = Buffer.concat([output, chunk.subarray(0, remaining)]);
-    };
-    child.stdout.on('data', collect);
-    child.stderr.on('data', collect);
-    child.stdin.end();
-    const stop = (): void => {
-      if (child.pid) terminateTest(child.pid);
-      child.stdout.destroy();
-      child.stderr.destroy();
-    };
-    signal.addEventListener('abort', stop, { once: true });
-    const timer = setTimeout(() => {
-      timedOut = true;
-      stop();
-    }, timeoutMs);
-    child.once('error', error =>
-      resolve({ status: 'not-run', reason: 'start-failed', detail: (error as NodeJS.ErrnoException).code }),
-    );
-    child.once('close', (exitCode, exitSignal) => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', stop);
-      const interrupted = timedOut || signal.aborted || exitSignal !== null;
-      resolve({
-        status: interrupted ? 'interrupted' : exitCode === 0 ? 'passed' : 'failed',
-        command,
-        output: output.toString('utf8'),
-        truncated,
-        exitCode,
-        signal: exitSignal,
-        timedOut,
-      });
-    });
-  });
-}
-
 type ReadRun = (id: string) => Promise<BackendRunDetailResponse | undefined>;
 type ReadSession = (id: string) => Promise<BackendSessionRecord | undefined>;
 type Submit = (input: CreateRunInput, accepted: (runId: string) => void, version: WorkflowVersion) => Promise<Run>;
 
 interface Capture {
+  artifacts?: RunEvidence['artifacts'];
+  runName?: string;
   root: string;
   directory: string;
   baselineAt: string;
   before: Snapshot;
-  command: string;
   worktree?: GitWorktree;
   baseCommit?: string;
   workflowPath?: string;
@@ -146,7 +81,6 @@ export class RunEvidenceCollector {
     private readonly reports: string,
     private readonly readRun: ReadRun,
     private readonly pollMs = 1000,
-    private readonly testTimeoutMs = testTimeLimit,
   ) {}
 
   async start(input: CreateRunInput, submit: Submit, readSession?: ReadSession): Promise<Run> {
@@ -174,16 +108,17 @@ export class RunEvidenceCollector {
         directory,
         before,
         baselineAt: new Date().toISOString(),
-        command: input.evidence.testCommand.trim(),
         worktree: checkout.worktree,
         baseCommit: checkout.version.commit,
         workflowPath: checkout.version.path,
+        runName: customRunName(input.label, input.programPath),
+        artifacts: program?.artifacts,
       };
       this.stop.signal.throwIfAborted();
       submitted = true;
       try {
         const run = await submit(
-          { ...input, workspacePath: directory, programPath: program },
+          { ...input, workspacePath: directory, programPath: program?.path },
           id => {
             acceptedId = id;
           },
@@ -212,7 +147,7 @@ export class RunEvidenceCollector {
     }
   }
 
-  private async exclusiveProgram(file: string | undefined, directory: string, before: Snapshot): Promise<string> {
+  private async exclusiveProgram(file: string | undefined, directory: string, before: Snapshot) {
     const relative = path.relative(directory, file ?? directory);
     if (!before.has(relative.split(path.sep).join('/'))) {
       throw new Error('The workflow file must be inside the exclusive workspace.');
@@ -221,13 +156,14 @@ export class RunEvidenceCollector {
     if ((await fs.stat(program)).size > 2 * 1024 * 1024) {
       throw new Error('The workflow file exceeds the 2 MiB evidence validation limit.');
     }
-    const config = parse(await fs.readFile(program, 'utf8'), { schema: 'core', merge: true }) as {
+    const text = await fs.readFile(program, 'utf8');
+    const config = parse(text, { schema: 'core', merge: true }) as {
       work_dir?: unknown;
     } | null;
     if (config?.work_dir != null && config.work_dir !== '' && config.work_dir !== '.') {
       throw new Error('Exclusive evidence requires the workflow work_dir to be empty or ".".');
     }
-    return program;
+    return { path: program, artifacts: readArtifactRules(text) };
   }
 
   private async recoverSession(capture: Capture, id: string, readSession: ReadSession): Promise<void> {
@@ -310,7 +246,7 @@ export class RunEvidenceCollector {
     return scoped;
   }
 
-  // Separate writes keep a concurrent acceptance capture or Git commit from rolling a score back.
+  // Separate writes keep a concurrent capture or Git commit from rolling a score back.
   async saveScore(root: string, score: ScoreSnapshot, replace: boolean, experimentId?: string) {
     const selected =
       experimentId === undefined
@@ -429,6 +365,7 @@ export class RunEvidenceCollector {
       baselineAt: runCreatedAt,
       capturedAt: new Date().toISOString(),
       workflowPath: workflowVersion?.path ?? graph?.program_ref,
+      runName: customRunName(graph?.label ?? session?.name, graph?.program_ref),
       sourceCommit: workflowVersion?.commit,
     };
     await this.save(experimentId, evidence);
@@ -509,6 +446,25 @@ export class RunEvidenceCollector {
       records.push(await this.withScore(experimentId, entry));
     }
     return records;
+  }
+
+  async deleteLocalExperiment(root: string, id: string) {
+    if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) throw new Error('Invalid experiment.');
+    if (this.savingExperiments.has(id) || this.active.has(id) || this.manualSaves.has(id))
+      throw new Error('The experiment is being saved.');
+    this.savingExperiments.add(id);
+    try {
+      const record = (await this.listExperiments(root)).find(item => item.experimentId === id);
+      if (!record || record.executionEnvironment) throw new Error('Local experiment not found.');
+      if (record.retryable) throw new Error('Finish recovering the experiment before deleting it.');
+      // Only discard Studio-owned files and private refs. Keep branches, remote copies and Controller history.
+      await fs.rm(path.join(this.reports, id + '.json'));
+      await fs.rm(path.join(this.reports, id + '.score'), { force: true });
+      await fs.rm(path.join(this.reports, id + '.retry.json'), { force: true });
+      if (record.experiment?.state === 'ready') await releaseExperimentTree(root, id);
+    } finally {
+      this.savingExperiments.delete(id);
+    }
   }
 
   private async selectedExperiment(root: string, runId: string, createdAt: string, id: string) {
@@ -643,7 +599,6 @@ export class RunEvidenceCollector {
               ...evidence,
               state: 'incomplete',
               error: 'The controller did not confirm the exclusive workspace for this run.',
-              test: { status: 'not-run', reason: 'capture-failed' },
             });
             return;
           }
@@ -704,6 +659,8 @@ export class RunEvidenceCollector {
       ...pending,
       experimentId: key,
       sourceCommit: capture.baseCommit,
+      ...(capture.runName && { runName: capture.runName }),
+      ...(capture.artifacts && { artifacts: capture.artifacts }),
       state: 'incomplete',
       retryable: true,
       outcome,
@@ -719,44 +676,17 @@ export class RunEvidenceCollector {
       await fs.rename(file + '.tmp', file);
     };
     try {
-      if (!evidence.changes) {
-        const after = await snapshotWorkspace(capture.directory);
+      // If Git cannot retain the tree, retry both reads together using the original baseline.
+      // Legacy checkpoints with captured changes have already discarded their baseline.
+      const after = evidence.changes ? undefined : await snapshotWorkspace(capture.directory);
+      if (capture.worktree && capture.baseCommit && !evidence.snapshotTree)
+        evidence.snapshotTree = await retainExperimentTree(capture.worktree, key, capture.baseCommit);
+      if (after) {
         evidence.capturedAt = new Date().toISOString();
         evidence.changes = compareSnapshots(capture.before, after);
       }
-      if (!evidence.test || (evidence.test.status === 'not-run' && evidence.test.reason === 'capture-failed')) {
-        if (!capture.command) evidence.test = { status: 'not-run', reason: 'unconfigured' };
-        else if (outcome !== 'completed') evidence.test = { status: 'not-run', reason: 'run-not-completed' };
-        else {
-          // If the app exits during acceptance, never execute the command a second time.
-          evidence.test = {
-            status: 'interrupted',
-            command: capture.command,
-            output: '',
-            truncated: false,
-            timedOut: false,
-            signal: null,
-            exitCode: null,
-          };
-          await checkpoint().catch(error => {
-            delete evidence.test;
-            throw error;
-          });
-          evidence.test = await runTest(
-            capture.command,
-            capture.directory,
-            this.stop.signal,
-            this.testTimeoutMs,
-          ).catch((error): EvidenceTest => ({
-            status: 'not-run',
-            reason: 'start-failed',
-            detail: (error as NodeJS.ErrnoException).code,
-          }));
-        }
-      }
       await checkpoint();
       if (capture.worktree && capture.baseCommit) {
-        evidence.snapshotTree = await retainExperimentTree(capture.worktree, key, capture.baseCommit);
         evidence.standaloneLogs = await collectStandaloneLogs(capture.worktree.directory).catch(error => {
           console.error('[evidence] could not collect optional standalone logs', error);
           return [];
@@ -776,7 +706,6 @@ export class RunEvidenceCollector {
       evidence.retryable = true;
       evidence.error = error instanceof Error ? error.message : String(error);
       evidence.experiment = { state: 'unavailable', error: evidence.error };
-      if (!evidence.changes) evidence.test = { status: 'not-run', reason: 'capture-failed' };
       try {
         await checkpoint();
         this.failedCaptures.delete(key);

@@ -24,39 +24,26 @@ function commitFixture(source: string): string {
 }
 
 const scenarios = [
-  {
-    id: 'pass',
-    outcome: 'completed',
-    command: [
-      "const fs = require('node:fs')",
-      "fs.writeFileSync('acceptance.txt', 'verified')",
-      "fs.writeFileSync('private.ignore', 'ignored')",
-      "console.log('verified')",
-    ].join(';'),
-    status: 'passed',
-  },
-  { id: 'fail', outcome: 'completed', command: "console.error('broken');process.exit(2)", status: 'failed' },
-  { id: 'timeout', outcome: 'completed', command: 'setInterval(() => {}, 100)', status: 'interrupted' },
-  { id: 'no-command', outcome: 'completed', command: '', status: 'not-run' },
-  { id: 'run-failed', outcome: 'failed', command: 'process.exit(2)', status: 'not-run' },
-  { id: 'run-stopped', outcome: 'stopped', command: 'process.exit(2)', status: 'not-run' },
+  { id: 'pass', outcome: 'completed' },
+  { id: 'fail', outcome: 'failed' },
+  { id: 'run-stopped', outcome: 'stopped' },
 ] as const;
 
-test('captures isolated changes and distinguishes test results for each run', async t => {
+test('captures terminal isolated runs without running legacy commands', async t => {
   const base = await fs.mkdtemp(path.join(os.tmpdir(), 'evidence-test-'));
   const root = await fs.realpath(base);
   const source = path.join(root, 'source');
   const reports = path.join(root, 'reports');
   const workspaces = new Set<string>();
   const runDetails = new Map<string, BackendRunDetailResponse>();
-  const collector = new RunEvidenceCollector(reports, async id => runDetails.get(id), 10, 450);
+  const collector = new RunEvidenceCollector(reports, async id => runDetails.get(id), 10);
   t.after(async () => {
     collector.close();
     await Promise.all([...workspaces, root].map(directory => fs.rm(directory, { recursive: true, force: true })));
   });
 
   await fs.mkdir(source);
-  const baseline = 'work_dir: .\nbaseline: true\n';
+  const baseline = 'artifacts: { include: ["output/**"] }\nwork_dir: .\nbaseline: true\n';
   await fs.writeFile(path.join(source, 'workflow.yaml'), baseline);
   await fs.writeFile(path.join(source, 'removed.txt'), 'delete me\n');
   await fs.writeFile(path.join(source, '.gitignore'), '*.ignore\n');
@@ -70,7 +57,7 @@ test('captures isolated changes and distinguishes test results for each run', as
         workflowId: 'workflow.yaml',
         programPath: 'workflow.yaml',
         workspacePath: source,
-        evidence: { testCommand: '' },
+        evidence: {},
       },
       async () => assert.fail('An isolated run must not silently discard drafts.'),
     ),
@@ -91,14 +78,14 @@ test('captures isolated changes and distinguishes test results for each run', as
   }
 
   for (const scenario of scenarios) {
-    const testCommand = scenario.command ? `${JSON.stringify(process.execPath)} -e "${scenario.command}"` : '';
     await collector.start(
       {
         runtime: 'workflow',
         workflowId: 'workflow.yaml',
         programPath: 'workflow.yaml',
         workspacePath: source,
-        evidence: { testCommand },
+        label: 'First trial',
+        evidence: { testCommand: 'echo unsafe > acceptance.txt' } as unknown as Record<string, never>,
       },
       async (input, accepted) => {
         const directory = input.workspacePath!;
@@ -148,13 +135,9 @@ test('captures isolated changes and distinguishes test results for each run', as
     );
     assert.equal(evidence.changes?.[0].omitted, 'binary');
     assert.ok(evidence.changes?.[2].diff?.includes(`-baseline: true\n+${scenario.id}\n`));
-    assert.equal(evidence.test?.status, scenario.status);
-    if (evidence.test?.status === 'passed') assert.equal(evidence.test.output.trim(), 'verified');
-    if (evidence.test?.status === 'failed') assert.equal(evidence.test.exitCode, 2);
-    if (evidence.test?.status === 'interrupted') assert.equal(evidence.test.timedOut, true);
-    if (evidence.test?.status === 'not-run') {
-      assert.equal(evidence.test.reason, scenario.command ? 'run-not-completed' : 'unconfigured');
-    }
+    assert.equal(evidence.test, undefined);
+    assert.deepEqual(evidence.artifacts, { include: ['output/**'], exclude: [] });
+    assert.equal(evidence.runName, 'First trial');
   }
 
   assert.equal(workspaces.size, scenarios.length);
@@ -165,7 +148,7 @@ test('captures isolated changes and distinguishes test results for each run', as
         workflowId: 'unsafe.yaml',
         programPath: 'unsafe.yaml',
         workspacePath: source,
-        evidence: { testCommand: '' },
+        evidence: {},
       },
       async () => {
         throw new Error('The workflow must not be submitted.');
@@ -186,8 +169,6 @@ test('captures isolated changes and distinguishes test results for each run', as
   assert.equal(git(source, 'branch', '--list').split('\n').length, 1);
   git(source, 'gc', '--prune=now');
   const restarted = new RunEvidenceCollector(reports, async () => undefined);
-  assert.equal((await restarted.read(source, 'pass', created))?.test?.status, 'passed');
-  assert.equal((await restarted.read(source, 'fail', created))?.test?.status, 'failed');
   assert.equal(await restarted.read(root, 'pass', created), undefined);
   assert.equal(await restarted.read(source, 'pass', '2026-12-02T10:00:00.000Z'), undefined);
   assert.equal((await restarted.read(source, 'pass', created))?.experiment?.state, 'ready');
@@ -199,7 +180,7 @@ test('captures isolated changes and distinguishes test results for each run', as
     assert.equal(report.sourceCommit, commit);
     assert.ok(report.snapshotTree);
     assert.equal(git(source, 'show', report.snapshotTree + ':workflow.yaml'), id);
-    if (id === 'pass') assert.equal(git(source, 'show', report.snapshotTree + ':acceptance.txt'), 'verified');
+    assert.doesNotMatch(git(source, 'ls-tree', '--name-only', report.snapshotTree), /acceptance.txt/);
   }
   assert.equal(ids.size, scenarios.length);
   const bare = path.join(root, 'published.git');
@@ -234,11 +215,10 @@ test('captures isolated changes and distinguishes test results for each run', as
   assert.equal(experiment?.state, 'committed');
   const records = await restarted.listExperiments(source);
   assert.equal(records.find(record => record.runId === 'pass')?.sourceCommit, commit);
-  assert.equal(records.find(record => record.runId === 'fail')?.test?.status, 'failed');
+  assert.equal(records.find(record => record.runId === 'fail')?.outcome, 'failed');
   assert.deepEqual(await restarted.listExperiments(root), []);
   assert.equal(git(source, 'rev-parse', experiment.branch + '^'), commit);
   assert.equal(git(source, 'show', experiment.branch + ':workflow.yaml'), 'pass');
-  assert.equal(git(source, 'show', experiment.branch + ':acceptance.txt'), 'verified');
   const tree = git(source, 'ls-tree', '-r', '--name-only', experiment.branch).split('\n');
   assert.ok(tree.includes('added.bin'));
   assert.ok(!tree.includes('removed.txt'));
@@ -247,6 +227,10 @@ test('captures isolated changes and distinguishes test results for each run', as
   assert.equal(git(source, 'rev-parse', 'HEAD'), commit);
   assert.equal(git(source, 'status', '--porcelain'), '');
   assert.deepEqual((await restarted.commitExperiment(source, 'pass', created, 'Retry')).experiment, experiment);
+  await assert.rejects(restarted.deleteLocalExperiment(root, saved.experimentId!), /not found/);
+  await restarted.deleteLocalExperiment(source, saved.experimentId!);
+  assert.equal(await restarted.read(source, 'pass', created), undefined);
+  assert.equal(git(source, 'rev-parse', experiment.branch), experiment.commit);
 });
 
 test('keeps a session baseline until an explicit, acknowledged end', async t => {
@@ -277,7 +261,7 @@ test('keeps a session baseline until an explicit, acknowledged end', async t => 
       runtime: 'session',
       workflowId: '',
       workspacePath: source,
-      evidence: { testCommand: 'exit 99' },
+      evidence: {},
     },
     async (input, accepted) => {
       directory = input.workspacePath!;
@@ -313,7 +297,7 @@ test('keeps a session baseline until an explicit, acknowledged end', async t => 
   }
   assert.equal(report?.state, 'ready');
   assert.equal(report?.outcome, 'cancelled');
-  assert.deepEqual(report?.test, { status: 'not-run', reason: 'run-not-completed' });
+  assert.equal(report?.test, undefined);
   assert.match(report?.changes?.[0].diff ?? '', /\+last turn after drain/);
   assert.equal(
     await reopened.endSession(source, session, async () => {
@@ -325,7 +309,7 @@ test('keeps a session baseline until an explicit, acknowledged end', async t => 
   assert.equal(await fs.readFile(path.join(source, 'notes.txt'), 'utf8'), 'original\n');
 });
 
-test('retries a failed Git snapshot after restart without repeating acceptance', async t => {
+test('retries a failed Git snapshot after restart without executing a legacy command', async t => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'retry-evidence-')));
   const source = path.join(root, 'source');
   const reports = path.join(root, 'reports');
@@ -352,7 +336,7 @@ test('retries a failed Git snapshot after restart without repeating acceptance',
       runtime: 'session',
       workflowId: '',
       workspacePath: source,
-      evidence: { testCommand: 'echo verified >> result.txt' },
+      evidence: {},
     },
     async (input, accepted) => {
       session.project_dir = input.workspacePath!;
@@ -371,14 +355,23 @@ test('retries a failed Git snapshot after restart without repeating acceptance',
   assert.equal(report?.state, 'incomplete');
   assert.match(report.error ?? '', /index.lock/);
   assert.ok(report.experimentId);
-  assert.equal(report.test?.status, 'passed');
+  assert.equal(report.test, undefined);
+  const recovery = path.join(reports, report.experimentId + '.retry.json');
+  const pending = JSON.parse(await fs.readFile(recovery, 'utf8'));
+  pending.capture.command = 'echo unsafe > result.txt';
+  await fs.writeFile(recovery, JSON.stringify(pending));
   await fs.unlink(lock);
+  await fs.writeFile(path.join(session.project_dir, 'retry.txt'), 'recovered');
   collector.close();
   const retry = await restarted.retryExperiment(source, run.id, run.createdAt);
   assert.equal(retry.state, 'ready');
   assert.equal(retry.experimentId, report.experimentId);
-  assert.deepEqual(retry.changes, []);
-  assert.equal(git(source, 'show', retry.snapshotTree + ':result.txt'), 'verified');
+  assert.deepEqual(
+    retry.changes?.map(change => change.path),
+    ['retry.txt'],
+  );
+  assert.equal(git(source, 'show', retry.snapshotTree! + ':retry.txt'), 'recovered');
+  assert.doesNotMatch(git(source, 'ls-tree', '--name-only', retry.snapshotTree!), /result.txt/);
   await assert.rejects(fs.stat(session.project_dir), { code: 'ENOENT' });
   assert.deepEqual(await restarted.retryExperiment(source, run.id, run.createdAt), retry);
 });

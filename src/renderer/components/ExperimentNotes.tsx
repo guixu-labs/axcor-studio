@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { LocalExperiment } from '../../shared/runEvidence';
-import type { SharedExperimentReport } from '../../shared/sharedExperiment';
+import type { PublicNotes, SharedExperimentReport } from '../../shared/sharedExperiment';
 import type { Messages } from '../i18n';
 import { loadWorkbenchState } from '../workbench/storage';
 import { useReportError } from './WorkbenchErrorDialog';
@@ -9,7 +9,7 @@ type RecordData =
   | LocalExperiment
   | Pick<
       SharedExperimentReport,
-      'id' | 'sourceCommit' | 'runId' | 'runCreatedAt' | 'snapshotCommit' | 'workflowPath'
+      'id' | 'sourceCommit' | 'runId' | 'runCreatedAt' | 'snapshotCommit' | 'workflowPath' | 'publicNotes'
     >;
 const changed = 'axcor:experiment-notes';
 
@@ -23,6 +23,15 @@ export function useNotesRevision() {
   return revision;
 }
 
+const options = ['pending', 'recommend', 'improve', 'reject'] as const;
+export function conclusionText(value: string, messages: Messages) {
+  const labels =
+    messages.experiments === '实验'
+      ? ['未标记', '推荐采用', '有待改进', '不采用']
+      : ['Unmarked', 'Recommended', 'Needs improvement', 'Rejected'];
+  return labels[options.findIndex(v => v === value)] ?? labels[0];
+}
+
 export function experimentNotes(workspaceId: string, record: RecordData, remote?: string) {
   const id = 'id' in record ? record.id : record.experimentId;
   const owner =
@@ -33,15 +42,23 @@ export function experimentNotes(workspaceId: string, record: RecordData, remote?
     'experiment-notes:' + JSON.stringify([owner, remote, id, record.sourceCommit, record.runId, record.runCreatedAt]);
   const key = 'snapshotCommit' in record ? base + ':' + record.snapshotCommit : base;
   const workflow = record.workflowPath?.split('/').at(-1) || record.runId;
-  type Notes = { name: string; notes: string; tags: string[] };
+  type Notes = PublicNotes & { notes?: string };
+  const shared = 'publicNotes' in record ? record.publicNotes : undefined;
   const saved =
     loadWorkbenchState<Notes | null>(key, null) ??
     (key === base ? null : loadWorkbenchState<Notes | null>(base, null));
   return {
     key,
-    name: saved?.name || workflow + ' · ' + localRunTime(record.runCreatedAt),
+    purpose: saved?.purpose ?? shared?.purpose ?? '',
+    explanation: saved?.explanation ?? shared?.explanation ?? '',
+    conclusion: saved?.conclusion ?? shared?.conclusion ?? 'pending',
+    name:
+      saved?.name ||
+      shared?.name ||
+      ('runName' in record && record.runName) ||
+      workflow + ' · ' + localRunTime(record.runCreatedAt),
     notes: saved?.notes ?? '',
-    tags: saved?.tags ?? [],
+    tags: saved?.tags ?? shared?.tags ?? [],
   };
 }
 
@@ -57,13 +74,14 @@ export function ExperimentNotes({
   messages: Messages;
 }) {
   useNotesRevision();
-  const { key, name, notes, tags } = experimentNotes(workspaceId, record, remote);
+  const zh = messages.experiments === '实验';
+  const { key, name, notes, tags, purpose, conclusion, explanation } = experimentNotes(workspaceId, record, remote);
   const [editing, setEditing] = useState(false);
   const labels = messages.catalog;
   const reportError = useReportError();
   return (
     <>
-      <h2>{name}</h2>
+      <h2 title={name}>{displayName(name, record.runCreatedAt)}</h2>
       {editing ? (
         <form
           className="experiment-editor"
@@ -81,7 +99,17 @@ export function ExperimentNotes({
               ),
             ];
             try {
-              window.localStorage.setItem(key, JSON.stringify({ name, tags, notes: data.get('notes') }));
+              window.localStorage.setItem(
+                key,
+                JSON.stringify({
+                  name,
+                  tags,
+                  notes: data.get('notes'),
+                  purpose: data.get('purpose'),
+                  conclusion: data.get('conclusion'),
+                  explanation: data.get('explanation'),
+                }),
+              );
               window.dispatchEvent(new Event(changed));
               setEditing(false);
             } catch (error) {
@@ -94,7 +122,25 @@ export function ExperimentNotes({
             <input name="name" defaultValue={name} />
           </label>
           <label>
-            {labels.notes}
+            {zh ? '实验目的' : 'Purpose'}
+            <input name="purpose" maxLength={2000} defaultValue={purpose} />
+          </label>
+          <label>
+            {zh ? '人工结论' : 'Decision'}
+            <select name="conclusion" defaultValue={conclusion}>
+              {options.map(v => (
+                <option key={v} value={v}>
+                  {conclusionText(v, messages)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {zh ? '结论说明' : 'Rationale'}
+            <textarea name="explanation" maxLength={2000} defaultValue={explanation} />
+          </label>
+          <label>
+            {labels.notes} <small>{zh ? '仅自己可见' : 'Private'}</small>
             <textarea name="notes" defaultValue={notes} />
           </label>
           <label>
@@ -112,6 +158,16 @@ export function ExperimentNotes({
         </form>
       ) : (
         <>
+          {purpose && (
+            <p>
+              {zh ? '实验目的' : 'Purpose'} · {purpose}
+            </p>
+          )}
+          {(conclusion !== 'pending' || explanation) && (
+            <p>
+              {conclusionText(conclusion, messages)} {explanation}
+            </p>
+          )}
           {notes && <p style={{ whiteSpace: 'pre-wrap' }}>{notes}</p>}
           {tags.length > 0 && <p>#{tags.join(' #')}</p>}
           <button type="button" className="secondary-button" onClick={() => setEditing(true)}>
@@ -126,4 +182,26 @@ export function localRunTime(timestamp: string): string {
   const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) return timestamp;
   return date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+export function compactTime(timestamp: string) {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.valueOf())) return timestamp;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const year = date.getFullYear() === new Date().getFullYear() ? '' : date.getFullYear() + '/';
+  return (
+    year +
+    pad(date.getMonth() + 1) +
+    '/' +
+    pad(date.getDate()) +
+    ' ' +
+    pad(date.getHours()) +
+    ':' +
+    pad(date.getMinutes())
+  );
+}
+
+export function displayName(name: string, timestamp: string) {
+  const suffix = ' · ' + localRunTime(timestamp);
+  return name.endsWith(suffix) ? name.slice(0, -suffix.length) + ' · ' + compactTime(timestamp) : name;
 }

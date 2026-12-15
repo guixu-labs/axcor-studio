@@ -72,6 +72,8 @@ test('saved score captures run costs and verifiable settings without evidence or
   };
   const saved = snapshotWorkflowScore(score, run);
   assert.equal(saved?.total, 35);
+  assert.equal(saved?.coverage, 0.35);
+  assert.equal(saved?.vetoed, false);
   assert.equal(saved?.durationMs, 15000);
   assert.equal(saved?.totalTokens, 0);
   assert.deepEqual(saved?.models, ['claude']);
@@ -80,4 +82,21 @@ test('saved score captures run costs and verifiable settings without evidence or
   assert.doesNotMatch(JSON.stringify(saved), /private input|reason|note/);
   assert.equal(snapshotWorkflowScore({ ...score, total: null }, run), undefined);
   assert.equal(snapshotWorkflowScore(score, { ...run, run_id: 'other' }), undefined);
+});
+
+import { explainScore } from '../src/shared/experimentComparison';
+test('reconciles rounded v3 weights with coverage without inventing missing evidence', () => {
+  const score = parseWorkflowScore(sample, sample.run.runId, 2);
+  const saved = snapshotWorkflowScore(score, {
+    run_id: score.runId,
+    created_at: '2026-01-01',
+    finished_at: null,
+    params: {},
+  })!;
+  assert.equal(explainScore(saved)?.weighted, 100);
+  assert.equal(explainScore(saved)?.points.get('D2'), 17.5);
+  assert.equal(explainScore(saved)?.points.get('D1'), undefined);
+  for (const override of [{ coverage: undefined }, { vetoed: true }, { total: 78 }]) {
+    assert.equal(explainScore({ ...saved, ...override }), undefined);
+  }
 });

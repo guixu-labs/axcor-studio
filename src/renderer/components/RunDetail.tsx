@@ -1,3 +1,5 @@
+import { ScoreExplanation } from './ExperimentScore';
+import type { LocalExperiment } from '../../shared/runEvidence';
 import type { WorkflowScore } from '../../shared/workflowScore';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { RUNTIMES, type Run, type RunEvent, type WorkflowVersion } from '../../shared/protocol';
@@ -24,7 +26,7 @@ interface RunDetailProps {
   run: Run;
   events: RunEvent[];
   allowSave?: boolean;
-  onCheckout: (runId: string, createdAt: string) => Promise<void>;
+  onExperiment: (record: LocalExperiment, artifacts?: boolean) => void;
   evidenceActive?: boolean;
   onStop: () => Promise<void>;
   onOpenInsight?: () => void;
@@ -224,7 +226,7 @@ export function RunDetail({
   events,
   allowSave,
   evidenceActive,
-  onCheckout,
+  onExperiment,
   onStop,
   onOpenInsight,
   onEvaluate,
@@ -251,6 +253,7 @@ export function RunDetail({
     if (!onEvaluate || progress) return;
     setProgress({ stage: refresh ? 'score' : 'export' });
     try {
+      if (!refresh && allowSave && !report && !(await saveExperiment())) return;
       const result = await onEvaluate(setProgress, refresh);
       if (!result) return;
       if (result.members) setMembers(result.members);
@@ -344,7 +347,7 @@ export function RunDetail({
             <button
               type="button"
               className="secondary-button"
-              disabled={offline || saving}
+              disabled={offline || saving || !!progress}
               onClick={() => void saveExperiment()}
             >
               {saving ? messages.evidence.experimentSaving : messages.evidence.saveExperiment}
@@ -354,7 +357,7 @@ export function RunDetail({
             <button
               className="secondary-button"
               type="button"
-              disabled={!!progress}
+              disabled={!!progress || offline || saving}
               aria-live="polite"
               onClick={() => {
                 void evaluate(false);
@@ -390,15 +393,12 @@ export function RunDetail({
                 <span>
                   {copy.execution} {labels.status[run.status]}
                 </span>
-                <span>
-                  {copy.acceptance}{' '}
-                  {report?.test ? messages.evidence.testStatus[report.test.status] : copy.unavailable}
-                </span>
                 <button type="button" className="secondary-button" disabled={!!progress} onClick={openScore}>
                   {copy.card}
                 </button>
               </>
             )}
+            {score && <ScoreExplanation score={score} messages={messages} />}
             {members.map(
               ({ memberId, sessionId }) =>
                 sessionId && (
@@ -613,11 +613,11 @@ export function RunDetail({
         </section>
       </div>
       <EvidencePanel
+        onExperiment={onExperiment}
         key={run.createdAt}
         report={report}
         messages={messages}
         onRetry={retryExperiment}
-        onCheckout={onCheckout}
       />
       <dialog
         className="workbench-dialog"

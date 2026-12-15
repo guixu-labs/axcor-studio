@@ -1,45 +1,27 @@
 import { useEffect, useId, useState } from 'react';
 import type { Run } from '../../shared/protocol';
-import type { EvidenceFileChange, RunEvidence } from '../../shared/runEvidence';
+import type { EvidenceFileChange, LocalExperiment, RunEvidence } from '../../shared/runEvidence';
 import { errorMessage, useReportError } from './WorkbenchErrorDialog';
 import type { Messages } from '../i18n';
 import { EvidenceChangeDialog } from './EvidenceChangeDialog';
 
-import { EvidenceTests } from './EvidenceTests';
+import { localRunTime } from './ExperimentNotes';
+import { scoreLabel } from './ExperimentScore';
 import { ShareExperimentButton } from './SharedExperimentPanel';
 
 function ExperimentActions({
   evidence,
   messages,
-  onRetry,
   onCheckout,
 }: {
   evidence: RunEvidence;
   messages: Messages;
-  onRetry?: () => Promise<void>;
   onCheckout: (runId: string, createdAt: string, experimentId?: string) => Promise<void>;
 }): JSX.Element | null {
   const labels = messages.evidence;
   const [pending, setPending] = useState(false);
   const reportError = useReportError();
   const experiment = evidence.experiment;
-  if (evidence.retryable && onRetry) {
-    return (
-      <button
-        className="secondary-button"
-        type="button"
-        disabled={pending}
-        onClick={() => {
-          setPending(true);
-          void onRetry()
-            .catch(reportError)
-            .finally(() => setPending(false));
-        }}
-      >
-        {pending ? labels.experimentSaving : labels.retrySave}
-      </button>
-    );
-  }
   if (evidence.manual) return null;
   if (experiment?.state === 'unavailable') {
     return (
@@ -70,6 +52,7 @@ function ExperimentActions({
         {messages.sharedExperiment.checkout}
       </button>
       <ShareExperimentButton
+        source={evidence.experimentId ? { ...evidence, experimentId: evidence.experimentId } : undefined}
         experimentId={evidence.experimentId}
         runId={evidence.runId}
         createdAt={evidence.runCreatedAt}
@@ -82,12 +65,10 @@ function ExperimentActions({
 export function EvidenceReport({
   evidence,
   messages,
-  onRetry,
   onCheckout,
 }: {
   evidence: RunEvidence;
   messages: Messages;
-  onRetry?: () => Promise<void>;
   onCheckout?: (runId: string, createdAt: string, experimentId?: string) => Promise<void>;
 }): JSX.Element {
   const labels = messages.evidence;
@@ -99,7 +80,7 @@ export function EvidenceReport({
       {evidence.manual && <strong role="status">{labels.manualSaved}</strong>}
       {evidence.manual && (
         <p>
-          {labels.manualDetails} {evidence.capturedAt}
+          {labels.manualDetails} {evidence.capturedAt && localRunTime(evidence.capturedAt)}
         </p>
       )}
       {!evidence.manual && evidence.capturedAt && (
@@ -107,8 +88,8 @@ export function EvidenceReport({
           <div>
             <dt>{labels.snapshotRange}</dt>
             <dd>
-              <time dateTime={evidence.baselineAt}>{evidence.baselineAt}</time> →{' '}
-              <time dateTime={evidence.capturedAt}>{evidence.capturedAt}</time>
+              <time dateTime={evidence.baselineAt}>{localRunTime(evidence.baselineAt)}</time> →{' '}
+              <time dateTime={evidence.capturedAt}>{localRunTime(evidence.capturedAt)}</time>
             </dd>
           </div>
         </dl>
@@ -120,10 +101,7 @@ export function EvidenceReport({
           {labels.incomplete} {evidence.error}
         </p>
       )}
-      {onCheckout && (
-        <ExperimentActions evidence={evidence} messages={messages} onRetry={onRetry} onCheckout={onCheckout} />
-      )}
-      {evidence.test && <EvidenceTests test={evidence.test} labels={labels} />}
+      {onCheckout && <ExperimentActions evidence={evidence} messages={messages} onCheckout={onCheckout} />}
       {changes && (
         <div>
           <h3>
@@ -145,7 +123,9 @@ export function EvidenceReport({
                       aria-haspopup="dialog"
                       onClick={() => setSelectedChange(change)}
                     >
-                      <span>{labels.fileChange[change.kind]}</span>
+                      <span className="experiment-file-status" data-kind={change.kind}>
+                        {labels.fileChange[change.kind]}
+                      </span>
                       <strong>{change.path}</strong>
                       <span className="evidence-event-open">{labels.viewChange}</span>
                     </button>
@@ -225,7 +205,9 @@ export function useRunEvidence(run: Run, active = false) {
     saveExperiment: async () => {
       setSaving(true);
       try {
-        setReport(await window.executionBackend.saveExperiment(id, createdAt));
+        const saved = await window.executionBackend.saveExperiment(id, createdAt);
+        setReport(saved);
+        return saved;
       } catch (error) {
         reportError(error);
       } finally {
@@ -241,29 +223,71 @@ export function useRunEvidence(run: Run, active = false) {
 }
 
 export function EvidencePanel({
+  onExperiment,
   report,
   messages,
   onRetry,
-  onCheckout,
 }: {
+  onExperiment: (record: LocalExperiment, artifacts?: boolean) => void;
   report?: RunEvidence;
   messages: Messages;
   onRetry?: () => Promise<void>;
-  onCheckout: (runId: string, createdAt: string, experimentId?: string) => Promise<void>;
 }): JSX.Element | null {
   const headingId = useId();
+  const [pending, setPending] = useState(false);
+  const reportError = useReportError();
   if (!report) return null;
   const labels = messages.evidence;
+  const id = report.state === 'ready' && !report.retryable && report.experimentId;
+  const saved = report.manual
+    ? labels.manualSaved
+    : report.experiment?.state === 'committed'
+      ? labels.experimentSaved
+      : report.experiment?.state === 'ready'
+        ? labels.snapshotSaved
+        : labels.manualSaved;
   return (
     <section className="evidence-panel" aria-labelledby={headingId}>
-      <details open>
-        <summary className="evidence-heading" id={headingId}>
-          {labels.title}
-        </summary>
-        <div className="evidence-scroll" tabIndex={0} aria-label={labels.details} role="region">
-          <EvidenceReport evidence={report} messages={messages} onRetry={onRetry} onCheckout={onCheckout} />
+      {id ? (
+        <div className="experiment-link">
+          <strong id={headingId} role="status">
+            {saved}
+          </strong>
+          {report.scoreSnapshot && <span>{scoreLabel(report.scoreSnapshot, messages)}</span>}
+          {report.changes && (
+            <button className="secondary-button" onClick={() => onExperiment({ ...report, experimentId: id }, true)}>
+              {labels.title} · {report.changes.length}
+            </button>
+          )}
+          <button className="secondary-button" onClick={() => onExperiment({ ...report, experimentId: id })}>
+            {messages.comparison.open}
+          </button>
         </div>
-      </details>
+      ) : (
+        <div className="evidence-heading" id={headingId}>
+          {labels.title}
+        </div>
+      )}
+      {!id && (
+        <div className="evidence-scroll" tabIndex={0} aria-label={labels.details} role="region">
+          <EvidenceReport evidence={{ ...report, changes: undefined }} messages={messages} />
+          {report.retryable && onRetry && (
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={pending}
+              onClick={() => {
+                setPending(true);
+                void onRetry()
+                  .catch(reportError)
+                  .finally(() => setPending(false));
+              }}
+            >
+              {pending ? labels.experimentSaving : labels.retrySave}
+            </button>
+          )}
+        </div>
+      )}
     </section>
   );
 }

@@ -30,9 +30,8 @@ export const navigationSchema = [
   { id: 'runs', kind: 'sidebar', label: 'runs', title: 'runs', icon: '▶' },
   {
     id: 'experiments',
-    kind: 'sidebar',
+    kind: 'content',
     label: 'experiments',
-    title: 'experiments',
     icon: <span className="workspace-glyph">&#xea79;</span>,
   },
   {

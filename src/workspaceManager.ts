@@ -421,11 +421,15 @@ export class WorkspaceManager {
       guard(event);
       return this.workspace;
     });
-    ipcMain.handle('workspace:list-versions', async (event, id: string) => {
+    ipcMain.handle('workspace:list-versions', async (event, id: string, identifyProject?: boolean) => {
       guard(event);
       const workspace = this.assertCurrent(id);
       if (workspace.kind === 'ssh') return this.remote<WorkspaceVersions | null>(id, 'list-versions');
-      return listWorkspaceVersions(workspace.root);
+      const versions = await listWorkspaceVersions(workspace.root);
+      if (!versions || !identifyProject) return versions;
+      const projectIdentity = await localProjectIdentity(workspace.root);
+      this.assertCurrent(id);
+      return { ...versions, projectIdentity };
     });
     ipcMain.handle('workspace:init-git', (event, id: string) => {
       guard(event);

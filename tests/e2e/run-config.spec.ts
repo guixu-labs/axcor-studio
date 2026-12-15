@@ -18,6 +18,7 @@ test.describe('run configuration', () => {
   let backendServer: http.Server;
   let capturedBodies: Record<string, unknown>[] = [];
   let graphPassed = false;
+  let lockSnapshot = false;
   let checkUpdated = false;
   let postedLabel = 'workflow.yaml';
   let postedSessionPrompt = 'session-prompt';
@@ -148,6 +149,20 @@ test.describe('run configuration', () => {
           if (typeof body['label'] === 'string') postedLabel = body['label'];
           const isolated = String(body.work_dir).includes('/axcor-run-evidence/');
           if (isolated) await fs.writeFile(path.join(String(body.work_dir), 'notes.md'), '# Workflow output\n');
+          if (isolated && lockSnapshot) {
+            const dir = execFileSync('git', ['-C', String(body.work_dir), 'rev-parse', '--absolute-git-dir'], {
+              encoding: 'utf8',
+            }).trim();
+            await fs.writeFile(path.join(dir, 'index.lock'), '');
+            lockSnapshot = false;
+          }
+          if (isolated && postedLabel?.startsWith('share-')) {
+            const directory = String(body.work_dir);
+            await fs.writeFile(path.join(directory, 'output.log'), 'artifact');
+            await fs.writeFile(path.join(directory, 'added.txt'), 'new');
+            await fs.writeFile(path.join(directory, 'standalone.log'), 'optional-content');
+            await fs.unlink(path.join(directory, 'workflow.yaml'));
+          }
           res.statusCode = 201;
           res.end(
             JSON.stringify({
@@ -262,9 +277,9 @@ test.describe('run configuration', () => {
             max_parallel: null,
             pause_reason: null,
             created_at:
-              postedLabel === 'share-passed'
+              postedLabel === 'share-with-logs'
                 ? '2026-11-03T12:00:10+00:00'
-                : postedLabel === 'share-failed'
+                : postedLabel === 'share-without-logs'
                   ? '2026-11-03T12:00:20+00:00'
                   : '2026-11-03T12:00:00+00:00',
             finished_at: isolated ? '2026-11-03T12:01:00+00:00' : null,
@@ -356,7 +371,7 @@ test.describe('run configuration', () => {
               JSON.stringify({
                 run: record,
                 sessions:
-                  isolated && postedLabel !== 'share-failed'
+                  isolated && postedLabel !== 'share-without-logs'
                     ? []
                     : [
                         {
@@ -454,7 +469,7 @@ test.describe('run configuration', () => {
     }
   });
 
-  test('shows exclusive changes and acceptance output for the submitted run', async () => {
+  test('opens the experiment and artifacts from a recovered isolated run', async () => {
     const experiments = window.getByRole('button', { name: '实验', exact: true });
     await experiments.click();
     await expect(window.getByText(/暂无实验/)).toBeVisible();
@@ -486,13 +501,8 @@ test.describe('run configuration', () => {
     await expect(isolationHelp).toBeHidden();
     await expect(isolation).not.toBeChecked();
     await isolation.check();
-    const script = [
-      "const dir = require('child_process').execFileSync('git',['rev-parse','--absolute-git-dir']).toString().trim()",
-      "require('fs').writeFileSync(dir + '/index.lock', '')",
-      "console.log('acceptance output')",
-    ].join(';');
-    const command = `${JSON.stringify(process.execPath)} -e "${script}"`;
-    await window.getByRole('textbox', { name: /验收测试命令/ }).fill(command);
+    await expect(window.getByRole('textbox', { name: /验收测试命令/ })).toHaveCount(0);
+    lockSnapshot = true;
     await window.getByRole('button', { name: '运行工作流' }).click();
 
     const panel = window.getByRole('region', { name: '运行产物详情' });
@@ -506,14 +516,8 @@ test.describe('run configuration', () => {
     ).trim();
     await fs.unlink(path.join(gitDir, 'index.lock'));
     await panel.getByRole('button', { name: '重试保存实验' }).click();
-    await expect(panel.getByText('实验快照已保存', { exact: true })).toBeVisible();
-    await expect(panel.getByRole('heading', { name: '验收测试 · 成功' })).toBeVisible();
-    await expect(panel).toContainText('acceptance output');
-    await expect(panel).toContainText('快照时间');
-    for (const label of ['运行 ID', '运行创建时间', '源工作区', '运行结果']) {
-      await expect(panel.getByText(label, { exact: true })).toHaveCount(0);
-    }
-    await expect(panel).toContainText('文件变更 · 1');
+    await expect(window.getByText('实验快照已保存', { exact: true })).toBeVisible();
+    await expect(panel).toBeHidden();
     expect(capturedBodies[0].work_dir).not.toBe(workspaceDir);
     expect(path.dirname(String(capturedBodies[0].program_path))).toBe(capturedBodies[0].work_dir);
     expect(await fs.readFile(path.join(workspaceDir, 'notes.md'), 'utf8')).toBe('# Not a workflow\n');
@@ -560,7 +564,11 @@ test.describe('run configuration', () => {
     const legacyRun = await window.evaluate(() => globalThis.window.executionBackend.getRun('run-params-1'));
     expect(legacyRun.workflowVersion?.sourceDirectory).toBe(await fs.realpath(workspaceDir));
 
-    const change = panel.getByRole('listitem').filter({ hasText: 'notes.md' });
+    await expect(window.getByRole('log')).toBeInViewport();
+    await window.getByRole('button', { name: /运行产物 · / }).click();
+    const details = window.getByRole('tabpanel', { name: '本地实验' });
+    await expect(details).not.toContainText('验收');
+    const change = details.getByRole('listitem').filter({ hasText: 'notes.md' });
     const viewChange = change.getByRole('button', { name: /notes\.md/ });
     await viewChange.click();
     const preview = window.getByRole('dialog', { name: 'notes.md' });
@@ -573,28 +581,24 @@ test.describe('run configuration', () => {
     await window.keyboard.press('Escape');
     await expect(preview).toBeHidden();
     await expect(viewChange).toBeFocused();
-    await expect(panel.getByRole('button', { name: '打开实验快照' })).toBeVisible();
-    await expect(panel.getByRole('button', { name: '共享实验' })).toBeVisible();
-    await expect(window.getByRole('log')).toBeInViewport();
-    await window.getByText('运行产物', { exact: true }).click();
-    await expect(panel).toBeHidden();
+    await window.getByRole('button', { name: '打开原运行' }).click();
     await experiments.click();
     const local = window.getByRole('button', { name: /workflow.yaml.*本地.*评分 · 未记录/ });
     await expect(local).toBeInViewport();
     await local.click();
-    const details = window.getByRole('tabpanel', { name: '本地实验' });
-    await expect(details).toContainText('acceptance output');
+
     await details.getByRole('button', { name: '编辑实验' }).click();
     await details.getByLabel('实验名称').fill('workflow.yaml · 第一轮');
     await details.getByRole('button', { name: '保存', exact: true }).click();
-    await expect(local).toContainText('第一轮');
+    await expect(details).toContainText('第一轮');
     await expect(details).toContainText(commit.slice(0, 12));
+    await details.getByRole('button', { name: /运行产物/ }).click();
     await details.getByRole('button', { name: /notes.md/ }).click();
     await expect(preview).toContainText('# Workflow output');
     await window.keyboard.press('Escape');
     await details.getByRole('button', { name: '打开原运行' }).click();
     await expect(overview).toBeVisible();
-    await local.click();
+    await window.getByRole('button', { name: '查看实验', exact: true }).click();
     await expect(details.getByRole('button', { name: '共享实验' })).toBeVisible();
     const notes = path.join(workspaceDir, 'notes.md');
     const original = await fs.readFile(notes);
@@ -613,8 +617,8 @@ test.describe('run configuration', () => {
     }
   });
 
-  for (const acceptance of ['passed', 'failed'] as const) {
-    test(`shares a ${acceptance} experiment with a second clone`, async () => {
+  for (const sharing of ['with-logs', 'without-logs'] as const) {
+    test(`shares a ${sharing} experiment with a second clone`, async () => {
       const fixture = await fs.mkdtemp(path.join(os.tmpdir(), 'axcor-shared-'));
       const bare = path.join(fixture, 'project.git');
       const clone = path.join(fixture, 'reviewer');
@@ -630,35 +634,31 @@ test.describe('run configuration', () => {
         await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 640));
         await window.getByRole('button', { name: '运行', exact: true }).click();
         await window.getByLabel('运行文件', { exact: true }).fill('workflow.yaml');
-        await window.getByLabel('运行名称').fill('share-' + acceptance);
+        await window.getByLabel('运行名称').fill('share-' + sharing);
         await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
-        const command = [
-          'printf acceptance-output',
-          'printf artifact > acceptance.log',
-          'printf new > added.txt',
-          'printf optional-content > standalone.log',
-          'rm workflow.yaml',
-          `exit ${acceptance === 'passed' ? 0 : 1}`,
-        ].join('; ');
-        await window.getByRole('textbox', { name: /验收测试命令/ }).fill(command);
         await window.getByRole('button', { name: '运行工作流' }).click();
-        const panel = window.getByRole('region', { name: '运行产物详情' });
+        const panel = window.getByRole('tabpanel', { name: '本地实验' });
+        await window.getByRole('button', { name: '查看实验' }).click();
+        await panel.getByRole('button', { name: '编辑实验' }).click();
+        await panel.getByLabel('实验目的').fill('验证共享范围');
+        await panel.getByLabel('备注').fill('私人说明不得发布');
+        await panel.getByRole('button', { name: '保存', exact: true }).click();
         await panel.getByRole('button', { name: '共享实验', exact: true }).click();
         const share = window.getByRole('dialog', { name: '共享实验' });
         await share.getByRole('button', { name: '预览共享' }).click();
         await expect(share.getByRole('alert')).toContainText('请先将来源工作流分支或版本标签推送到此远端');
         git(workspaceDir, 'push', 'sharing', 'HEAD:refs/heads/candidate');
         await share.getByRole('button', { name: '预览共享' }).click();
-        await expect(share).toContainText('acceptance-output');
-        await expect(share).toContainText('acceptance.log');
+        await expect(share).not.toContainText('验收测试');
+        await expect(share).toContainText('output.log');
         await expect(share).toContainText('added.txt');
         await expect(share).toContainText('workflow.yaml');
         const optionalLog = share.getByRole('checkbox', { name: 'standalone.log' });
         await expect(optionalLog).not.toBeChecked();
-        if (acceptance === 'passed') await optionalLog.check();
+        if (sharing === 'with-logs') await optionalLog.check();
         expect(git(workspaceDir, 'branch', '--list', 'experiments/*')).toBe(branches);
         expect(git(bare, 'branch', '--list', 'experiments/*')).toBe('');
-        if (acceptance === 'passed') {
+        if (sharing === 'with-logs') {
           const hook = path.join(bare, 'hooks', 'pre-receive');
           const reason = 'fixture-policy-violation-'.repeat(32);
           await fs.writeFile(hook, '#!/bin/sh\nprintf "%s\\n" "' + reason + '" >&2\nexit 1\n', { mode: 0o755 });
@@ -673,7 +673,7 @@ test.describe('run configuration', () => {
           await fs.unlink(hook);
         }
         const confirm = share.getByRole('button', { name: '确认共享' });
-        if (acceptance === 'passed') {
+        if (sharing === 'with-logs') {
           // Let Git update the real remote before discarding its successful response.
           const bin = path.join(fixture, 'bin');
           const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
@@ -717,7 +717,10 @@ test.describe('run configuration', () => {
           const [ref] = git(bare, 'for-each-ref', '--format=%(refname)', 'refs/heads/experiments/').split('\n');
           expect(ref).toMatch(/^refs\/heads\/experiments\/[a-f0-9]{12}$/);
           const tip = git(bare, 'rev-parse', ref);
-          const reportId = JSON.parse(git(bare, 'show', tip + ':report.json')).id;
+          const published = git(bare, 'show', tip + ':report.json');
+          expect(published).not.toContain('私人说明不得发布');
+          expect(JSON.parse(published).publicNotes.purpose).toBe('验证共享范围');
+          const reportId = JSON.parse(published).id;
           expect(reportId).toMatch(/^[a-f0-9]{64}$/);
           expect(ref).toBe('refs/heads/experiments/' + reportId.slice(0, 12));
           const localBranch = 'experiments/run-params-1-' + reportId.slice(0, 12);
@@ -745,7 +748,7 @@ test.describe('run configuration', () => {
 
         reviewer = await launchWorkbench({
           args: ['--no-sandbox', `--user-data-dir=${test.info().outputPath('reviewer-profile')}`],
-          workspace: acceptance === 'passed' ? clone : path.join(clone, 'historical'),
+          workspace: sharing === 'with-logs' ? clone : path.join(clone, 'historical'),
           executionUrl: executionBackendUrl,
           insightPort: Number(new URL(executionBackendUrl).port),
         });
@@ -753,7 +756,7 @@ test.describe('run configuration', () => {
         await page.getByRole('button', { name: '版本', exact: true }).click();
         await page.getByRole('button', { name: '团队实验', exact: true }).click();
         await expect(page.getByText('此远端没有已获取的团队实验。')).toBeVisible();
-        if (acceptance === 'passed') {
+        if (sharing === 'with-logs') {
           const missingRemote = path.join(fixture, 'missing-project.git');
           git(clone, 'remote', 'set-url', 'origin', missingRemote);
           await page.getByRole('button', { name: '获取远端更新' }).click();
@@ -767,7 +770,7 @@ test.describe('run configuration', () => {
         await expect(page.getByRole('button', { name: 'run-params-1', exact: true })).toBeVisible();
         await page.getByRole('button', { name: '实验', exact: true }).click();
         await page.getByRole('button', { name: /origin.*评分 · 未记录/ }).click();
-        await expect(page.getByRole('tabpanel', { name: '共享实验' })).toContainText('acceptance-output');
+        await expect(page.getByRole('tabpanel', { name: '共享实验' })).toContainText('added.txt');
         await page.getByRole('button', { name: '版本', exact: true }).click();
         await page.getByRole('button', { name: '团队实验', exact: true }).click();
         const openReview = async (): Promise<void> => {
@@ -777,10 +780,10 @@ test.describe('run configuration', () => {
         await openReview();
         const report = page.getByRole('tabpanel', { name: '共享实验' });
         await expect(page.getByRole('tab', { name: '实验 · run-params-1' })).toHaveAttribute('aria-selected', 'true');
-        const row = page.locator('.version-experiment-row').filter({ hasText: 'run-params-1' });
-        await expect(row.locator('strong')).toHaveCSS('font-size', '12px');
-        await expect(row.locator('.experiment-row-status')).toHaveCSS('font-size', '11px');
-        await expect(row).toContainText(acceptance === 'passed' ? '验收测试 · 成功' : '验收测试 · 失败');
+        const row = page.locator('aside .version-experiment-row').filter({ hasText: 'run-params-1' });
+        await expect(row.locator('strong')).toHaveCSS('font-size', '13px');
+        await expect(row.locator('.experiment-row-status')).toHaveCSS('font-size', '13px');
+        await expect(row).not.toContainText('验收测试');
         await expect(report.locator('dt')).toHaveText([
           '运行 ID',
           '运行创建时间',
@@ -790,12 +793,11 @@ test.describe('run configuration', () => {
         ]);
         await expect(report.locator('.experiment-sha')).toHaveCount(2);
         await expect(report.locator('.experiment-overview')).toBeInViewport();
-        await expect(report).toContainText(acceptance === 'passed' ? '成功' : '失败');
-        await expect(report).toContainText('acceptance-output');
+        await expect(report).not.toContainText('验收测试');
         await expect(report).toContainText('added.txt');
         await report.getByText('notes.md', { exact: true }).click();
         await expect(report.getByText('# Workflow output', { exact: true })).toBeVisible();
-        if (acceptance === 'passed') {
+        if (sharing === 'with-logs') {
           await report.getByText('standalone.log', { exact: true }).click();
           await expect(report.getByText('optional-content', { exact: true })).toBeVisible();
         } else {
@@ -811,14 +813,14 @@ test.describe('run configuration', () => {
           await window.getByRole('button', { name: '实验', exact: true }).click();
           const refresh = window.getByRole('button', { name: '刷新实验' });
           await refresh.click();
-          const saved = window.getByRole('listitem').filter({ hasText: '本地记录' });
-          await expect(saved).toContainText('sharing');
+          const saved = window.getByRole('row').filter({ hasText: '本地记录' });
+          await expect(saved.locator('.directory-sources')).toHaveAttribute('title', /sharing/);
           const teamTip = git(bare, 'rev-parse', ref);
           git(bare, 'update-ref', '-d', ref);
           await refresh.click();
           await expect(refresh).toBeEnabled();
           await expect(saved).toHaveCount(1);
-          await expect(saved).not.toContainText('sharing');
+          await expect(saved.locator('.directory-sources')).toHaveCount(0);
           git(bare, 'update-ref', ref, teamTip);
           await window.getByRole('button', { name: '版本', exact: true }).click();
           await window.getByRole('button', { name: '获取远端更新' }).click();
@@ -842,13 +844,15 @@ test.describe('run configuration', () => {
           expect(git(bare, 'rev-parse', ref + ':report.json')).toBe(reportBlob);
           expect(git(bare, 'rev-parse', ref + '^')).toBe(snapshot);
 
+          await page.getByRole('button', { name: '版本', exact: true }).click();
           await page.getByRole('button', { name: '获取远端更新' }).click();
+          await page.getByRole('button', { name: '团队实验', exact: true }).click();
           await openReview();
           await expect(report.getByRole('button', { name: '在 Insight 中打开' })).toBeVisible();
           lakeReadDenied = true;
           await report.getByRole('button', { name: '在 Insight 中打开' }).click();
           await expect(report.getByText('已上传，当前账号无权访问')).toBeVisible();
-          await expect(report.getByText('acceptance-output', { exact: true })).toBeVisible();
+          await expect(report.getByText('added.txt', { exact: true })).toBeVisible();
           await expect(report.getByRole('button', { name: '打开实验快照' })).toBeEnabled();
           expect(lakeImports).toBe(0);
 
@@ -877,12 +881,12 @@ test.describe('run configuration', () => {
         expect(root).toBeTruthy();
         expect(root).not.toBe(await fs.realpath(clone));
         expect(await fs.readFile(path.join(root!, 'added.txt'), 'utf8')).toBe('new');
-        expect(await fs.readFile(path.join(root!, 'acceptance.log'), 'utf8')).toBe('artifact');
+        expect(await fs.readFile(path.join(root!, 'output.log'), 'utf8')).toBe('artifact');
         expect(await fs.readFile(path.join(root!, 'notes.md'), 'utf8')).toBe('# Workflow output\n');
         await expect(fs.access(path.join(root!, 'workflow.yaml'))).rejects.toMatchObject({ code: 'ENOENT' });
         await expect(fs.access(path.join(root!, 'standalone.log'))).rejects.toMatchObject({ code: 'ENOENT' });
         expect(git(clone, 'status', '--porcelain')).toBe('');
-        if (acceptance === 'passed') {
+        if (sharing === 'with-logs') {
           const ref = git(bare, 'for-each-ref', '--format=%(refname)', 'refs/heads/experiments/');
           const snapshot = git(root!, 'rev-parse', 'HEAD');
           await fs.writeFile(path.join(root!, 'added.txt'), 'reviewer changes');
@@ -959,10 +963,20 @@ test.describe('run configuration', () => {
       await expect(warning).toContainText('archive · dddddddddddd');
       await warning.getByRole('button', { name: '关闭' }).click();
       git('branch', '-D', 'experiments/cccccccccccc', 'experiments/dddddddddddd');
+      const list = window.getByRole('tab', { name: '实验列表', exact: true });
       const rows = window.getByRole('button', { name: /archive.*评分 · 未记录/ });
       await expect(rows).toHaveCount(2);
       await expect(rows.first()).toContainText(workflowPath);
-      await expect(rows.first().getByRole('time')).toBeInViewport();
+      await expect(window.locator('.directory-scroll time').first()).toBeInViewport();
+      const selection = window.locator('.directory-scroll tbody input[type=checkbox]').first();
+      await selection.check();
+      const actions = window.locator('.directory-actions');
+      await expect(actions.getByRole('button', { name: '更多' })).toHaveCount(0);
+      await actions.getByRole('button', { name: '关联工作流' }).click();
+      const linkDialog = window.getByRole('dialog', { name: '关联工作流' });
+      await expect(linkDialog).toBeVisible();
+      await linkDialog.getByRole('button', { name: '取消' }).click();
+      await selection.uncheck();
       await rows.first().click();
       const details = window.getByRole('tabpanel', { name: '共享实验' });
       await expect(details).toContainText(workflowPath);
@@ -980,13 +994,23 @@ test.describe('run configuration', () => {
       await error.getByRole('button').click();
       await title.fill('Baseline');
       await save.click();
+      await list.click();
       await expect(rows.first()).toContainText('Baseline');
-      await expect(rows.first()).toContainText('#nightly #release');
+      await window.getByText('列设置', { exact: true }).click();
+      await window
+        .locator('.directory-columns label')
+        .filter({ hasText: '实验标签' })
+        .locator('[type=checkbox]')
+        .check();
+      await window.getByText('列设置', { exact: true }).click();
+      const tags = window.locator('td[data-column=tags]').first();
+      await expect(tags).toHaveText('#nightly #release');
       await window.getByRole('button', { name: '版本', exact: true }).click();
       await window.getByRole('button', { name: '实验', exact: true }).click();
       await expect(rows.first()).toContainText('Baseline');
       await rows.last().click();
       await expect(details).toContainText('此记录未保存该信息');
+      await list.click();
       await rows.first().click();
       await expect(details).toContainText('Review baseline');
       await expect(details).toContainText('old-b');
@@ -994,32 +1018,47 @@ test.describe('run configuration', () => {
       await details.getByRole('button', { name: '编辑实验' }).click();
       await details.getByLabel('标签（逗号分隔）').fill('release');
       await save.click();
-      await expect(rows.first()).not.toContainText('#nightly');
+      await list.click();
+      await expect(tags).toHaveText('#release');
       const search = window.getByRole('searchbox', { name: '搜索实验名称' });
       await expect(search).toBeInViewport();
-      await window.getByText('筛选与排序', { exact: true }).click();
-      const choose = (name: string, label: string) =>
-        window.getByRole('combobox', { name, exact: true }).selectOption({ label });
-      await choose('排序', '最早运行优先');
+      await window.getByText('列设置', { exact: true }).click();
+      for (const name of ['评测状态', '工作流', '来源']) {
+        const box = window.getByRole('checkbox', { name, exact: true });
+        if (!(await box.isChecked())) await box.check();
+      }
+      await window.getByText('列设置', { exact: true }).click();
+      const choose = async (name: string, label: string) => {
+        await window.getByRole('button', { name: '筛选' + name, exact: true }).click();
+        const menu = window.getByRole('dialog');
+        await menu.getByRole('searchbox').fill(label);
+        await menu.getByRole('checkbox', { name: label, exact: true }).check();
+        await menu.getByRole('button', { name: '应用' }).click();
+      };
+      await window.getByRole('button', { name: '按创建时间排序' }).click();
       await expect(rows.first()).toContainText('old-a');
       await rows.first().click();
-      await window.getByLabel('按工作流分组').check();
+      await list.click();
+      await window.getByRole('button', { name: '按工作流分组' }).click();
       await expect(window.getByRole('heading', { name: workflowPath })).toBeVisible();
       await choose('实验标签', 'release');
       await expect(rows).toHaveCount(1);
       await choose('工作流', workflowPath);
       await choose('来源', 'archive');
-      await choose('验收状态', '未配置');
+      await expect(window.getByLabel('验收状态')).toHaveCount(0);
       await choose('评测状态', '未记录');
       await search.fill('BASE');
       await expect(rows).toHaveCount(1);
       await rows.first().click();
       await expect(details).toContainText('old-b');
+      await list.click();
       await search.fill('unmatched');
       await expect(window.getByText('没有符合条件的实验。')).toBeVisible();
       await window.getByRole('button', { name: '清空筛选' }).click();
+      await expect(window.getByRole('button', { name: '按工作流分组' })).toHaveAttribute('aria-pressed', 'true');
+      await window.getByRole('button', { name: '按工作流分组' }).click();
       await expect(rows).toHaveCount(2);
-      await expect(rows.first()).toContainText('Baseline');
+      await expect(rows.first()).toContainText('old-a');
       await expect(search).toHaveValue('');
       execFileSync('git', ['-C', workspaceDir, 'config', 'remote.archive.uploadpack', 'sleep 1 && git-upload-pack']);
       await search.fill('base');
@@ -1030,7 +1069,9 @@ test.describe('run configuration', () => {
       await expect(rows).toHaveCount(1);
       await expect(rows.first()).toContainText('Baseline');
       expect(
-        await search.evaluate(node => node.closest('aside')!.scrollWidth <= node.closest('aside')!.clientWidth),
+        await search.evaluate(
+          node => node.closest('[role=tabpanel]')!.scrollWidth <= node.closest('[role=tabpanel]')!.clientWidth,
+        ),
       ).toBe(true);
       const report = JSON.parse(git('show', 'HEAD:report.json'));
       git('switch', '-q', '-c', 'experiments/' + report.id.slice(0, 12), sourceCommit);
@@ -1059,11 +1100,16 @@ test.describe('run configuration', () => {
       await alternative.click();
       await expect(details).toContainText(report.snapshotCommit.slice(0, 12));
       await expect(details).not.toContainText('Review baseline');
-      await expect(details).toContainText(report.scoreSnapshot.scoredAt);
+      await details.getByRole('button', { name: '评分详情' }).click();
+      await expect(details.locator('.experiment-score time')).toHaveAttribute(
+        'datetime',
+        report.scoreSnapshot.scoredAt,
+      );
       await details.getByRole('button', { name: '查看整次运行评分卡' }).click();
       await expect(error).toContainText('无权访问');
       await error.getByRole('button').click();
       await expect(details).toContainText('规则评分 78');
+      await list.click();
       await expect(window.getByText(/同一实验的版本或快照不一致/)).toHaveCount(2);
     } finally {
       remote('remove', 'archive');
@@ -1177,7 +1223,14 @@ test.describe('run configuration', () => {
     const overview = window.locator('.run-overview');
     await expect(overview.getByText('release-v1', { exact: true })).toHaveAttribute('title', fullCommit);
     await expect(overview.getByText('historical/流程.yaml', { exact: true })).toBeVisible();
-    await expect(window.getByRole('region', { name: '运行产物详情' })).toContainText('文件变更 · 1');
+    await window.getByRole('button', { name: /运行产物 · / }).click();
+    await expect(window.getByRole('tabpanel', { name: '本地实验' })).toContainText('notes.md');
+    await window.getByRole('button', { name: '基于此实验运行' }).click();
+    await expect(window.getByLabel('运行文件', { exact: true })).toHaveValue('historical/流程.yaml');
+    await expect(window.locator('.replay-notice')).toContainText('当前版本');
+    await window.getByRole('button', { name: '复现实验', exact: true }).click();
+    await expect(window.locator('.replay-notice')).toContainText(fullCommit.slice(0, 12));
+    await expect(window.getByRole('checkbox', { name: '隔离工作区运行' })).toBeChecked();
     expect(capturedBodies).toHaveLength(1);
   });
 
@@ -1393,10 +1446,6 @@ test.describe('run configuration', () => {
     await window.getByLabel('提示词', { exact: true }).fill('采集两轮会话的最终证据');
     await window.getByLabel('模型', { exact: true }).selectOption('claude-sonnet-4-6');
     await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
-    const checkBothTurns = "require('node:fs').accessSync('second.txt');console.log('both turns')";
-    await window
-      .getByRole('textbox', { name: /验收测试命令/ })
-      .fill(`${JSON.stringify(process.execPath)} -e "${checkBothTurns}"`);
     await window.getByRole('button', { name: '运行工作流' }).click();
 
     const panel = window.getByRole('region', { name: '运行产物详情' });
@@ -1416,15 +1465,15 @@ test.describe('run configuration', () => {
     await end.click();
     await dialog.getByRole('button', { name: '结束会话', exact: true }).click();
 
-    await expect(panel.getByRole('heading', { name: '验收测试 · 成功' })).toBeVisible();
-    await expect(panel).toContainText('both turns');
-    await expect(panel.getByText('运行 ID', { exact: true })).toHaveCount(0);
+    await expect(window.getByRole('button', { name: /运行产物 · / })).toBeVisible();
     const overview = window.locator('.run-overview');
     await expect(overview).toContainText('sess-new');
     await expect(overview).toContainText('源工作区');
     await expect(overview.getByText('运行结果', { exact: true }).locator('..').locator('dd')).toHaveText('成功');
-    await expect(panel.getByRole('listitem')).toHaveText([/first.txt/, /second.txt/]);
-    await panel.getByRole('button', { name: /first\.txt/ }).click();
+    await window.getByRole('button', { name: /运行产物 · / }).click();
+    const details = window.getByRole('tabpanel', { name: '本地实验' });
+    await expect(details).toContainText('second.txt');
+    await details.getByRole('button', { name: /first\.txt/ }).click();
     const addedFile = window.getByRole('dialog', { name: 'first.txt' });
     await expect(addedFile.getByRole('columnheader')).toHaveText(['运行后']);
     await expect(addedFile.getByRole('cell')).toContainText('first turn');

@@ -9,7 +9,7 @@ export function useExperimentEvidence(record: LocalExperiment | undefined, offli
   const [failed, setFailed] = useState(false);
   const reportError = useReportError();
   useEffect(() => {
-    if (!record?.summary || offline) {
+    if (!record?.summary || record.linkedSource || offline) {
       setFull(undefined);
       return;
     }
@@ -27,7 +27,7 @@ export function useExperimentEvidence(record: LocalExperiment | undefined, offli
           data.runCreatedAt !== record.runCreatedAt
         )
           throw new Error(messages.catalog.missing);
-        setFull({ ...data, experimentId: record.experimentId });
+        setFull({ ...record, ...data, summary: undefined, experimentId: record.experimentId });
       })
       .catch(error => {
         if (current) {

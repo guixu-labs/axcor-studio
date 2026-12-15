@@ -69,6 +69,7 @@ export interface FetchedProjectGitRef {
 }
 
 export interface WorkspaceVersions {
+  projectIdentity?: string;
   commit: string | null;
   branch?: string;
   refs: Array<{ kind: 'branch' | 'tag'; name: string; commit?: string }>;
@@ -82,6 +83,10 @@ export interface WorkspaceCommitResult {
 }
 
 export interface WorkspaceBridge {
+  experimentDiff(
+    id: string,
+    request: import('./experimentDiff').ExperimentDiffRequest,
+  ): Promise<import('./experimentDiff').ExperimentDiffResult>;
   listSharedExperiments(
     id: string,
     remote: string,
@@ -93,7 +98,7 @@ export interface WorkspaceBridge {
     tip: string,
     file: string,
   ): Promise<string | undefined>;
-  listVersions(id: string): Promise<WorkspaceVersions | null>;
+  listVersions(id: string, identifyProject?: boolean): Promise<WorkspaceVersions | null>;
   initWorkspaceGit(id: string): Promise<void>;
   fetchWorkspaceVersions(id: string, remote: string): Promise<void>;
   pushWorkspaceVersion(id: string, remote: string, kind: 'branch' | 'tag', name: string): Promise<void>;

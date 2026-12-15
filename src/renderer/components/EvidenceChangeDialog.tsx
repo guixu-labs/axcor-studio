@@ -59,6 +59,26 @@ function comparisonRows(diff: string): Row[] {
   return rows;
 }
 
+// A normal modification patch may omit unchanged lines. Only format complete sides.
+function jsonPreview(change: EvidenceFileChange, rows: Row[]) {
+  if (!change.diff || !/\.json$/i.test(change.path) || change.diff.length > 256 * 1024) return;
+  if (change.kind === 'modified' && !change.fullContext) return;
+  const sides =
+    change.kind === 'added'
+      ? (['after'] as const)
+      : change.kind === 'deleted'
+        ? (['before'] as const)
+        : (['before', 'after'] as const);
+  try {
+    return sides.map(side => {
+      const source = rows.flatMap(row => row[side]?.text ?? []).join('\n');
+      return JSON.stringify(JSON.parse(source), null, 2);
+    });
+  } catch {
+    return;
+  }
+}
+
 function LineCell({
   line,
   tone,
@@ -96,6 +116,7 @@ export function EvidenceChangeDialog({
   const heading = useId();
   const [limit, setLimit] = useState(500);
   const rows = useMemo(() => (change.diff ? comparisonRows(change.diff) : []), [change.diff]);
+  const json = useMemo(() => jsonPreview(change, rows), [change, rows]);
   const hasBefore = change.kind !== 'added';
   const hasAfter = change.kind !== 'deleted';
 
@@ -116,6 +137,19 @@ export function EvidenceChangeDialog({
           </button>
         </form>
       </header>
+      {json && (
+        <details className="json-preview">
+          <summary>{labels.jsonPreview}</summary>
+          <div>
+            {json.map((text, i) => (
+              <section key={i}>
+                <strong>{hasBefore && !i ? labels.changeBefore : labels.changeAfter}</strong>
+                <pre>{text}</pre>
+              </section>
+            ))}
+          </div>
+        </details>
+      )}
       {change.modeChanged && <p className="change-dialog-note">{labels.modeChanged}</p>}
       {rows.length ? (
         <>

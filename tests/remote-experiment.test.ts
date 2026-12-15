@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
 test(
-  'remote experiment survives helper restart and Git GC with acceptance output and pre-test diff',
+  'remote experiment survives helper restart and Git GC without executing legacy commands',
   { skip: process.platform === 'win32' },
   async t => {
     const root = await mkdtemp(path.join(await realpath(tmpdir()), 'studio-experiment-'));
@@ -76,7 +76,13 @@ test(
     assert.equal(request('list', { environment: 'docker' })[0].scoreSnapshot.total, 84);
     assert.equal(manual.snapshotTree, undefined);
     assert.equal(request('save', { environment: 'docker' }).experimentId, manual.experimentId);
-    const started = request('prepare', { path: 'workflow.yml', command: 'echo testing; echo test > accepted' });
+    const started = request('prepare', {
+      runName: 'First trial',
+      path: 'workflow.yml',
+      command: 'echo testing; echo test > accepted',
+    });
+    const artifacts = { include: ['output/**'], exclude: [] };
+    request('configure', { token: started.token, artifacts });
     await writeFile(path.join(started.directory, 'generated'), 'output');
     request('recover', { runs: [{ ...run, directory: started.directory, runtime: 'workflow' }] });
     assert.equal(request('read').state, 'collecting');
@@ -87,7 +93,8 @@ test(
       report = request('read');
     }
     assert.equal(report.state, 'ready', report.error);
-    assert.equal(report.test.output, 'testing\n');
+    assert.equal(report.test, undefined);
+    assert.doesNotMatch(git('ls-tree', '--name-only', report.snapshotTree), /accepted/);
     assert.deepEqual(
       report.changes.map((change: { path: string }) => change.path),
       ['generated'],
@@ -97,7 +104,9 @@ test(
     assert.equal(request('list').length, 1);
     const [summary] = request('list', { summariesOnly: true });
     assert.equal(summary.sourceCommit, source);
-    assert.deepEqual(summary.summary, { artifacts: 1, status: 'passed' });
+    assert.deepEqual(summary.artifacts, artifacts);
+    assert.equal(summary.runName, 'First trial');
+    assert.deepEqual(summary.summary, { artifacts: 1 });
     assert.equal(summary.test, undefined);
     assert.equal(summary.changes, undefined);
     assert.equal(request('list', { environment: 'docker', summariesOnly: true })[0].scoreSnapshot.total, 84);
@@ -120,13 +129,13 @@ test(
     await writeFile(blocked, 'locked');
     request('finish', { ...session, directory: sandbox.directory, outcome: 'completed' });
     assert.equal(request('read', session).retryable, true);
-    assert.equal(await readFile(path.join(sandbox.directory, 'counter'), 'utf8'), 'once\n');
+    await assert.rejects(readFile(path.join(sandbox.directory, 'counter'), 'utf8'), { code: 'ENOENT' });
     await rm(blocked);
     request('retry', session);
     const retried = request('read', session);
     assert.equal(retried.experimentId, sessionId);
     assert.equal(retried.sessionEnded, true);
-    assert.equal(git('show', retried.snapshotTree + ':counter'), 'once');
+    assert.doesNotMatch(git('ls-tree', '--name-only', retried.snapshotTree), /counter/);
     assert.equal(git('worktree', 'list').includes(sandbox.directory), false);
     git('gc', '--prune=now');
     const target = path.join(home, 'target.git');
@@ -172,8 +181,8 @@ test(
     assert.equal(team.records[0].report.executionEnvironment, 'ssh');
     assert.match(team.unreadable[0].reason, /report/);
     assert.equal(
-      await readSharedExperimentFile(remoteReader.git, 'origin', report.experimentId, records[0].tip, 'accepted'),
-      'test',
+      await readSharedExperimentFile(remoteReader.git, 'origin', report.experimentId, records[0].tip, 'generated'),
+      'output',
     );
     git('remote', 'add', 'invalid', path.join(home, 'SECRET'));
     await assert.rejects(fetchProjectGitRemote(author.git, 'invalid'), error => {
@@ -183,7 +192,7 @@ test(
     });
     assert.doesNotMatch(git('show', records[0].tip + ':report.json'), /private-session/);
     const saved = request('commit', { message: 'restore' });
-    assert.equal(git('show', saved.experiment.commit + ':accepted'), 'test');
+    assert.equal(git('show', saved.experiment.commit + ':generated'), 'output');
     assert.equal(git('rev-parse', saved.experiment.commit + '^'), source);
     // A path-only record can be restored only when this clone still retains its Git refs.
     const oldHash = (...parts: string[]) =>

@@ -611,7 +611,7 @@ net.createServer(socket => {
     if ((await configuration.getAttribute('aria-expanded')) === 'false') await configuration.click();
     const isolation = page.getByRole('checkbox', { name: '隔离工作区运行' });
     await isolation.check();
-    await page.getByRole('textbox', { name: /验收测试命令/ }).fill('echo ok > result.txt');
+    await expect(page.getByRole('textbox', { name: /验收测试命令/ })).toHaveCount(0);
     await page.getByRole('button', { name: '运行工作流' }).click();
     await expect(page.getByText('实验快照已保存', { exact: true })).toBeVisible();
     expect(isolated.program_ref).toBe(path.join(isolated.work_dir, 'workflow.yaml'));
@@ -621,9 +621,9 @@ net.createServer(socket => {
       sourceCommit: head,
       executionEnvironment: docker ? 'docker' : 'ssh',
       changes: [{ path: 'generated.txt' }],
-      test: { status: 'passed' },
     });
-    expect(workspaceGit('show', record.snapshotTree + ':result.txt')).toBe('ok');
+    expect(record.test).toBeUndefined();
+    expect(workspaceGit('show', record.snapshotTree + ':generated.txt')).toBe('generated');
     if (!(await isolation.isVisible())) await configuration.click();
     await isolation.uncheck();
     await configuration.click();
@@ -739,6 +739,7 @@ net.createServer(socket => {
     await expect(page.locator('.status-bar')).toContainText(
       docker ? 'SSH · fixture / dev-container:' : 'SSH · fixture',
     );
+    await details.getByRole('button', { name: /运行产物/ }).click();
     await expect(details).toContainText('generated.txt');
     await expect(row).toHaveCount(1);
     await page.getByRole('button', { name: '运行', exact: true }).click();
@@ -850,12 +851,16 @@ net.createServer(socket => {
     await expect(catalog).toHaveCount(3);
     await catalog.filter({ hasText: '规则评分 35' }).click();
     await expect(reopened.getByRole('tabpanel', { name: '远程实验' })).toContainText('graph-remote');
+    const listTab = reopened.getByRole('tab', { name: '实验列表' });
+    await listTab.click();
     await expect(catalog.first()).toContainText(docker ? 'Docker' : 'SSH');
     await catalog.filter({ hasText: session.id }).click();
     const experiment = reopened.getByRole('tabpanel', { name: '远程实验' });
     await expect(experiment).toContainText(session.id);
     await expect(experiment).toContainText('实验已保存');
+    await listTab.click();
     await catalog.filter({ hasText: '产物 · 1' }).click();
+    await experiment.getByRole('button', { name: /运行产物/ }).click();
     await expect(experiment).toContainText('generated.txt');
     const team = path.join(scratch, 'team.git');
     workspaceGit('init', '--bare', '-q', team);
@@ -864,7 +869,7 @@ net.createServer(socket => {
     await experiment.getByRole('button', { name: '共享实验', exact: true }).click();
     const share = experiment.getByRole('dialog', { name: '共享实验' });
     await share.getByRole('button', { name: '预览共享' }).click();
-    await expect(share).toContainText('result.txt');
+    await expect(share).toContainText('generated.txt');
     await share.getByRole('button', { name: '确认共享' }).click();
     await share.getByRole('button', { name: '完成' }).click();
     const shared = workspaceGit(
@@ -878,8 +883,12 @@ net.createServer(socket => {
       sourceCommit: head,
       executionEnvironment: docker ? 'docker' : 'ssh',
     });
+    await listTab.click();
     await reopened.getByRole('button', { name: '刷新实验' }).click();
     const published = catalog.filter({ hasText: '团队实验 · team' });
+    await expect(reopened.getByRole('button', { name: '刷新实验' })).toBeEnabled();
+    const expand = reopened.locator('.directory-sources[title*="team"]');
+    if (await expand.count()) await expand.click();
     await expect(published).toContainText(docker ? 'Docker' : 'SSH');
     const syncedTeam = reopened.getByText(/最近成功同步/).locator('time');
     const lastSuccess = await syncedTeam.getAttribute('datetime');
@@ -896,20 +905,20 @@ net.createServer(socket => {
       await rename(team + '-moved', team);
     }
     await published.click();
-    await reopened.locator('.experiment-report:visible summary').filter({ hasText: 'result.txt' }).click();
-    await expect(reopened.locator('.experiment-report:visible')).toContainText('ok');
+    await reopened.locator('.experiment-report:visible summary').filter({ hasText: 'generated.txt' }).click();
+    await expect(reopened.locator('.experiment-report:visible pre')).toContainText('generated');
     await reopened.getByRole('button', { name: '打开实验快照', exact: true }).click();
-    await expect(reopened.getByRole('button', { name: 'result.txt', exact: true })).toBeVisible();
+    await expect(reopened.getByRole('button', { name: 'generated.txt', exact: true })).toBeVisible();
     const restored = await reopened.evaluate(async () => (await window.workbench.getWorkspace())?.root);
     expect(restored).not.toBe(workspace);
-    expect(await readFile(path.join(restored!, 'result.txt'), 'utf8')).toBe('ok\n');
+    expect(await readFile(path.join(restored!, 'generated.txt'), 'utf8')).toBe('generated');
     await app.close();
     app = await launch();
     const offline = await app.firstWindow();
     await offline.getByText('离线实验摘要', { exact: true }).click();
     const cachedTeam = offline.locator('article').filter({ hasText: '团队实验 · team' });
     await expect(cachedTeam).toContainText(JSON.parse(shared).snapshotCommit);
-    await expect(cachedTeam).not.toContainText('result.txt');
+    await expect(cachedTeam).not.toContainText('generated.txt');
   } finally {
     await app?.close();
     await closeOccupied();

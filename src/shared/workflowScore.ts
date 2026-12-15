@@ -6,6 +6,8 @@ export interface WorkflowScore {
   dimensions: { id: string; score: number | null; reason?: string; status: string }[];
   review: 'none' | 'completed' | 'partial';
   reviewer?: string;
+  coverage?: number;
+  vetoed?: boolean;
   totalTokens?: number;
   config: {
     insightVersion: string;
@@ -27,6 +29,8 @@ export interface ScoreSnapshot {
   dimensions: { id: string; score: number | null; status: string }[];
   review: WorkflowScore['review'];
   reviewer?: string;
+  coverage?: number;
+  vetoed?: boolean;
   totalTokens?: number;
   durationMs?: number;
   inputHash?: string;

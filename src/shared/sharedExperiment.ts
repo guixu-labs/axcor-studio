@@ -6,7 +6,16 @@ export interface ExperimentLog {
   content: string;
 }
 
+export interface PublicNotes {
+  name: string;
+  purpose: string;
+  conclusion: 'pending' | 'recommend' | 'improve' | 'reject';
+  explanation: string;
+  tags: string[];
+}
 export interface SharedExperimentReport {
+  publicNotes?: PublicNotes;
+  artifacts?: import('./runEvidence').ArtifactRules;
   executionEnvironment?: 'local' | 'ssh' | 'docker';
   scoreSnapshot?: ScoreSnapshot;
   schemaVersion: 1;
@@ -63,6 +72,8 @@ export interface ExperimentSharePreview extends Omit<SharedExperiment, 'tip'> {
 }
 
 export interface ExperimentShareConfirmation {
+  publicNotes?: PublicNotes;
+  artifacts?: import('./runEvidence').ArtifactRules;
   fingerprint: string;
   logs: string[];
 }

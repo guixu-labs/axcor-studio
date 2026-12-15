@@ -57,11 +57,16 @@ function startFixtureBackend(
   const sessions = graph
     ? [{ ...sessionRecord, role: 'tester', session_id: 'test' }, sessionRecord]
     : [sessionRecord];
-  const members = sessions.map(s => ({
+  const activeMembers = sessions.map(s => ({
     kind: 'session',
     id: 's_' + s.session_id,
     sessionId: 'native-' + s.session_id,
   }));
+  const members = [
+    ...activeMembers,
+    { id: 'm111111111111111111111111', kind: 'session', sessionId: null, location: null, executionState: 'finished' },
+    { id: 'm222222222222222222222222', kind: 'session', sessionId: null, location: null, executionState: 'pending' },
+  ];
   const manifest = {
     startedAt: record.created_at,
     id: 'run-a',
@@ -172,20 +177,18 @@ with zipfile.ZipFile(sys.stdout.buffer,'w') as z:
           run: { runId: 'run-a', kind: 'run', import: { sourceDir: dirPath } },
           viewModel: {
             runId: 'run-a',
-            nodes: members.map(m => ({
-              pendingMembers: [],
-              attempts: [
-                {
-                  executeMember: {
-                    memberId: m.id,
-                    kind: m.kind,
-                    sessionId: m.sessionId,
-                    session: graph.missing && m.id !== 's_test' ? null : { taskId: m.sessionId, turns: 2 },
-                  },
-                  verifyMember: null,
-                },
-              ],
-            })),
+            nodes: members.map(m => {
+              const ref = {
+                memberId: m.id,
+                kind: m.kind,
+                sessionId: m.sessionId,
+                session:
+                  !m.sessionId || (graph.missing && m.id !== 's_test') ? null : { taskId: m.sessionId, turns: 2 },
+              };
+              return 'executionState' in m && m.executionState === 'pending'
+                ? { pendingMembers: [ref], attempts: [] }
+                : { pendingMembers: [], attempts: [{ executeMember: ref, verifyMember: null }] };
+            }),
           },
         });
       if (req.url === '/api/ingest/import-file') return send({ imported: true, taskId: 'sdk-session' });
@@ -631,21 +634,20 @@ test('imports both Graph members and opens the full Insight run', async () => {
     const back = page.getByRole('tab', { name: 'workflow.md', exact: true });
     await back.click();
     const summary = page.getByRole('region', { name: '评分摘要' });
-    for (const value of [
-      '规则评分 35',
-      '模型评审 未发起',
-      '验收 失败',
-      '完成度 无法判定',
-      '行为可信 100',
-      '质量 这类任务',
-    ])
+    for (const value of ['规则评分 35', '模型评审 未发起', '完成度 无法判定', '行为可信 100', '质量 这类任务'])
       await expect(summary).toContainText(value);
+    const breakdown = summary.getByText('评分依据 · 覆盖度 35%');
+    await breakdown.click();
+    await expect(summary.getByText('100 × 35% ≈ 35')).toBeVisible();
+    await expect(summary.getByRole('row').filter({ hasText: '行为可信' })).toContainText('17.5');
+    await breakdown.click();
     await summary.getByRole('button', { name: '完整评分卡' }).click();
     await expect(page.locator('.insight-pane')).toBeVisible();
     graph.reviewError = true;
     await back.click();
     await expect(error).toContainText('Model review failed');
     await error.getByRole('button').click();
+    await expect(summary).not.toContainText('验收');
     await expect(summary).toContainText('规则评分 35');
     graph.reviewError = false;
     await summary.getByRole('button', { name: '完整评分卡' }).click();
@@ -679,23 +681,32 @@ test('experiment keeps 78 after review until a successful explicit update', asyn
     const button = (name: string) => page.getByRole('button', { name, exact: true });
     await button('运行').click();
     await page.getByRole('option', { name: /workflow\.md/ }).click();
-    await button('保存实验').click();
+
     await button('工作流评测').click();
     await expect.poll(() => insightLoaded(app, backend.url + '/run/run-a?tab=score')).toBe(true);
     graph.reviewed = true;
     await page.getByRole('tab', { name: 'workflow.md', exact: true }).click();
     await expect(page.getByRole('region', { name: '评分摘要' })).toContainText('总分 84');
+    const experiments = await page.evaluate(() => window.executionBackend.listLocalExperiments());
+    expect(experiments).toHaveLength(1);
+    expect(experiments[0].scoreSnapshot?.total).toBe(78);
     await button('实验').click();
     const row = page.locator('.version-experiment-row');
-    await page.getByText('筛选与排序', { exact: true }).click();
-    const filter = page.getByLabel('评测状态');
-    await filter.selectOption({ label: '规则评分' });
+    await expect(row).toBeVisible();
+    await page.getByText('列设置', { exact: true }).click();
+    await page.getByRole('checkbox', { name: '评测状态' }).check();
+    await page.getByText('列设置', { exact: true }).click();
+    await button('筛选评测状态').click();
+    const filter = page.getByRole('dialog');
+    await filter.getByRole('checkbox', { name: '规则评分' }).check();
+    await button('应用').click();
     await expect(row).toContainText('规则评分 78');
     await row.click();
     const report = page.locator('.experiment-report:visible');
     await expect(report).toContainText('规则评分 78');
     await button('查看当前评分卡').click();
     await expect(page.locator('.insight-pane')).toBeVisible();
+    await page.getByRole('tab', { name: '实验列表' }).click();
     await row.click();
     graph.reviewError = true;
     await button('更新评分快照').click();
@@ -706,8 +717,11 @@ test('experiment keeps 78 after review until a successful explicit update', asyn
     graph.reviewError = false;
     await button('更新评分快照').click();
     await expect(report).toContainText('总分 84');
+    await page.getByRole('tab', { name: '实验列表' }).click();
     await expect(row).toHaveCount(0);
-    await filter.selectOption({ label: '模型评审 · 已完成' });
+    await button('评测状态 规则评分').click();
+    await filter.getByRole('checkbox', { name: '模型评审 · 已完成' }).check();
+    await button('应用').click();
     await expect(row).toContainText('总分 84');
   } finally {
     await app.close();

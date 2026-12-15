@@ -20,7 +20,6 @@ type TeamSummary = Pick<
   remote: string;
   tip: string;
   artifacts: number;
-  status: SharedExperimentReport['test']['status'] | 'unconfigured';
 };
 
 // Git reports have already passed publicScore. Keep only summary fields and counts, never report payloads.
@@ -39,7 +38,6 @@ function teamSummaries(project: string, entries: TeamEntry[]) {
       workflowPath,
       scoreSnapshot,
       outcome,
-      test,
     } = record.report;
     rows.set(JSON.stringify([remote, record.tip]), {
       remote,
@@ -54,7 +52,6 @@ function teamSummaries(project: string, entries: TeamEntry[]) {
       scoreSnapshot,
       outcome,
       artifacts: record.changes.length + record.report.standaloneLogs.length,
-      status: test.status === 'not-run' && test.reason === 'unconfigured' ? 'unconfigured' : test.status,
     });
   }
   return [...rows.values()];

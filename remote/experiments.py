@@ -1,7 +1,6 @@
 """Bundled into the workspace helper. Keep experiment data on the execution host."""
 from datetime import datetime, timezone
 from pathlib import Path
-import signal
 
 
 def now_iso():
@@ -16,29 +15,7 @@ def save_json(file, value):
     os.replace(staging.name, file)
 
 
-def acceptance(directory, command, outcome):
-    if outcome != 'completed' or not command:
-        return dict(status='not-run', reason='run-not-completed' if outcome != 'completed' else 'unconfigured')
-    with tempfile.TemporaryFile() as log:
-        child = subprocess.Popen(['/bin/sh', '-c', command], cwd=directory, start_new_session=True,
-                                 stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
-        try:
-            code = child.wait(timeout=300)
-            timed_out = False
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            os.killpg(child.pid, signal.SIGKILL)
-            code = child.wait()
-        log.seek(0)
-        output = log.read(65537)
-        return dict(command=command, timedOut=timed_out, truncated=len(output) > 65536,
-                    output=output[:65536].decode('utf8', 'replace'),
-                    status='interrupted' if code < 0 else 'failed' if code else 'passed',
-                    signal=signal.Signals(-code).name if code < 0 else None,
-                    exitCode=code if code >= 0 else None)
-
-
-def snapshot(directory, source, before_tests):
+def snapshot(directory, source):
     with tempfile.TemporaryDirectory() as temp:
         env = dict(os.environ, GIT_INDEX_FILE=os.path.join(temp, 'index'))
 
@@ -47,8 +24,6 @@ def snapshot(directory, source, before_tests):
 
         git('read-tree', source)
         git('add', '--all', '--', '.')
-        if not before_tests:
-            return git('write-tree')
         changes = []
         budget = 4 * 1024 * 1024
         entries = git('diff', '--cached', '--name-status', '--no-renames', '-z', source, '--', '.').split('\0')
@@ -69,7 +44,7 @@ def snapshot(directory, source, before_tests):
                 change['diff'] = diff
                 budget -= size
             changes.append(change)
-        return changes
+        return changes, git('write-tree')
 
 
 def cleanup(root, data):
@@ -82,14 +57,13 @@ def collect(root, file, lock, data):
     directory = data['directory']
     source = report['sourceCommit']
     try:
-        if 'changes' not in report:
-            report['changes'] = snapshot(directory, source, True)
-            report['capturedAt'] = now_iso()
-            save_json(file, data)
-        if 'test' not in report:
-            report['test'] = acceptance(directory, data['command'], report['outcome'])
-            save_json(file, data)
-        tree = report.get('snapshotTree') or snapshot(directory, source, False)
+        data.pop('command', None)
+        tree = report.get('snapshotTree')
+        if not tree:
+            changes, tree = snapshot(directory, source)
+            if 'changes' not in report:
+                report['changes'] = changes
+                report['capturedAt'] = now_iso()
         ref = 'refs/axcor/experiments/' + report['experimentId']
         checkout_git(root, 'update-ref', ref + '/source', source)
         checkout_git(root, 'update-ref', ref + '/tree', tree)
@@ -107,7 +81,7 @@ def collect(root, file, lock, data):
 
 def experiment_summary(report):
     fields = ('projectIdentity', 'workspaceRoot', 'executionEnvironment', 'runId', 'runCreatedAt', 'experimentId',
-              'state', 'baselineAt', 'workflowPath', 'sourceCommit', 'snapshotTree', 'outcome', 'manual')
+              'state', 'baselineAt', 'workflowPath', 'sourceCommit', 'snapshotTree', 'outcome', 'manual', 'runName', 'artifacts')
     result = {name: report[name] for name in fields if name in report}
     snapshot = report.get('experiment', {})
     if snapshot.get('state') in ('committed', 'ready'):
@@ -115,9 +89,6 @@ def experiment_summary(report):
     summary = result['summary'] = {}
     if 'changes' in report:
         summary['artifacts'] = len(report['changes']) + len(report.get('standaloneLogs', []))
-    if 'test' in report:
-        test = report['test']
-        summary['status'] = 'unconfigured' if test.get('reason') == 'unconfigured' else test['status']
     if 'scoreSnapshot' in report:
         result['scoreSnapshot'] = report['scoreSnapshot']
     return result
@@ -295,11 +266,13 @@ def experiment(root, request):
         tree = str(store / ('worktree-' + token))
         directory_path = os.path.join(tree, checkout_git(root, 'rev-parse', '--show-prefix')).rstrip('/')
         checkout_git(root, 'worktree', 'add', '--detach', tree, source, timeout=45)
-        data = dict(tree=tree, directory=directory_path, command=request['command'],
+        data = dict(tree=tree, directory=directory_path,
                     report=dict(workspaceRoot=root, projectIdentity=scope, executionEnvironment=environment,
                                 baselineAt=now_iso(), sourceCommit=source))
         try:
             result = dict(directory=directory_path, token=token, source=source)
+            if request.get('runName'):
+                data['report']['runName'] = request['runName']
             if request.get('path'):
                 parts = components(request['path'])
                 fd = os.open(directory_path, DIR_FLAGS)
@@ -315,7 +288,7 @@ def experiment(root, request):
             cleanup(root, data)
             raise
 
-    if operation in ('register', 'discard'):
+    if operation in ('register', 'discard', 'configure'):
         token = request['token']
         if not re.fullmatch('[a-f0-9]{48}', token):
             raise ValueError('Invalid checkout token')
@@ -326,6 +299,10 @@ def experiment(root, request):
                 return
             raise ValueError('This experiment is already registered.')
         data = json.loads(pending.read_text())
+        if operation == 'configure':
+            data['report']['artifacts'] = request['artifacts']
+            save_json(pending, data)
+            return
         data['token'] = token
         if operation == 'discard':
             cleanup(root, data)
@@ -342,7 +319,7 @@ def experiment(root, request):
                       experiment=dict(state='unavailable', error='Debug run has no isolated file snapshot.'))
         if request.get('status') in ('completed', 'failed', 'cancelled'):
             report['outcome'] = request['status']
-        for field in ('sourceCommit', 'workflowPath'):
+        for field in ('sourceCommit', 'workflowPath', 'runName'):
             if request.get(field):
                 report[field] = request[field]
         save_json(file, dict(report=report))

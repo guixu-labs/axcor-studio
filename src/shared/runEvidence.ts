@@ -10,6 +10,7 @@ export interface EvidenceFileChange {
   diff?: string;
   omitted?: 'binary' | 'limit';
   modeChanged?: boolean;
+  fullContext?: boolean;
 }
 
 export type EvidenceTest =
@@ -33,7 +34,15 @@ export type RunExperiment =
   | { state: 'committed'; branch: string; commit: string }
   | { state: 'unavailable'; error: string };
 
+export interface ArtifactRules {
+  include: string[];
+  exclude: string[];
+}
+
 export interface RunEvidence {
+  artifacts?: ArtifactRules;
+  runName?: string;
+  linkedSource?: string;
   scoreSnapshot?: ScoreSnapshot;
   manual?: boolean;
   executionEnvironment?: 'ssh' | 'docker';
@@ -59,6 +68,6 @@ export interface RunEvidence {
 }
 
 export interface LocalExperiment extends RunEvidence {
-  summary?: { artifacts?: number; status?: EvidenceTest['status'] | 'unconfigured' };
+  summary?: { artifacts?: number };
   experimentId: string;
 }

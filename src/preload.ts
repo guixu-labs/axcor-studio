@@ -46,10 +46,11 @@ const workbench: WorkspaceBridge = {
   saveSshHost: entry => ipcRenderer.invoke('workspace:ssh-host-save', entry),
   reconnect: () => ipcRenderer.invoke('workspace:reconnect'),
   getWorkspace: () => ipcRenderer.invoke('workspace:get'),
+  experimentDiff: (id, request) => ipcRenderer.invoke('workspace:experiment-diff', id, request),
   listSharedExperiments: (id, remote) => ipcRenderer.invoke('workspace:list-shared-experiments', id, remote),
   readSharedExperimentFile: (id, remote, experiment, tip, file) =>
     ipcRenderer.invoke('workspace:read-shared-experiment-file', id, remote, experiment, tip, file),
-  listVersions: id => ipcRenderer.invoke('workspace:list-versions', id),
+  listVersions: (id, identifyProject) => ipcRenderer.invoke('workspace:list-versions', id, identifyProject),
   initWorkspaceGit: id => ipcRenderer.invoke('workspace:init-git', id),
   fetchWorkspaceVersions: (id, remote) => ipcRenderer.invoke('workspace:fetch-versions', id, remote),
   pushWorkspaceVersion: (id, remote, kind, name) =>
@@ -84,6 +85,8 @@ const executionBackend: ExecutionBackendBridge = {
   startRun: input => ipcRenderer.invoke('execution:start-run', input),
   listRuns: () => ipcRenderer.invoke('execution:list-runs'),
   getRun: runId => ipcRenderer.invoke('execution:get-run', runId),
+  deleteLocalExperiment: (id, experimentId) =>
+    ipcRenderer.invoke('execution:delete-local-experiment', id, experimentId),
   listLocalExperiments: summariesOnly => ipcRenderer.invoke('execution:list-local-experiments', summariesOnly),
   getRunEvidence: (runId, createdAt) => ipcRenderer.invoke('execution:get-run-evidence', runId, createdAt),
   listExperimentRemotes: () => ipcRenderer.invoke('execution:experiment-remotes'),

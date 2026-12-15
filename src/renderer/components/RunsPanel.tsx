@@ -82,9 +82,7 @@ interface RunsListProps {
   runDisabled?: boolean;
   evidenceConfig?: {
     enabled: boolean;
-    testCommand: string;
     setEnabled: (value: boolean) => void;
-    setTestCommand: (value: string) => void;
     pending: boolean;
     labels: Messages['evidence'];
   };
@@ -740,20 +738,6 @@ export function RunsList({
               </button>
             </form>
           </dialog>
-          {evidenceConfig.enabled && (
-            <label className="run-config-field">
-              <span className="run-config-title">{evidenceConfig.labels.testCommand}</span>
-              <input
-                className="run-config-input"
-                value={evidenceConfig.testCommand}
-                disabled={evidenceConfig.pending}
-                onChange={event => evidenceConfig.setTestCommand(event.target.value)}
-              />
-              <small>
-                {runtime === 'session' ? evidenceConfig.labels.sessionConfigHint : evidenceConfig.labels.configHint}
-              </small>
-            </label>
-          )}
         </div>
       )}
       <button
