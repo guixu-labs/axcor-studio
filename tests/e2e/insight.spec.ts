@@ -107,7 +107,7 @@ async function insightLoaded(app: ElectronApplication, url: string): Promise<boo
   );
 }
 
-test('reuses ready services and ignores old service preferences', async () => {
+test('ignores old service preferences when reopening the workbench', async () => {
   const backend = await startFixtureBackend();
   const port = Number(new URL(backend.url).port);
   const args = ['--no-sandbox', `--user-data-dir=${test.info().outputPath('profile')}`];
@@ -128,15 +128,7 @@ test('reuses ready services and ignores old service preferences', async () => {
     });
     await app.close();
 
-    const isolated = test.info().outputPath('isolated');
-    await mkdir(isolated);
-    await writeFile(path.join(isolated, 'insight.pid'), JSON.stringify({ port, launcher: process.pid }));
-    app = await launchWorkbench({
-      args,
-      executionUrl: backend.url,
-      insightPort: 1,
-      env: { ...process.env, CONTEXT_INSIGHT_HOME: isolated },
-    });
+    app = await launchWorkbench({ args, executionUrl: backend.url, insightPort: port });
     const reopened = await workbenchPage(app);
     expect(await reopened.evaluate(() => window.executionBackend.insightStatus())).toEqual({ running: true, port });
     expect((await reopened.evaluate(() => window.executionBackend.listRuns())).some(run => run.id === 'run-a')).toBe(
@@ -314,7 +306,7 @@ exit 1
     }
   });
 
-  test('starts Insight on launch and waits for it before opening the workbench', async () => {
+  test('shows progress and keeps the workbench hidden until Insight is ready', async () => {
     const readyFile = await launch(fixture.url, true);
     page = await app.firstWindow();
     await expect(page.getByRole('button', { name: '打开远程工作区' })).toBeVisible();

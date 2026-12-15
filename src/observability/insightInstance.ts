@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, unlinkSync } from 'node:fs';
+import { readFileSync, readdirSync, realpathSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { alive, terminate } from '../serviceProcess';
 import { ServiceStartupError } from '../serviceStartupError';
@@ -8,7 +8,7 @@ type Role = 'launcher' | 'next' | 'agent';
 const commands = {
   launcher: /(?:^|\/)context-insight(?:\.mjs)?(?:\s|$)/,
   next: /(?:^|[ /])next(?:-server| start)(?:\s|$)/,
-  agent: /(?:^|\/)server\.py(?:\s|$)/,
+  agent: /(?:^|[ /])server\.py(?:\s|$)/,
 };
 
 function matches(pid: number, role: Role, home: string, port: number): boolean {
@@ -27,16 +27,38 @@ function matches(pid: number, role: Role, home: string, port: number): boolean {
         stdio: ['ignore', 'pipe', 'ignore'],
       }).trim();
     const command = ps('ww');
+    if (!commands[role].test(command)) return false;
+    // Next.js rewrites the process title, which can hide its environment from macOS ps.
+    if (role === 'next') {
+      const files = execFileSync('/usr/sbin/lsof', ['-nP', '-p', String(pid), '-Fn'], {
+        encoding: 'utf8',
+        timeout: 2000,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).split('\n');
+      return files.includes('n' + realpathSync(join(home, 'insight.db'))) && files.includes('n127.0.0.1:' + port);
+    }
     const withEnv = ps('eww');
-    return commands[role].test(command) && keys.every(key => (' ' + withEnv + ' ').includes(' ' + key + ' '));
+    return keys.every(key => (' ' + withEnv + ' ').includes(' ' + key + ' '));
   } catch {
     return false;
   }
 }
 
-export function recordedInsight(home = process.env.CONTEXT_INSIGHT_HOME) {
-  if (!home) return;
-  const file = join(home, 'insight.pid');
+export function recordedInsights(home = process.env.CONTEXT_INSIGHT_HOME) {
+  if (!home) return [];
+  const directory = join(home, 'instances');
+  let names: string[] = [];
+  try {
+    names = readdirSync(directory).filter(name => /^\d+\.json$/.test(name));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  const records = names.map(name => readRecord(home, join(directory, name), Number.parseInt(name, 10)));
+  records.push(readRecord(home, join(home, 'insight.pid')));
+  return records.filter(record => record !== undefined);
+}
+
+function readRecord(home: string, file: string, expectedPort?: number) {
   let raw: string;
   try {
     raw = readFileSync(file, 'utf8');
@@ -57,6 +79,7 @@ export function recordedInsight(home = process.env.CONTEXT_INSIGHT_HOME) {
     !Number.isInteger(port) ||
     port < 1 ||
     port > 65535 ||
+    (expectedPort !== undefined && (port !== expectedPort || data.product !== 'context-insight')) ||
     !valid(launcher) ||
     (next !== undefined && !valid(next)) ||
     !Array.isArray(agents) ||
@@ -71,6 +94,21 @@ export function recordedInsight(home = process.env.CONTEXT_INSIGHT_HOME) {
   return {
     port: Number(port),
     launcher: Number(launcher),
+    async verifyIdentity(url: string) {
+      if (expectedPort === undefined) return;
+      const response = await fetch(url + '/api/instance/identity', {
+        signal: AbortSignal.timeout(1500),
+        redirect: 'error',
+      });
+      const identity = (await response.json()) as { product?: string; home?: string; pid?: number };
+      if (
+        !response.ok ||
+        identity?.product !== 'context-insight' ||
+        identity.pid !== next ||
+        identity.home !== realpathSync(home)
+      )
+        throw fail('Insight identity mismatch');
+    },
     async cleanup() {
       for (const [pid, role] of members) {
         if (alive(pid) && !verify(pid, role) && alive(pid)) throw fail(`Unverified ${role} PID ${pid}`);

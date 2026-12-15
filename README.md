@@ -22,7 +22,7 @@ npm start
 脚本会检查 Electron，将 Context Insight、Workflow Controller 和 Graph 插件安装到当前工作树的
 `.runtime/`，并首次构建观测页面。`npm start` 使用独立的服务端口和用户数据目录。在启动页选择「打开本地工作区」。
 
-打开本地工作区时，Studio 先读取 `CONTEXT_INSIGHT_HOME/insight.pid`（隔离环境默认为 `.runtime/home/.context-insight/insight.pid`），按记录的端口检查观测接口。健康实例会直接复用，即使本次分配的端口不同。连续探测失败后，Studio 会核对仍存活进程的命令、隔离目录和端口。无法确认身份时会停止启动并保留进程。请根据启动页显示的文件和 PID 核实进程归属，确认没有相关服务运行后再移走失效记录，点击「重试」。
+打开本地工作区时，Studio 先读取 `CONTEXT_INSIGHT_HOME` 下的 `instances/<端口>.json` 和旧版 `insight.pid`。隔离环境默认使用 `.runtime/home/.context-insight/`。Studio 按记录的端口检查观测接口，针对新版记录还会通过身份接口核对产品、数据目录和进程号。健康实例会直接复用，即使本次分配的端口不同。连续探测失败后，Studio 会核对仍存活进程的命令、隔离目录和端口。无法确认身份时会停止启动并保留进程。请根据启动页显示的文件和 PID 核实进程归属，确认没有相关服务运行后再移走失效记录，点击「重试」。
 
 正常退出 Studio 时，应用会等待本次启动的本地 Controller 和 Insight 退出。复用的实例和远程服务会继续运行。启动失败时，可滚动查看和复制多行输出，修复问题后单独重试失败的服务。
 
@@ -131,6 +131,19 @@ SSH 用户需要能在宿主机上执行 Docker 命令。容器内需要 Python 
 ## 日志排查
 
 遇到本地或远程启动失败、连接超时或运行异常时，参见[日志排查指南](docs/axcor-studio-log-troubleshooting.md)。
+
+## 真实 Insight 联调
+
+在 macOS 或 Linux 上，安装 Node.js 22.14+ 和带 venv 的 Python 3 后执行以下命令。准备脚本按 `package.json` 中的版本安装并构建 Insight，单独为 smart-agent 安装 Python 依赖，无需下载 Controller 和 Graph。Controller 使用测试夹具。
+
+```bash
+bash scripts/prepare-runtime.sh --insight-test
+npm run test:e2e -- tests/e2e/real-insight.spec.ts
+```
+
+准备完成后，`npm run test:e2e` 会自动运行真实联调。本地缺少测试运行环境时，Playwright 会跳过这项测试并提示准备命令。CI 会先准备环境，缺少依赖或联调失败都会让检查失败。
+
+测试在临时目录启动独立实例，验证 Studio 跨端口复用和退出保留。随后强制结束测试启动器、暂停其 Next.js 进程并保留 smart-agent，再次打开 Studio，检查异常进程清理、服务恢复和退出回收。
 
 ## 后续规划
 

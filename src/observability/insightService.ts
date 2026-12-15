@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { InsightImportResult } from '../shared/executionBackendIpc';
 
 import { localInsightPort } from '../localRuntime';
-import { recordedInsight } from './insightInstance';
+import { recordedInsights } from './insightInstance';
 import { captureStartupOutput, stopOwned } from '../serviceProcess';
 
 export let insightBaseUrl = `http://127.0.0.1:${localInsightPort}`;
@@ -177,8 +177,8 @@ export async function importInsightTranscript(
 }
 
 async function startInsight(onStarting?: () => void): Promise<void> {
-  const record = recordedInsight();
-  if (record) {
+  const records = recordedInsights();
+  for (const record of records) {
     const url = `http://127.0.0.1:${record.port}`;
     let ready = await probeInsight(url);
     if (!ready && !stopping) {
@@ -186,9 +186,12 @@ async function startInsight(onStarting?: () => void): Promise<void> {
       ready = await probeInsight(url);
     }
     if (ready) {
+      await record.verifyIdentity(url);
       insightBaseUrl = url;
       return;
     }
+  }
+  for (const record of records) {
     if (stopping) throw new Error('The workbench is closing');
     await record.cleanup();
   }
@@ -254,8 +257,9 @@ async function stopCurrentInsight(): Promise<void> {
   if (!owned) return;
   await stopOwned(owned);
   if (child === owned) child = undefined;
-  const record = recordedInsight();
-  if (record && record.launcher === owned.pid) await record.cleanup();
+  for (const record of recordedInsights()) {
+    if (record.launcher === owned.pid) await record.cleanup();
+  }
 }
 
 export function stopInsightIfStarted(): Promise<void> {
