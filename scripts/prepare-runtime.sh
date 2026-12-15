@@ -61,11 +61,32 @@ release_url="https://github.com/guixu-labs/axcor/releases/download/$axcor_releas
 mkdir -p "$wheels"
 download_wheel() {
   local filename="$1" wheel="$wheels/$1"
-  if [ ! -f "$wheel" ]; then
-    curl --fail --silent --show-error --location --connect-timeout 15 --max-time 120 \
-      "$release_url/$filename" --output "$wheel.part"
-    mv "$wheel.part" "$wheel"
-  fi
+  local attempt status code delay=1
+  [ -f "$wheel" ] && return 0
+
+  # Start each attempt at GitHub so it can issue a fresh release asset redirect.
+  for attempt in 1 2 3 4 5; do
+    printf '下载 %s (%s/5)\n' "$filename" "$attempt" >&2
+    if status="$(curl --http1.1 --fail --silent --show-error --location --connect-timeout 30 --max-time 300 \
+      --write-out '%{http_code}' --output "$wheel.part" "$release_url/$filename")"; then
+      mv "$wheel.part" "$wheel"
+      return 0
+    else
+      code=$?
+    fi
+    rm -f "$wheel.part"
+    case "$code:$status" in
+      5:*|6:*|7:*|16:*|18:*|28:*|52:*|55:*|56:*|92:*|22:408|22:429|22:5??) ;;
+      *) break ;;
+    esac
+    [ "$attempt" -lt 5 ] || break
+    printf '%s 秒后重试…\n' "$delay" >&2
+    sleep "$delay"
+    delay=$((delay * 2))
+  done
+  printf '下载失败，请检查网络或代理后重新运行脚本：%s/%s\n' "$release_url" "$filename" >&2
+  printf '也可从上述官方地址下载完整文件，放到 %s 后重试。\n' "$wheel" >&2
+  return "$code"
 }
 kernel="workflow_controller_kernel-$kernel_version-py3-none-any.whl"
 graph="workflow_controller_plugin_graph-$graph_version-py3-none-any.whl"

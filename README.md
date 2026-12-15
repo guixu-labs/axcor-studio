@@ -22,6 +22,8 @@ npm start
 脚本会检查 Electron，将 Context Insight、Workflow Controller 和 Graph 插件安装到当前工作树的
 `.runtime/`，并首次构建观测页面。`npm start` 使用独立的服务端口和用户数据目录。在启动页选择「打开本地工作区」。
 
+脚本通过 HTTP/1.1 从 GitHub Releases 下载 Controller 和 Graph 的 wheel 文件。每次连接最多等待 30 秒，单次下载最多 5 分钟。遇到超时等临时错误时，每个文件最多尝试 5 次。若仍失败，请检查网络或代理能否访问 `github.com` 和 `release-assets.githubusercontent.com`，再运行 `bash scripts/prepare-runtime.sh`。也可在网络通畅的环境中从报错中的官方地址下载完整文件，按提示放入 `.runtime/wheels/<发布标签>/`。重跑时会复用同一发布版本下的已有文件。
+
 同步版本和预览或共享实验时，Studio 使用启动终端的 Git 用户配置和凭据助手。远端需要鉴权时，请先在该终端确认能访问项目远端。
 
 ### 运行第一个 Agent 会话
