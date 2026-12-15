@@ -15,6 +15,14 @@ Electron、TypeScript 和 React 桌面工作台。环境依赖和启动方式见
 - 修改 Forge 或 Vite 打包配置时，依次运行 `npm run package` 和 `npm run verify:package`。发版流程和平台范围见[开发与发布指南](docs/axcor-studio-development-and-release.md)。
 - 改动启动方式、配置或用户可见行为时，在同一次变更中更新 `README.md` 对应章节。
 
+## PR 规模与任务拆分
+
+- 开工前估算实现文件数和增删行数。每个 PR 只解决一个问题，目标控制在 400 行、15 个实现文件以内。无关重构、格式化和依赖升级单独提交 PR。
+- 预计超过 600 行时，先列出可独立评审、验证和回滚的子任务及依赖顺序。大型需求使用父 Issue 和子 Issue 跟踪，每个子任务独立建分支和 PR。涉及外部写入时遵循用户授权范围。
+- 开发中和提 PR 前运行 `node scripts/check-pr-size.mjs <目标分支>`。超过 1000 行或 25 个实现文件时优先拆分，无法拆分时在 PR 中说明原因。单个新增实现文件超过 500 行时检查职责。
+- 每个 PR 随附相关测试和必要文档，合入后主分支应保持可运行。不得通过压缩代码、删减测试或仅拆分 commit 规避评审。
+- 当前 CI 只提醒，不阻止合入。统计口径和堆叠 PR 流程见 [PR 指南](docs/agents/pr-guidelines.md)。
+
 ## Git 提交信息与 PR 标题
 
 Git 提交信息的首行和 PR 标题统一使用 `type: subject`。需要说明影响范围时，使用 `type(scope): subject`。`type` 使用下表中的小写类型，英文冒号后加一个空格，`subject` 简洁描述变更。提交类型按单次提交的主要目的选择，PR 类型按整个 PR 的主要目的选择。仅调整代码格式使用 `style`，仅修改文档使用 `docs`。
