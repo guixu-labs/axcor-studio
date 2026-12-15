@@ -22,6 +22,10 @@ npm start
 脚本会检查 Electron，将 Context Insight、Workflow Controller 和 Graph 插件安装到当前工作树的
 `.runtime/`，并首次构建观测页面。`npm start` 使用独立的服务端口和用户数据目录。在启动页选择「打开本地工作区」。
 
+打开本地工作区时，Studio 先读取 `CONTEXT_INSIGHT_HOME/insight.pid`（隔离环境默认为 `.runtime/home/.context-insight/insight.pid`），按记录的端口检查观测接口。健康实例会直接复用，即使本次分配的端口不同。连续探测失败后，Studio 会核对仍存活进程的命令、隔离目录和端口。无法确认身份时会停止启动并保留进程。请根据启动页显示的文件和 PID 核实进程归属，确认没有相关服务运行后再移走失效记录，点击「重试」。
+
+正常退出 Studio 时，应用会等待本次启动的本地 Controller 和 Insight 退出。复用的实例和远程服务会继续运行。启动失败时，可滚动查看和复制多行输出，修复问题后单独重试失败的服务。
+
 脚本通过 HTTP/1.1 从 GitHub Releases 下载 Controller 和 Graph 的 wheel 文件。每次连接最多等待 30 秒，单次下载最多 5 分钟。遇到超时等临时错误时，每个文件最多尝试 5 次。若仍失败，请检查网络或代理能否访问 `github.com` 和 `release-assets.githubusercontent.com`，再运行 `bash scripts/prepare-runtime.sh`。也可在网络通畅的环境中从报错中的官方地址下载完整文件，按提示放入 `.runtime/wheels/<发布标签>/`。重跑时会复用同一发布版本下的已有文件。
 
 同步版本和预览或共享实验时，Studio 使用启动终端的 Git 用户配置和凭据助手。远端需要鉴权时，请先在该终端确认能访问项目远端。

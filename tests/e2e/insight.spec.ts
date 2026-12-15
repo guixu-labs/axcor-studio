@@ -128,7 +128,15 @@ test('reuses ready services and ignores old service preferences', async () => {
     });
     await app.close();
 
-    app = await launchWorkbench({ args, executionUrl: backend.url, insightPort: port });
+    const isolated = test.info().outputPath('isolated');
+    await mkdir(isolated);
+    await writeFile(path.join(isolated, 'insight.pid'), JSON.stringify({ port, launcher: process.pid }));
+    app = await launchWorkbench({
+      args,
+      executionUrl: backend.url,
+      insightPort: 1,
+      env: { ...process.env, CONTEXT_INSIGHT_HOME: isolated },
+    });
     const reopened = await workbenchPage(app);
     expect(await reopened.evaluate(() => window.executionBackend.insightStatus())).toEqual({ running: true, port });
     expect((await reopened.evaluate(() => window.executionBackend.listRuns())).some(run => run.id === 'run-a')).toBe(
@@ -210,7 +218,19 @@ http.createServer((req, res) => {
 }).listen(Number(process.env.CONTEXT_INSIGHT_PORT), '127.0.0.1');
 `;
     await writeFile(path.join(insightBin, 'context-insight'), script, { mode: 0o755 });
-    await writeFile(path.join(binDir, 'workflow-controller'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const diagnostic = [
+      'Configuration error',
+      '  at load_config (/tmp/controller/config.py:123)'.repeat(65),
+      'Invalid hook port',
+    ].join('\n');
+    await writeFile(
+      path.join(binDir, 'workflow-controller'),
+      `#!/bin/sh
+echo '${diagnostic}' >&2
+exit 1
+`,
+      { mode: 0o755 },
+    );
     app = await launchWorkbench({
       args: ['--no-sandbox', `--user-data-dir=${test.info().outputPath('profile')}`],
       executionUrl: backendUrl,
@@ -345,6 +365,10 @@ http.createServer((req, res) => {
       const failedService = page.locator('.startup-services li', { hasText: 'Workflow Controller' });
       await expect(failedService).toHaveAttribute('data-phase', 'failed');
       await expect(failedService).toContainText('进程在启动时退出 · exit 1');
+      const details = failedService.locator('small');
+      await expect(details).toContainText('Configuration error');
+      await expect(details).toContainText('Invalid hook port');
+      expect(await details.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
       await expect(page.locator('.startup-services li', { hasText: 'Context Insight' })).toHaveAttribute(
         'data-phase',
         'ready',

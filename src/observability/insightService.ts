@@ -8,7 +8,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { InsightImportResult } from '../shared/executionBackendIpc';
 
 import { localInsightPort } from '../localRuntime';
-export const insightBaseUrl = `http://127.0.0.1:${localInsightPort}`;
+import { recordedInsight } from './insightInstance';
+import { captureStartupOutput, stopOwned } from '../serviceProcess';
+
+export let insightBaseUrl = `http://127.0.0.1:${localInsightPort}`;
 
 let child: ChildProcess | undefined;
 let starting: Promise<void> | undefined;
@@ -87,7 +90,7 @@ export async function probeInsight(url: string, timeout = 1500): Promise<boolean
 }
 
 export async function getInsightStatus(): Promise<{ running: boolean; port: number }> {
-  return { running: await probeInsight(insightBaseUrl), port: localInsightPort };
+  return { running: await probeInsight(insightBaseUrl), port: Number(new URL(insightBaseUrl).port || 80) };
 }
 
 export async function findInsightSession(
@@ -174,50 +177,69 @@ export async function importInsightTranscript(
 }
 
 async function startInsight(onStarting?: () => void): Promise<void> {
+  const record = recordedInsight();
+  if (record) {
+    const url = `http://127.0.0.1:${record.port}`;
+    let ready = await probeInsight(url);
+    if (!ready && !stopping) {
+      await delay(500);
+      ready = await probeInsight(url);
+    }
+    if (ready) {
+      insightBaseUrl = url;
+      return;
+    }
+    if (stopping) throw new Error('The workbench is closing');
+    await record.cleanup();
+  }
+  insightBaseUrl = `http://127.0.0.1:${localInsightPort}`;
   if ((await getInsightStatus()).running) return;
   if (stopping) throw new Error('The workbench is closing');
   onStarting?.();
   let startupError: ServiceStartupError | undefined;
-  if (!child) {
-    const home = os.homedir();
-    const path = await insightLaunchPath(home);
-    if (stopping) throw new Error('The workbench is closing');
-    const instance = spawn('context-insight', [], {
-      cwd: home,
-      env: {
-        ...process.env,
-        PATH: path,
-        CONTEXT_INSIGHT_PORT: String(localInsightPort),
-        CONTEXT_NO_BROWSER: '1',
-      },
-      stdio: ['ignore', 'inherit', 'pipe'],
-      windowsHide: true,
-    });
-    child = instance;
-    let stderr = '';
-    instance.stderr?.on('data', (chunk: Buffer) => {
-      stderr = (stderr + chunk.toString()).slice(-2000);
-    });
-    instance.once('error', error => {
-      startupError = serviceSpawnError('context-insight', error);
-      if (child === instance) child = undefined;
-    });
-    instance.once('close', (code, signal) => {
-      startupError ??= serviceExitError(code, signal, stderr);
-      if (child === instance) child = undefined;
-    });
-  }
+  if (child) await stopCurrentInsight();
+  const home = os.homedir();
+  const path = await insightLaunchPath(home);
+  if (stopping) throw new Error('The workbench is closing');
+  const instance = spawn('context-insight', [], {
+    cwd: home,
+    env: {
+      ...process.env,
+      PATH: path,
+      CONTEXT_INSIGHT_PORT: String(localInsightPort),
+      CONTEXT_NO_BROWSER: '1',
+    },
+    detached: process.platform !== 'win32',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+  child = instance;
+  const output = captureStartupOutput(instance);
+  instance.once('error', error => {
+    startupError = serviceSpawnError('context-insight', error);
+    if (child === instance) child = undefined;
+  });
+  instance.once('close', (code, signal) => {
+    startupError ??= serviceExitError(code, signal, output());
+    if (child === instance) child = undefined;
+  });
 
   // The CLI can build the Web UI on first launch.
   const deadline = Date.now() + 180_000;
   while (!stopping && Date.now() < deadline) {
     if (startupError) throw startupError;
-    if ((await getInsightStatus()).running) return;
+    if ((await getInsightStatus()).running) {
+      output();
+      return;
+    }
     if (startupError) throw startupError;
     if (!child) throw new ServiceStartupError('exited', 'context-insight');
     await delay(500);
   }
-  throw new ServiceStartupError('timeout', insightBaseUrl);
+  if (stopping) throw new Error('The workbench is closing');
+  const detail = output();
+  await stopCurrentInsight();
+  throw new ServiceStartupError('timeout', [insightBaseUrl, detail].filter(Boolean).join('\n'));
 }
 
 export function ensureInsightRunning(onStarting?: () => void): Promise<void> {
@@ -227,7 +249,16 @@ export function ensureInsightRunning(onStarting?: () => void): Promise<void> {
   return starting;
 }
 
-export function stopInsightIfStarted(): void {
+async function stopCurrentInsight(): Promise<void> {
+  const owned = child;
+  if (!owned) return;
+  await stopOwned(owned);
+  if (child === owned) child = undefined;
+  const record = recordedInsight();
+  if (record && record.launcher === owned.pid) await record.cleanup();
+}
+
+export function stopInsightIfStarted(): Promise<void> {
   stopping = true;
-  child?.kill();
+  return stopCurrentInsight();
 }
