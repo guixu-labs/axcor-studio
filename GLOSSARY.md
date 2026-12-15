@@ -16,4 +16,10 @@
 | 评测（Evaluation）                | 按指定标准衡量一次运行的质量。                                                     |
 | 改进提案（Improvement Proposal）  | 描述拟修改的工作流定义及其改进目标。                                               |
 
+## IDE Agent
+
+**IDE Agent**
+
+Studio 内置的操作助手，理解用户的自然语言意图，结合当前**工作空间**和编辑器上下文，通过 Studio 提供的能力完成操作。
+
 对象关系与业务规则见 [Axcor Studio 设计文档第 3 节](docs/axcor-studio-design.md#3-领域模型)。
