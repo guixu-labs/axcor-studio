@@ -23,6 +23,7 @@ export interface VersionSummary {
 }
 
 interface Props {
+  changesRequest?: number;
   workspace?: Workspace;
   checkout: (kind: WorkspaceVersionKind, name: string, remote?: string, expectedCommit?: string) => Promise<void>;
   stage: () => Promise<void>;
@@ -35,6 +36,7 @@ interface Props {
 }
 
 export function WorkspaceVersionsPanel({
+  changesRequest,
   workspace,
   checkout,
   stage,
@@ -48,6 +50,12 @@ export function WorkspaceVersionsPanel({
   const [versions, setVersions] = useState<WorkspaceVersions | null>();
   const [refresh, setRefresh] = useState(0);
   const [section, setSection] = useState<'history' | 'experiments' | 'changes'>('history');
+  useEffect(() => {
+    if (changesRequest) {
+      setSection('changes');
+      setRefresh(n => n + 1);
+    }
+  }, [changesRequest]);
   const reportError = useReportError();
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState('');

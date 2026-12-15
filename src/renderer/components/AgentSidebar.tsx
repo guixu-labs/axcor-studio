@@ -1,4 +1,5 @@
 import { AgentMarkdown } from './AgentMarkdown';
+import type { ReportError } from './WorkbenchErrorDialog';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   isAgentWorkflow,
@@ -25,7 +26,8 @@ export function useAgentChat(
   workspace: Workspace | undefined,
   editor: string | undefined,
   locale: LocaleId,
-  report: (message: string) => void,
+  report: ReportError,
+  openChanges: () => void,
   source: string,
   options: Omit<StartOptions, 'digest'>,
   runtime: string,
@@ -88,7 +90,14 @@ export function useAgentChat(
               : '工具执行失败，请检查工作空间后重试。',
         };
         setReview(undefined);
-        if (!failed.current) report(event.message ?? messages[event.error]);
+        if (!failed.current)
+          report(
+            event.message ?? messages[event.error],
+            undefined,
+            event.action === 'changes'
+              ? { label: english ? 'Open changes' : '打开变更', run: openChanges }
+              : undefined,
+          );
         failed.current = true;
       }
       setLines(previous => {
@@ -110,7 +119,7 @@ export function useAgentChat(
       }
       active.current = '';
     };
-  }, [setLines, remoteConnected, english, report, workspaceId, locale]);
+  }, [setLines, remoteConnected, english, report, workspaceId, locale, openChanges]);
   function send(message?: string) {
     const prompt = (message ?? draft).trim();
     if (!workspaceId || active.current || !prompt) return false;
@@ -192,6 +201,7 @@ export function AgentSidebar({
   chat,
   openRun,
   openRuns,
+  openChanges,
   openConfig,
   workspace,
   english,
@@ -201,6 +211,7 @@ export function AgentSidebar({
 }: {
   openRuns: () => void;
   openConfig: () => void;
+  openChanges: () => void;
   openRun: (id: string) => void;
   chat: ReturnType<typeof useAgentChat>;
   workspace?: Workspace;
@@ -360,7 +371,16 @@ export function AgentSidebar({
                 </p>
               );
           }
-          return <ToolProgress key={index} line={line} english={english} waiting={!!chat.review} />;
+          return (
+            <div key={index}>
+              <ToolProgress line={line} english={english} waiting={!!chat.review} />
+              {line.type === 'tool' && line.state === 'failed' && line.action === 'changes' && (
+                <button className="agent-inline" onClick={openChanges}>
+                  {english ? 'Open changes' : '打开变更'}
+                </button>
+              )}
+            </div>
+          );
         })}
         {canContinue && (
           <button

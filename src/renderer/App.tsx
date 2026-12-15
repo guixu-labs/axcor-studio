@@ -187,7 +187,14 @@ export default function App(): JSX.Element {
   };
   const [explorerWidth, setExplorerWidth] = useState(220);
   const [layout, setLayout] = useState(() => loadWorkbenchState('workbench.layout', createWorkbenchLayout()));
+  const [changesRequest, requestChanges] = useState(0);
   const [configRequest, requestConfig] = useState(0);
+  const openChanges = useCallback(() => {
+    setInsightFromRail(false);
+    setLayout(previous => ({ ...previous, sidebarVisible: true }));
+    setActiveNavigation('versions');
+    requestChanges(n => n + 1);
+  }, []);
   const magicBar = useRef<HTMLInputElement>(null);
   const [agentOpen, setAgentOpen] = useState(false);
   const [agentWidth, setAgentWidth] = useState(380);
@@ -281,6 +288,7 @@ export default function App(): JSX.Element {
     editor,
     locale,
     reportError,
+    openChanges,
     editor ? contents[editor] : '',
     {
       dirty: Object.keys(contents).some(isFileDirty) || checkingOut,
@@ -1061,6 +1069,7 @@ export default function App(): JSX.Element {
   };
   const showSidebar = layout.sidebarVisible && !insightFromRail;
   useEffect(() => {
+    if (!showSidebar || activeNavigation !== 'versions') requestChanges(0);
     if (!showSidebar || activeNavigation !== 'runs') requestConfig(0);
   }, [showSidebar, activeNavigation]);
   const activeRail = settingsOpen
@@ -1101,6 +1110,7 @@ export default function App(): JSX.Element {
           key={workspace?.id}
           workspace={workspace}
           checkingOut={checkingOut}
+          changesRequest={changesRequest}
           messages={t.versionPage}
           experimentMessages={t}
           openVersion={version => {
@@ -1564,6 +1574,7 @@ export default function App(): JSX.Element {
           <AgentSidebar
             chat={chat}
             close={() => setAgentOpen(false)}
+            openChanges={openChanges}
             openConfig={() => {
               setInsightFromRail(false);
               setLayout(previous => ({ ...previous, sidebarVisible: true }));

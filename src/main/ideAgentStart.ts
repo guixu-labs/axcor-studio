@@ -59,6 +59,9 @@ export function workflowStart(
   function block(zh: string, en: string): ToolError {
     return { state: 'failed', error: 'failed', message: english ? en : zh };
   }
+  function changes(zh: string, en: string): ToolError {
+    return { ...block(zh, en), action: 'changes' };
+  }
   const expired = () =>
     block(
       '启动确认已失效，请检查文件、提交和参数后重新请求。',
@@ -100,12 +103,15 @@ export function workflowStart(
           'Set work_dir to "." or leave it empty and commit.',
         );
       if (commit === 'missing')
-        return block('请初始化 Git 仓库并创建首次提交。', 'Initialize Git and create an initial commit.');
+        return changes('请初始化 Git 仓库并创建首次提交。', 'Initialize Git and create an initial commit.');
       if (commit === 'untracked')
-        return block('请将工作流入口作为普通文件加入 Git 并提交。', 'Add and commit the workflow as a regular file.');
+        return changes(
+          '请将工作流入口作为普通文件加入 Git 并提交。',
+          'Add and commit the workflow as a regular file.',
+        );
       if (commit === 'dirty')
-        return block(
-          '请提交或暂存到 Git stash，并检查工作空间是否干净。',
+        return changes(
+          '工作空间有未提交的变更。请先提交或用 Git stash 收起变更，再重新请求启动。',
           'Commit or stash changes and check the working tree.',
         );
       const { label, params, maxParallel } = start;

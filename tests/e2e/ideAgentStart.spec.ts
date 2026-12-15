@@ -126,7 +126,10 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await expect.poll(() => git('diff', '--name-only').toString().trim()).toBe('a.yaml');
     await ask('run with uncommitted changes');
     await expect(page.getByRole('dialog')).toContainText('Git stash');
-    await page.getByRole('dialog').getByRole('button').click();
+    await page.getByRole('dialog').getByRole('button', { name: '打开变更' }).click();
+    await expect(button('变更')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.version-changes')).toContainText('a.yaml');
+    await button('工作台').click();
     expect(posts).toHaveLength(0);
     git('-c', 'user.name=fixture', '-c', 'user.email=fixture@example.test', 'commit', '-am', 'Save workflow');
     await ask('run');

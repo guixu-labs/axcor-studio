@@ -41,7 +41,7 @@ export interface AgentSettingsBridge {
 }
 export type ToolValue = string | AgentRun[] | { accepted: string };
 export type ToolFailure = 'failed' | 'denied' | 'unknown' | 'invalid';
-export type ToolError = { state: 'failed'; error: ToolFailure; message?: string };
+export type ToolError = { state: 'failed'; error: ToolFailure; message?: string; action?: 'changes' };
 export type ToolOutcome = { state: 'done'; result: ToolValue } | ToolError;
 export type AgentEvent =
   | StartReview
