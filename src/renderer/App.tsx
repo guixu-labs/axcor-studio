@@ -1,3 +1,4 @@
+import { MagicBar } from './components/MagicBar';
 import { AgentSidebar, useAgentChat } from './components/AgentSidebar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { WorkbenchExecutionClient } from './services/executionClient';
@@ -186,8 +187,28 @@ export default function App(): JSX.Element {
   };
   const [explorerWidth, setExplorerWidth] = useState(220);
   const [layout, setLayout] = useState(() => loadWorkbenchState('workbench.layout', createWorkbenchLayout()));
+  const magicBar = useRef<HTMLInputElement>(null);
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [agentWidth, setAgentWidth] = useState(380);
   const [agentSettings, setAgentSettings] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  useEffect(() => {
+    if (settingsOpen || pendingClosePath || errorDialogOpen) return;
+    const focusAgent = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.isComposing) return;
+      if (event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        magicBar.current?.focus();
+        return;
+      }
+      if (event.key.toLowerCase() !== 'l') return;
+      event.preventDefault();
+      setAgentOpen(true);
+      document.querySelector<HTMLElement>('.agent-sidebar [data-agent-focus]')?.focus();
+    };
+    window.addEventListener('keydown', focusAgent, true);
+    return () => window.removeEventListener('keydown', focusAgent, true);
+  }, [settingsOpen, pendingClosePath, errorDialogOpen]);
   const [theme, setTheme] = useState<ThemeId>(() =>
     migrateLegacyThemeId(loadWorkbenchState('workbench.theme', defaultTheme.id)),
   );
@@ -1047,25 +1068,6 @@ export default function App(): JSX.Element {
         : undefined;
   const sidebarEntry = navigationSchema.find(entry => entry.id === activeNavigation);
   const sidebarViews: SidebarViews = {
-    agent: {
-      body: (
-        <AgentSidebar
-          chat={chat}
-          openRun={openAgentRun}
-          openRuns={() => {
-            setActiveNavigation('runs');
-            void refreshRuns().catch(reportError);
-          }}
-          workspace={workspace}
-          english={english}
-          settingsOpen={settingsOpen}
-          configure={() => {
-            setAgentSettings(true);
-            setSettingsOpen(true);
-          }}
-        />
-      ),
-    },
     workbench: {
       actions: remote && !disconnected && (
         <SidebarAction
@@ -1189,6 +1191,10 @@ export default function App(): JSX.Element {
       ),
     },
   };
+  const configureAgent = () => {
+    setAgentSettings(true);
+    setSettingsOpen(true);
+  };
   const workbench = (
     <main
       className="app-shell"
@@ -1215,11 +1221,31 @@ export default function App(): JSX.Element {
           <button className="icon-button" type="button" aria-label={t.forward} title={t.forward}>
             ›
           </button>
-          <button className="quick-search" type="button">
-            {t.search}
-          </button>
         </div>
+        <MagicBar
+          key={workspace?.id}
+          input={magicBar}
+          placeholder={t.magicBar}
+          locale={locale}
+          hasWorkspace={!!workspace}
+          busy={chat.status === 'working'}
+          waiting={!!chat.review}
+          open={() => setAgentOpen(true)}
+          configure={configureAgent}
+          report={reportError}
+          send={chat.send}
+        />
         <div className="topbar-actions">
+          <button
+            className="agent-toggle"
+            aria-label={t.agent}
+            aria-pressed={agentOpen}
+            aria-keyshortcuts="Control+L Meta+L"
+            title="Agent (⌘ / Ctrl + L)"
+            onClick={() => setAgentOpen(open => !open)}
+          >
+            <span aria-hidden="true">✦</span> Agent
+          </button>
           <div className="workspace-remote-actions">
             {disconnected && workspace.kind === 'ssh' && (
               <button
@@ -1520,6 +1546,33 @@ export default function App(): JSX.Element {
           )}
         </div>
       </section>
+      {agentOpen && (
+        <div className="agent-dock" style={{ width: agentWidth }}>
+          <ResizeHandle
+            direction="horizontal"
+            onResize={delta => {
+              const maxWidth = Math.min(566, window.innerWidth * 0.4);
+              const startWidth = Math.min(maxWidth, agentWidth);
+              setAgentWidth(Math.max(326, Math.min(maxWidth, startWidth - delta)));
+            }}
+          />
+          <AgentSidebar
+            chat={chat}
+            close={() => setAgentOpen(false)}
+            openRun={openAgentRun}
+            openRuns={() => {
+              setInsightFromRail(false);
+              setLayout(previous => ({ ...previous, sidebarVisible: true }));
+              setActiveNavigation('runs');
+              void refreshRuns().catch(reportError);
+            }}
+            workspace={workspace}
+            english={english}
+            settingsOpen={settingsOpen}
+            configure={configureAgent}
+          />
+        </div>
+      )}
       <footer className="status-bar">
         <span className="status-live">
           <i aria-hidden="true" />

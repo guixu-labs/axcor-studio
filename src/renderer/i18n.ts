@@ -6,7 +6,7 @@ export type LocaleId = 'zh-CN' | 'en-US';
 export interface Messages {
   back: string;
   forward: string;
-  search: string;
+  magicBar: string;
   openLocalWorkspace: string;
   toggleSidebar: string;
   noWorkspace: string;
@@ -632,7 +632,7 @@ export const messages: Record<LocaleId, Messages> = {
     modelPinned: '固定模型',
     back: '后退',
     forward: '前进',
-    search: '搜索文件和命令',
+    magicBar: '询问 Agent 或描述任务…',
     openLocalWorkspace: '打开本地工作区',
     toggleSidebar: '切换侧边栏',
     noWorkspace: '未选择工作区',
@@ -1067,7 +1067,7 @@ export const messages: Record<LocaleId, Messages> = {
     modelPinned: 'Pin model',
     back: 'Back',
     forward: 'Forward',
-    search: 'Search files and commands',
+    magicBar: 'Ask Agent or describe a task…',
     openLocalWorkspace: 'Open local workspace',
     toggleSidebar: 'Toggle sidebar',
     noWorkspace: 'No workspace selected',

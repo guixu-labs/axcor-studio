@@ -113,9 +113,8 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await expect(page.getByText('连接成功，已保存。')).toBeVisible();
     await page.locator('.modal-close').click();
 
-    await button('工作台').click();
     await button('a.yaml').click();
-    await button('Agent').click();
+    await expect(button('运行我正在编辑的工作流')).toBeVisible();
     await page.locator('.monaco-editor').click();
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.insertText(graph);
@@ -133,7 +132,7 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await ask('run');
     await expect(log).toContainText(git('rev-parse', 'HEAD').toString().trim());
     await button('拒绝').click();
-    await expect(log).toContainText('declined');
+    await expect(log).toContainText('已拒绝');
     await ask('run again');
     await expect(button('确认启动')).toBeVisible();
     git('-c', 'user.name=fixture', '-c', 'user.email=fixture@example.test', 'commit', '--allow-empty', '-m', 'new');
@@ -147,18 +146,14 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await expect(button('确认启动')).toHaveCount(0);
     await expect(button('发送')).toBeVisible();
     expect(posts).toHaveLength(0);
-    await button('工作台').click();
     await button('b.yaml').click();
-    await button('Agent').click();
     await ask('start invalid work directory');
     await expect(button('确认启动')).toHaveCount(0);
     await expect(page.getByRole('dialog')).toContainText('work_dir');
     await page.getByRole('dialog').getByRole('button').click();
     expect(posts).toHaveLength(0);
     expect(git('worktree', 'list').toString()).not.toContain('axcor-run-evidence');
-    await button('工作台').click();
     await button('a.yaml').click();
-    await button('Agent').click();
     offline = true;
     await ask('start while offline');
     await button('确认启动').click();
@@ -173,13 +168,18 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await page.getByLabel('Agent 运行时', { exact: true }).selectOption('opencode');
     await page.getByLabel('模型', { exact: true }).selectOption('graph-demo');
     await page.getByLabel('运行时', { exact: true }).selectOption('session');
-    await button('Agent').click();
-    await ask('start now');
+    await button('收起 Agent').click();
+    await page.getByLabel('Magic Bar').fill('start now');
+    await button('发送给 Agent').click();
+    await expect(button('查看确认')).toBeVisible();
+    expect(posts).toHaveLength(0);
     await expect(log).toContainText('graph-demo');
-    await expect(log).toContainText('"provider_index": 7');
+    await expect(log.locator('.agent-params > div').filter({ hasText: '供应商索引' })).toContainText('7');
     const approved = git('rev-parse', 'HEAD').toString().trim();
     await expect(log).toContainText('git rev-parse HEAD');
     await expect(log).toContainText(approved);
+    await expect(button('确认启动')).toBeInViewport({ ratio: 1 });
+    await expect(button('拒绝')).toBeInViewport({ ratio: 1 });
     await button('确认启动').dblclick();
     await expect(log.getByRole('button', { name: /accepted-44/ })).toBeVisible();
     expect(posts).toHaveLength(1);
@@ -189,7 +189,7 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     details = true;
     await expect.poll(() => git('worktree', 'list').toString()).not.toContain('axcor-run-evidence');
     await ask('最近有哪些运行？');
-    const completed = log.getByRole('button', { name: /accepted-44.*completed/ });
+    const completed = log.getByRole('button', { name: /accepted-44.*已完成/ });
     await expect(completed).toHaveCount(1);
     await ask('第一条现在怎么样？');
     await expect(completed).toHaveCount(2);
@@ -201,7 +201,6 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     expect(posts).toHaveLength(1);
     await button('工作台').click();
     await button('a.yaml').click();
-    await button('Agent').click();
     await ask('start with interrupted response');
     await button('确认启动').click();
     await expect(log.getByRole('button', { name: /已受理.*lost-44/ })).toBeVisible();
@@ -214,7 +213,6 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
       await page.getByRole('radio', { name, exact: true }).check();
       await button('检出到编辑区').click();
       await expect(button('工作台')).toHaveAttribute('aria-current', 'page');
-      await button('Agent').click();
     }
     await ask('late receipt');
     await button('确认启动').click();

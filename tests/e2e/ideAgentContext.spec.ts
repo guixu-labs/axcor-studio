@@ -59,7 +59,6 @@ test('Agent scopes active files, pending turns and follow-ups to the selected Gi
       await page.getByRole('radio', { name, exact: true }).check();
       await button('检出到编辑区').click();
       await expect(button('工作台')).toHaveAttribute('aria-current', 'page');
-      await button('Agent').click();
     }
     await button('Agent').click();
     await expect(page.getByText('请在工作台打开工作流文件。')).toBeVisible();
@@ -70,9 +69,7 @@ test('Agent scopes active files, pending turns and follow-ups to the selected Gi
     await expect(page.getByText('连接成功，已保存。')).toBeVisible();
     await page.locator('.modal-close').click();
     for (const name of ['a.yaml', 'b.yaml']) {
-      await button('工作台').click();
       await button(name).click();
-      await button('Agent').click();
       await expect(page.getByText('工作流 · ' + name, { exact: true })).toBeVisible();
       await ask(name === 'a.yaml' ? 'question-A' : 'wait');
       await expect(log).toContainText(name === 'a.yaml' ? 'reply-1' : 'waiting');
