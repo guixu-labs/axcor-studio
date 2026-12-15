@@ -6,9 +6,16 @@ runtime="$PWD/.runtime"
 
 tools=(node npm uv curl)
 home="$runtime/home"
-if [ "${1:-}" = --insight-test ]; then
+mode="${1:-}"
+if [ "$mode" = --insight-test ] || [ "$mode" = --service-tests ]; then
   tools=(node npm python3)
+  if [ "$mode" = --service-tests ]; then
+    tools+=(uv curl)
+  fi
   home="$runtime/insight-test-home"
+elif [ -n "$mode" ]; then
+  echo 'Usage: bash scripts/prepare-runtime.sh [--insight-test|--service-tests]' >&2
+  exit 2
 fi
 for tool in "${tools[@]}"; do
   command -v "$tool" >/dev/null || { printf 'Required command: %s\n' "$tool" >&2; exit 1; }
@@ -20,7 +27,7 @@ if (major < 22 || (major === 22 && minor < 14)) {
 }'
 
 mkdir -p "$home"
-if [ "${1:-}" != --insight-test ]; then
+if [ -z "$mode" ]; then
   rm -f "$runtime/ready"
 fi
 runtime_dependencies="$(node <<'NODE'
@@ -90,13 +97,13 @@ insight_home="$home/.context-insight"
   fi
 )
 
-if [ "${1:-}" = --insight-test ]; then
+if [ -n "$mode" ]; then
   venv="$runtime/insight-python"
   if [ ! -x "$venv/bin/python" ]; then
     python3 -m venv "$venv"
   fi
   "$venv/bin/python" -m pip install -r "$insight_package/smart-agent/requirements.txt"
-  exit 0
+  if [ "$mode" = --insight-test ]; then exit 0; fi
 fi
 
 # Graph can keep the same wheel filename across releases.
@@ -147,5 +154,6 @@ installed_graph="$(
 check_version 'Workflow Controller Graph' "$graph_version" "$installed_graph"
 "$runtime/controller/bin/workflow-controller" serve --help >/dev/null
 
+if [ "$mode" = --service-tests ]; then exit 0; fi
 touch "$runtime/ready"
 printf '\n准备完成。请在仓库根目录执行 npm start。\n'

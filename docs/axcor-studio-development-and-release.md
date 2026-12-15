@@ -35,7 +35,7 @@ npm test
 npm run test:e2e
 ```
 
-CI 在 Electron E2E 前运行 `bash scripts/prepare-runtime.sh --insight-test`。本地执行同一命令后，完整 E2E 会自动包含[真实 Insight 联调](../README.md#真实-insight-联调)。该用例验证跨端口复用、崩溃恢复和退出回收，Controller 使用本地夹具。其余测试使用夹具或 `MockExecutionClient` 验证异常条件和界面交互。真实 Controller 的验证需单独记录。
+CI 在 Electron E2E 前运行 `bash scripts/prepare-runtime.sh --service-tests`。本地执行同一命令后，完整 E2E 会自动包含[真实 Controller 联调](../README.md#真实-controller-联调)和[真实 Insight 联调](../README.md#真实-insight-联调)。前者用真实 Graph 插件执行本地 Bash 工作流，验证复用、冲突重试和退出回收。后者验证跨端口复用、崩溃恢复和退出回收。两组分别使用另一个服务的本地夹具，均无需模型凭据。
 
 依赖中固定了 `@electron/rebuild` 版本，避免旧版本引入托管在 GitHub 上的 `@electron/node-gyp` 源码依赖。
 
