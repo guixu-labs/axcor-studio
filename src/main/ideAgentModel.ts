@@ -200,4 +200,10 @@ async function testAndSave(draft: AgentDraft): Promise<AgentSettings | AgentFail
     return 'storage';
   }
 }
-export const agentModel = { read: () => summary(read()), testAndSave, stream };
+function revealKey(endpoint: string) {
+  const saved = read();
+  if (!endpoint || saved.endpoint !== endpoint) throw new ModelError('storage');
+  return unlock(saved);
+}
+
+export const agentModel = { read: () => summary(read()), revealKey, testAndSave, stream };

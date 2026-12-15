@@ -25,6 +25,10 @@ export function registerAgent(
     authorize(event);
     return agentModel.read();
   });
+  ipcMain.handle('ide-agent:reveal-key', (event, endpoint: string) => {
+    authorize(event);
+    return agentModel.revealKey(endpoint);
+  });
   ipcMain.handle('ide-agent:test-save', async (event, draft) => {
     authorize(event);
     const saved = await agentModel.testAndSave(draft);

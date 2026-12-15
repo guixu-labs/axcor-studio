@@ -36,6 +36,7 @@ export interface AgentSettingsBridge {
   stop(id: string): Promise<void>;
   subscribe(listener: (id: string, event: AgentEvent) => void): () => void;
   read(): Promise<AgentSettings>;
+  revealKey(endpoint: string): Promise<string>;
   testAndSave(draft: AgentDraft): Promise<AgentSettings | AgentFailure>;
 }
 export type ToolValue = string | AgentRun[] | { accepted: string };

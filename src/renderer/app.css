@@ -3496,3 +3496,90 @@ h3.settings-field-title {
   margin-top: 10px;
   padding-top: 10px;
 }
+
+.agent-settings {
+  max-width: 650px;
+  margin-top: 18px;
+}
+.agent-settings-form,
+.agent-settings-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+  gap: 14px;
+}
+.agent-settings-fields .run-config-field {
+  gap: 7px;
+}
+.agent-settings-fields .run-config-title {
+  font-size: 0.8125rem;
+  color: var(--text);
+  font-weight: 500;
+}
+.agent-settings-fields .run-config-input {
+  height: 34px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 0.8125rem;
+}
+.agent-remove-key,
+.agent-settings-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8125rem;
+}
+.agent-key-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.agent-key-control {
+  position: relative;
+}
+.agent-key-control .run-config-input {
+  padding-right: 38px;
+}
+.agent-key-control .icon-button {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  translate: 0 -50%;
+  display: grid;
+  place-items: center;
+}
+.agent-key-control .icon-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.agent-key-control input::placeholder {
+  letter-spacing: 0.04em;
+}
+.agent-remove-key {
+  font-size: 0.75rem;
+  color: var(--muted);
+  width: fit-content;
+  cursor: pointer;
+}
+.agent-remove-key input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.agent-settings-actions {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  gap: 14px;
+}
+.agent-settings-actions button {
+  min-width: 9em;
+}
+.agent-settings-actions [role='status'] {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
