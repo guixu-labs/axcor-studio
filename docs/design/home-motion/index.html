@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Axcor Studio · 首页插图风格预览</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color-scheme: dark;
+        background: #090a0e;
+        color: #eff0f5;
+        font:
+          14px/1.4 -apple-system,
+          BlinkMacSystemFont,
+          'PingFang SC',
+          sans-serif;
+        display: grid;
+        place-items: center;
+        min-height: 100svh;
+      }
+      main {
+        width: min(96vw, 1584px, calc((100svh - 115px) * 1.6));
+        min-width: min(96vw, 640px);
+        padding: 10px 0;
+      }
+      header,
+      footer,
+      nav {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      header {
+        justify-content: space-between;
+        margin-bottom: 12px;
+        flex-wrap: wrap;
+      }
+      strong {
+        font-size: 15px;
+        letter-spacing: -0.02em;
+      }
+      small {
+        color: #b0b3c1;
+        font-size: 13px;
+        font-weight: 400;
+        margin-left: 6px;
+      }
+      nav {
+        gap: 3px;
+        padding: 3px;
+        background: #17181d;
+        border: 1px solid #2b2c34;
+        border-radius: 10px;
+      }
+      button {
+        border: 0;
+        cursor: pointer;
+        background: none;
+        color: #bec2d0;
+        font: inherit;
+        font-size: 13px;
+        white-space: nowrap;
+        border-radius: 6px;
+        padding: 6px 12px;
+      }
+      button:hover {
+        background: #24262b;
+        color: white;
+      }
+      :focus-visible {
+        outline: 2px solid #9dafff;
+        outline-offset: 2px;
+      }
+      button[aria-pressed='true'] {
+        background: #343745;
+        color: white;
+        box-shadow: inset 0 0 0 1px #4d5060;
+      }
+      section {
+        aspect-ratio: 1.6;
+        overflow: hidden;
+        border-radius: 10px;
+        outline: 1px solid #303037;
+        background: #131418;
+      }
+      img,
+      video {
+        width: 100%;
+        display: block;
+        cursor: pointer;
+      }
+      [hidden] {
+        display: none;
+      }
+      footer {
+        margin-top: 10px;
+        color: #b6b9c8;
+        min-height: 33px;
+        font-size: 13px;
+      }
+      input {
+        flex: 1;
+        min-width: 50px;
+        accent-color: #93a0ff;
+        height: 4px;
+        cursor: pointer;
+      }
+      #play {
+        color: #f2f3fa;
+        border: 1px solid #393c49;
+        background: #181a21;
+      }
+      output {
+        min-width: 95px;
+        text-align: right;
+        font:
+          12px ui-monospace,
+          monospace;
+      }
+      .still video {
+        cursor: default;
+      }
+      .still footer > :not(span) {
+        display: none;
+      }
+      #notice {
+        color: #ffc488;
+        margin: 8px 0 0;
+      }
+      img {
+        cursor: default;
+      }
+      @media (max-width: 740px) {
+        header {
+          gap: 8px;
+        }
+        nav {
+          flex-wrap: wrap;
+          order: 3;
+          width: 100%;
+        }
+        nav button {
+          flex: 1;
+        }
+        button {
+          padding: 6px 8px;
+        }
+        small {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <strong>Axcor Studio <small>首页插图风格</small></strong>
+        <nav aria-label="首页插图风格">
+          <button aria-pressed="true">Linear 克制风</button>
+          <button aria-pressed="false">工业像素</button>
+          <button aria-pressed="false">苹果风</button>
+          <button aria-pressed="false">赛博朋克</button>
+        </nav>
+      </header>
+      <section aria-label="首页预览">
+        <img src="Home-Linear.png" data-style="linear" alt="Linear 克制风首页" />
+        <video
+          hidden
+          aria-label="工业像素首页"
+          data-style="industrial"
+          preload="auto"
+          playsinline
+          muted
+          loop
+          src="Home-A1.mp4"
+        ></video>
+        <video
+          aria-label="苹果风首页"
+          data-style="glass"
+          preload="auto"
+          playsinline
+          muted
+          loop
+          src="Home-Glass.mp4"
+          hidden
+        ></video>
+        <video
+          aria-label="赛博朋克首页"
+          data-style="neon"
+          preload="auto"
+          playsinline
+          muted
+          loop
+          src="Home-Neon.mp4"
+          hidden
+        ></video>
+      </section>
+      <footer>
+        <span hidden>系统已开启减少动态效果，当前显示静态插图。</span>
+        <button id="play">播放</button>
+        <input type="range" min="0" max="5.99" step="0.01" value="0" aria-label="调整播放时间" />
+        <output>0.00 / 6.00</output>
+      </footer>
+      <p role="status" id="notice" hidden>本次选择已生效。浏览器不允许保存设置，重新打开时将恢复默认值。</p>
+    </main>
+    <script>
+      const videos = [...document.querySelectorAll('[data-style]')];
+      const tabs = [...document.querySelectorAll('nav button')];
+      const play = document.querySelector('#play');
+      const bar = document.querySelector('input');
+      const time = document.querySelector('output');
+      const statusText = document.querySelector('footer span');
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+      const key = 'axcor.home-motion.preview.v1';
+      let prefs;
+      try {
+        prefs = JSON.parse(localStorage.getItem(key));
+      } catch {
+        prefs = null;
+      }
+      const isLinear = () => current === videos[0];
+      let current = videos.find(v => v.dataset.style === prefs?.style) ?? videos[0];
+      if (prefs?.mode !== undefined) save();
+      function save() {
+        try {
+          localStorage.setItem(key, JSON.stringify({ style: current.dataset.style }));
+        } catch {
+          document.querySelector('#notice').hidden = false;
+        }
+      }
+      function update() {
+        if (isLinear()) return;
+        bar.value = current.currentTime;
+        time.textContent = current.currentTime.toFixed(2) + ' / 6.00';
+        play.textContent = current.paused ? '播放' : '暂停';
+      }
+      function start() {
+        if (!isLinear() && !reduced.matches) current.play().catch(update);
+      }
+      function sync() {
+        videos.forEach((v, i) => {
+          v.hidden = v !== current;
+          tabs[i].setAttribute('aria-pressed', String(v === current));
+        });
+        document.body.classList.toggle('still', isLinear() || reduced.matches);
+        statusText.hidden = !reduced.matches || isLinear();
+        update();
+      }
+      function syncMotionPreference() {
+        if (!isLinear() && reduced.matches) {
+          current.pause();
+          current.currentTime = 0;
+        } else start();
+        sync();
+      }
+      function switchTo(i) {
+        if (videos[i] === current) return;
+        const playing = isLinear() || !current.paused;
+        const position = current.currentTime || 0;
+        if (!isLinear()) current.pause();
+        current = videos[i];
+        if (!isLinear()) current.currentTime = reduced.matches ? 0 : position;
+        sync();
+        if (playing) start();
+        save();
+      }
+      function toggle() {
+        if (isLinear() || reduced.matches) return;
+        if (current.paused) start();
+        else current.pause();
+      }
+      reduced.addEventListener('change', syncMotionPreference);
+      tabs.forEach((tab, i) => {
+        tab.onclick = () => switchTo(i);
+      });
+      play.onclick = toggle;
+      videos.slice(1).forEach(v => {
+        v.muted = true;
+        v.onclick = toggle;
+        v.onplay = v.onpause = v.ontimeupdate = update;
+      });
+      bar.oninput = () => {
+        current.currentTime = Number(bar.value);
+        update();
+      };
+      document.addEventListener('keydown', e => {
+        if (e.altKey || e.ctrlKey || e.metaKey) return;
+        if (/^[1234]$/.test(e.key)) switchTo(Number(e.key) - 1);
+        if (e.code === 'Space' && !e.target.matches('button,input')) {
+          e.preventDefault();
+          toggle();
+        }
+      });
+      syncMotionPreference();
+    </script>
+  </body>
+</html>
