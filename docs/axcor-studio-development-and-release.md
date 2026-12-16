@@ -4,7 +4,7 @@
 
 本地服务的安装方式见[使用者 README](../README.md#准备环境)。
 
-安装 Node.js 22.12 或更新版本以及 npm，然后在仓库根目录执行：
+按 README 准备对应的 Node.js、npm 和本地服务。在仓库根目录执行：
 
 ```bash
 npm ci
@@ -21,11 +21,13 @@ npm run start
 
 ### 导航与侧栏
 
+以下是现有导航的实现入口。改版目标见[工作台交互](design/workbench.md)。
+
 在 [导航 schema](../src/renderer/workbench/navigation.tsx) 中登记入口 ID、本地化标题、图标和目的地类型。侧栏入口在 `App.tsx` 的 `sidebarViews` 中提供内容和可选的标题栏操作。渲染器统一使用 `SidebarFrame` 处理标题、边距和滚动，新面板可复用 `SidebarSection`、`SidebarAction` 以及 `sidebar-*` 的列表和表单样式。
 
 ### 验证
 
-在仓库根目录执行以下检查。
+每次测试前按[工程与验证约定](agents/engineering.md#工程入口与测试)安装并检查 Electron。在仓库根目录执行以下检查。
 
 ```bash
 npm run format:check
