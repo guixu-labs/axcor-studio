@@ -144,7 +144,7 @@ test('compares experiments with matching rules, different inputs, changed weight
         await expect(dialog).toContainText('文件差异不同');
       } else {
         await expect(total).toHaveText('不可比');
-        await expect(total).toHaveAttribute('title', id === 'missing' ? /缺少评分/ : /评分口径/);
+        await expect(total).toHaveAttribute('title', id === 'missing' ? /缺少评分/ : /评分标准/);
         await expect(
           dialog.locator(id === 'weights' ? 'tr[data-state="changed"]' : 'tr[data-state="uncertain"]').filter({
             hasText: id === 'weights' ? '实际权重' : '未保存产物清单',

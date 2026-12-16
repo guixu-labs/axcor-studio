@@ -737,7 +737,7 @@ export const messages: Record<LocaleId, Messages> = {
       unchanged: '没有已确认的差异',
       clear: '清空选择',
       delta: '总分差（B − A）',
-      unknown: '评分口径不同或无法核实，仅展示原始分数。',
+      unknown: '评分标准不同或无法核实，仅展示原始分数。',
       context: '未记录评测集版本和用例，无法判断版本改动效果。',
       input: '输入',
       models: '执行模型',
