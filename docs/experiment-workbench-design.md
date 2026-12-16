@@ -18,7 +18,7 @@
 
 - [评分快照与证据权限](adr/0001-share-experiment-score-snapshots.md)。复评后由用户显式更新实验的评分快照。共享摘要不授予原始会话权限。
 - [实验快照与分支](adr/0002-defer-experiment-branches.md)。保存记录与文件快照不要求创建实验分支。
-- [现有对比测试](experiment-comparison-validation.md)。相同评分口径下的分差描述两次结果。输入不同、评测集或用例未知时，分差本身无法证明工作流版本带来改善。
+- [实验对比测试](../tests/experimentComparison.test.ts)。相同评分口径下的分差描述两次结果。输入不同、评测集或用例未知时，分差本身无法证明工作流版本带来改善。
 
 ## 第一轮已确认的产品规则
 
