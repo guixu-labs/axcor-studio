@@ -269,7 +269,7 @@ npm run test:e2e -- tests/e2e/real-insight.spec.ts
 
 ## 后续规划
 
-计划支持评测和工作流（自）进化，见[方案设计](docs/axcor-studio-design.md)。
+现有 Graph 运行可在 Insight 中评测，实验列表支持保存评分和对比记录。工作流注册、分组实验、跨环境调度与自主优化的目标和交付次序见[产品需求与设计索引](docs/axcor-studio-design.md)。
 
 ## 技术栈
 
