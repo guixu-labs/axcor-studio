@@ -1,0 +1,114 @@
+/* Scope contrast adjustments to the navigation and settings surfaces. */
+.app-shell :is(.navigation-rail, .settings-modal) {
+  color: var(--text);
+  --keyboard-ring: light-dark(#414bac, #b7c2ff);
+}
+.app-shell[data-theme='one-dark-pro'] :is(.navigation-rail, .settings-modal) {
+  --muted: #a4abba;
+  --sel: #283e52;
+  --accent-soft: #283e52;
+}
+.app-shell[data-theme='solarized-dark'] :is(.navigation-rail, .settings-modal) {
+  --text: #d3e4e5;
+  --muted: #a2bbbe;
+  --accent: #6dcfc7;
+}
+.app-shell[data-theme='solarized-light'] :is(.navigation-rail, .settings-modal) {
+  --text: #344e54;
+  --muted: #4a6269;
+  --accent: #135f9c;
+}
+.app-shell:is([data-theme='one-light'], [data-theme='cappuccino-latte']) :is(.navigation-rail, .settings-modal) {
+  --muted: #5b6072;
+  --accent: #2253bd;
+}
+.app-shell[data-theme='vscode-dark'] :is(.navigation-rail, .settings-modal) {
+  --muted: #aeaeae;
+  --accent: #65b0ff;
+}
+.app-shell[data-theme='dracula'] .navigation-rail {
+  --sel: #3d304e;
+}
+.app-shell[data-theme='cappuccino-mocha'] .navigation-rail {
+  --sel: #333d56;
+}
+.app-shell :is(.navigation-rail, .settings-modal) :is(button, select, input):focus-visible {
+  outline: 2px solid var(--keyboard-ring);
+  outline-offset: -2px;
+  scroll-margin: 6px;
+}
+.app-shell[data-wide-nav='true'] .rail-item {
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.app-shell[data-wide-nav='true'] .nav-foot {
+  flex-wrap: wrap;
+  gap: 0.25em;
+}
+.app-shell[data-wide-nav='true'] .rail-settings {
+  width: auto;
+  flex: 1;
+  min-width: max-content;
+  white-space: nowrap;
+  gap: 0.48em;
+  padding-inline: 0.4em;
+}
+.navigation-rail .run-entry[aria-selected='true'] :is(time, .run-number) {
+  color: inherit;
+}
+dialog.settings-backdrop {
+  color: var(--text);
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  overflow: hidden;
+}
+dialog.settings-backdrop:not([open]) {
+  display: none;
+}
+dialog.settings-backdrop::backdrop {
+  background: transparent;
+}
+.settings-modal
+  :is(.settings-nav-item, .settings-header h1, .settings-field-title, .custom-select-trigger, .custom-select-option) {
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+.settings-modal
+  :is(
+    .settings-field-description,
+    .settings-field-icon,
+    .settings-title-glyph,
+    .settings-image-button,
+    .font-heading button
+  ) {
+  font-size: 0.8125rem;
+}
+.settings-modal :is(.custom-select-group, .custom-select-tags em) {
+  font-size: 0.75rem;
+}
+.settings-modal .font-row {
+  grid-template-columns: minmax(0, 1fr) max(110px, 6.5rem);
+}
+.settings-modal .font-row select {
+  height: auto;
+  min-height: calc(1.225rem + 12px);
+}
+.settings-modal .settings-field-control {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.settings-modal .settings-field-control .custom-select {
+  width: 100%;
+}
+.settings-modal .custom-select-option.selected {
+  background: var(--accent-soft);
+}
+.settings-modal .custom-select-option.selected :is(em, b) {
+  color: inherit;
+}
