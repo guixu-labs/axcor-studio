@@ -695,6 +695,8 @@ test.describe('run configuration', () => {
 
   for (const sharing of ['with-logs', 'without-logs'] as const) {
     test(`shares a ${sharing} experiment with a second clone`, async () => {
+      // This scenario drives two Electron instances and two Git workspaces on the same runner.
+      test.setTimeout(60_000);
       const fixture = await fs.mkdtemp(path.join(os.tmpdir(), 'axcor-shared-'));
       const bare = path.join(fixture, 'project.git');
       const clone = path.join(fixture, 'reviewer');
