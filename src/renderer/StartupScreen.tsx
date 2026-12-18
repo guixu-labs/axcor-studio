@@ -23,7 +23,7 @@ export function StartupScreen(): JSX.Element {
     ? {
         choose: 'Choose a workspace',
         localHint: 'Choose a folder on this device',
-        remoteHint: 'Connect to a server over SSH',
+        remoteHint: 'Open an SSH host or Docker container',
         title: 'Starting workbench',
         blockedTitle: 'Workbench startup blocked',
         loadingTitle: 'Loading workbench',
@@ -46,7 +46,7 @@ export function StartupScreen(): JSX.Element {
     : {
         choose: '选择工作区',
         localHint: '选择本机文件夹',
-        remoteHint: '通过 SSH 连接服务器',
+        remoteHint: '连接 SSH 主机或 Docker 容器',
         title: '正在启动工作台',
         blockedTitle: '工作台启动失败',
         loadingTitle: '正在加载工作台',

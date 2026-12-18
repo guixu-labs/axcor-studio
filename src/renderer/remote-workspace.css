@@ -1,25 +1,3 @@
-.remote-workspace-form {
-  display: grid;
-  gap: 10px;
-}
-.remote-workspace-form label {
-  display: grid;
-  gap: 4px;
-  font-size: 12px;
-}
-.remote-workspace-form input,
-.remote-workspace-form select {
-  width: 100%;
-  padding: 6px 8px;
-  border: 1px solid var(--border, #4b5270);
-  border-radius: 6px;
-  background: var(--surface-0, #0b0e19);
-  color: inherit;
-  font: inherit;
-}
-.remote-workspace-form [role='alert'] {
-  overflow-wrap: anywhere;
-}
 .workspace-remote-actions {
   display: flex;
   align-items: center;
@@ -29,38 +7,171 @@
   padding: 3px 7px;
   font-size: 11px;
 }
+body.remote-workspace-window .startup-remote-workspace {
+  background: #151619;
+  color: #f2f3f5;
+  --border: #3c3e45;
+  --surface-2: #1e1f22;
+  --surface-3: #282a30;
+  --accent: #b3bbff;
+  --muted: #aaaeb9;
+  font: 13px/1.45 var(--app-font, system-ui, sans-serif);
+}
+.remote-workspace-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.remote-workspace-form label,
+.remote-host {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.remote-workspace-form input,
+.remote-workspace-form select {
+  min-width: 0;
+  width: 100%;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: inherit;
+  font: inherit;
+}
+.remote-workspace-form input::placeholder {
+  color: #999da9;
+}
+.remote-workspace-form :is(input, select, button, summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.remote-workspace-form input[aria-invalid='true'] {
+  outline-color: #ff968b;
+  border-color: #ff968b;
+}
 .remote-workspace-form p {
   margin: 0;
-  font-size: 12px;
+  max-height: 100px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--muted);
 }
-.ssh-save-host summary {
-  font-size: 12px;
+.remote-workspace-form [role='alert'] {
+  color: #ff968b;
+}
+.remote-workspace-form summary {
   cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
 }
-.ssh-save-host > label,
-.ssh-save-host > button {
-  margin-top: 8px;
+.remote-workspace-form summary:hover {
+  color: inherit;
 }
+.remote-workspace-form summary small {
+  font: inherit;
+  float: right;
+}
+.remote-workspace-form details > div {
+  margin-top: 9px;
+}
+.remote-workspace-form button {
+  font: inherit;
+}
+.remote-workspace-form button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.remote-types,
+.remote-address,
 .remote-service-ports,
 .remote-container-select {
   display: grid;
   gap: 10px;
-}
-.remote-service-ports {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.remote-types button,
+.remote-route {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.remote-types button {
+  justify-content: center;
+  padding: 9px;
+}
+.remote-workspace-form svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.remote-workspace-form [aria-pressed='true'] {
+  background: #262942;
+  border-color: #535988;
+  color: var(--accent);
+}
+.remote-address {
+  grid-template-columns: minmax(0, 1fr) 92px;
 }
 .remote-container-select {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
 }
-.remote-container-select label {
-  min-width: 0;
-}
-.remote-container-select select,
-.remote-container-select button {
+.remote-container-select :is(select, button, input) {
   block-size: 28px;
-}
-.remote-container-select button {
   padding: 0 8px;
   font-size: 12px;
+}
+.remote-source,
+.remote-source [role='group'] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.remote-source [role='group'] {
+  background: #101115;
+  border-radius: 6px;
+  padding: 3px;
+}
+.remote-source button {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  padding: 3px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.remote-source button:hover {
+  color: inherit;
+}
+.remote-source button[aria-pressed='true'] {
+  background: #2a2b30;
+  color: #f5f6fa;
+}
+.remote-route {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.remote-route span {
+  font-size: 12px;
+  max-height: 4em;
+  overflow: auto;
+}
+.remote-workspace-form .workbench-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0;
+  gap: 8px;
+}
+.remote-workspace-form [type='submit'] {
+  background: #5e6ad2;
+  border-color: transparent;
+  color: white;
+  min-width: 90px;
+}
+.remote-workspace-form [type='submit']:enabled:hover {
+  background: #505cbe;
 }
