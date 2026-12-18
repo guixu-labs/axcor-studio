@@ -287,6 +287,8 @@ npm run test:e2e -- tests/e2e/real-controller.spec.ts
 
 这组测试用本地夹具提供 Insight 接口，无需模型凭据。CI 运行完整 E2E 时会分别执行真实 Controller 和真实 Insight 测试。缺少对应运行环境时，本地会跳过相关测试，CI 会失败。`--service-tests` 不会将工作树标记为已完成桌面运行环境准备。
 
+PR 的 CI 并行运行 Ubuntu 上的静态检查和单元测试，以及两组 macOS Electron 测试。`services` 组准备真实服务，运行 `real-*.spec.ts` 和 `run-config.spec.ts`，`desktop` 组运行其余用例。本地可用 `npm run test:e2e -- --project=desktop` 单独验证桌面夹具，或在准备真实服务后用 `--project=services` 验证另一组。同一 PR 推送新提交会取消旧运行。
+
 ## 真实 Insight 联调
 
 在 macOS 或 Linux 上，安装 Node.js 22.14+ 和带 venv 的 Python 3 后执行以下命令。准备脚本按 `package.json` 中的版本安装并构建 Insight，单独为 smart-agent 安装 Python 依赖，无需下载 Controller 和 Graph。Controller 使用测试夹具。

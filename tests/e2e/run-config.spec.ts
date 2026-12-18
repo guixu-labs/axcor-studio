@@ -429,13 +429,19 @@ test.describe('run configuration', () => {
     window.on('pageerror', error => console.error(`[renderer:error] ${error.message}`));
     await window.waitForLoadState('domcontentloaded');
     await expect(window.locator('.app-shell')).toBeVisible({ timeout: 10_000 });
-    await window.evaluate(() => localStorage.clear());
-    await window.reload();
-    await expect(window.locator('.app-shell')).toBeVisible({ timeout: 10_000 });
   });
 
   test.afterEach(async () => {
-    if (app) await app.close();
+    if (!app) return;
+    // Keep a stalled quit from consuming both the hook and worker teardown timeouts.
+    const child = app.process();
+    const watchdog = setTimeout(() => child.kill('SIGKILL'), 10_000);
+    try {
+      await app.close();
+    } finally {
+      clearTimeout(watchdog);
+    }
+    expect(child.signalCode, 'Electron did not exit cleanly').not.toBe('SIGKILL');
   });
 
   test('keeps the Graph target and actions in view and only submits after confirmation', async () => {
@@ -689,6 +695,8 @@ test.describe('run configuration', () => {
 
   for (const sharing of ['with-logs', 'without-logs'] as const) {
     test(`shares a ${sharing} experiment with a second clone`, async () => {
+      // This scenario drives two Electron instances and two Git workspaces on the same runner.
+      test.setTimeout(60_000);
       const fixture = await fs.mkdtemp(path.join(os.tmpdir(), 'axcor-shared-'));
       const bare = path.join(fixture, 'project.git');
       const clone = path.join(fixture, 'reviewer');
