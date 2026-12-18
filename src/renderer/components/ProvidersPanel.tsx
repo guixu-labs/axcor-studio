@@ -1,16 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import {
-  ArrowLeft,
-  CaretRight,
-  Check,
-  Copy,
-  Lightning,
-  PencilSimple,
-  Plus,
-  ShieldCheck,
-  Trash,
-  X,
-} from '@phosphor-icons/react';
+import { useCallback, useImperativeHandle, type Ref, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowLeft, Check, Copy, Lightning, PencilSimple, Plus, ShieldCheck, Trash } from '@phosphor-icons/react';
 import {
   credentials,
   fresh,
@@ -33,7 +22,7 @@ interface Props {
   english: boolean;
   fromRun?: boolean;
   onClose: () => void;
-  onSettings: () => void;
+  leaveRef: Ref<(next: () => void) => void>;
   renderSelect: (props: {
     items: typeof runtimes;
     selected: string;
@@ -41,9 +30,8 @@ interface Props {
     onSelect: (runtime: string) => void;
   }) => ReactNode;
 }
-export function ProvidersPanel({ messages: m, english, fromRun, onClose, onSettings, renderSelect }: Props) {
+export function ProvidersPanel({ messages: m, english, fromRun, onClose, leaveRef, renderSelect }: Props) {
   const reportError = useReportError();
-  const modal = useRef<HTMLDialogElement>(null);
   const [rows, setRows] = useState<Saved[]>([]);
   const [stale, setStale] = useState(false);
   const [reading, setReading] = useState(true);
@@ -101,7 +89,6 @@ export function ProvidersPanel({ messages: m, english, fromRun, onClose, onSetti
     }
   }, [english, retry]);
   useEffect(() => {
-    modal.current?.showModal();
     void refresh();
   }, [refresh]);
   const run = async (kind: string, action: () => Promise<void>) => {
@@ -134,6 +121,7 @@ export function ProvidersPanel({ messages: m, english, fromRun, onClose, onSetti
       action: next,
     });
   };
+  useImperativeHandle(leaveRef, () => leave);
   const begin = (source: Saved, editing: boolean) => {
     const open = () => {
       setResult('');
@@ -210,28 +198,9 @@ export function ProvidersPanel({ messages: m, english, fromRun, onClose, onSetti
   );
   const icon = (runtime?: string) => <span className="pv-icon" data-runtime={runtime} aria-hidden="true" />;
   const select = (id?: number) => (draft.editing ? leave(() => visit(id)) : visit(id));
-  const done = english ? 'Done' : '完成';
   return (
     <>
-      <dialog
-        ref={modal}
-        className="pv"
-        aria-label={m.providers}
-        onCancel={e => {
-          e.preventDefault();
-          leave(onClose);
-        }}
-      >
-        <div className="pv-head pv-row">
-          <button disabled={!!busy} onClick={() => leave(onSettings)}>
-            {m.settings}
-          </button>
-          <CaretRight />
-          <h2>{m.providers}</h2>
-          <button disabled={!!busy} onClick={() => leave(onClose)} aria-label={m.errorDialogClose}>
-            <X />
-          </button>
-        </div>
+      <section className="pv" aria-label={m.providers}>
         <div className="pv-body">
           <div className="pv-nav">
             <button aria-pressed={!current} disabled={!!busy} onClick={() => select()}>
@@ -467,19 +436,15 @@ export function ProvidersPanel({ messages: m, english, fromRun, onClose, onSetti
             )}
           </div>
         </div>
-        <div className="pv-foot pv-row">
-          <button disabled={!!busy} onClick={() => leave(onClose)}>
-            {fromRun ? (
-              <>
-                <ArrowLeft />
-                {english ? 'Back to run configuration' : '返回运行配置'}
-              </>
-            ) : (
-              done
-            )}
-          </button>
-        </div>
-      </dialog>
+        {fromRun && (
+          <div className="pv-foot pv-row">
+            <button disabled={!!busy} onClick={() => leave(onClose)}>
+              <ArrowLeft />
+              {english ? 'Back to run configuration' : '返回运行配置'}
+            </button>
+          </div>
+        )}
+      </section>
       {problem && (
         <ProviderProblem english={english} messages={m} problem={problem} clear={() => setProblem(undefined)} />
       )}

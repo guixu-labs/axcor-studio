@@ -149,6 +149,30 @@ test.describe('provider settings', () => {
     if (app) await app.close();
   });
 
+  test('keeps settings navigation available and guards unsaved provider changes', async () => {
+    await window.locator('.rail-settings').click();
+    const nav = window.locator('.settings-nav');
+    const providers = nav.getByRole('button', { name: '模型供应商' });
+    const general = nav.getByRole('button', { name: '常规' });
+    await providers.click();
+    await expect(providers).toHaveAttribute('aria-current', 'page');
+    await expect(window.locator('.settings-content-header')).toHaveCount(0);
+    await expect(window.locator('.pv-foot')).toHaveCount(0);
+    await general.click();
+    await expect(window.locator('.settings-content-header')).toHaveText('常规');
+    await expect(general).toHaveAttribute('aria-current', 'page');
+    await providers.click();
+    const name = window.locator('.providers-form').getByLabel('显示名称');
+    await name.fill('draft');
+    await window.keyboard.press('Escape');
+    const confirm = window.getByRole('dialog', { name: '放弃供应商修改？' });
+    await confirm.getByRole('button', { name: '取消' }).click();
+    await expect(name).toHaveValue('draft');
+    await general.click();
+    await confirm.getByRole('button', { name: '放弃修改' }).click();
+    await expect(general).toHaveAttribute('aria-current', 'page');
+  });
+
   test('lists, adds, activates and deletes providers from settings', async () => {
     await window.locator('.rail-settings').click();
     await window.getByRole('button', { name: '模型供应商' }).click();
