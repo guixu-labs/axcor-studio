@@ -2104,11 +2104,13 @@ h3.settings-field-title {
   flex: none;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .run-entry[data-status='running'] > svg,
+  .history-status[data-status='running'] > svg,
   .version-refresh [data-spinning='true'] {
-    animation: version-refresh 1s linear infinite;
+    animation: icon-spin 1s linear infinite;
   }
 }
-@keyframes version-refresh {
+@keyframes icon-spin {
   to {
     transform: rotate(360deg);
   }
