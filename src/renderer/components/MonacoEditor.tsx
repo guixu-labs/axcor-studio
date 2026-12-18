@@ -1,51 +1,77 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { CaretRight, Columns, FloppyDisk, Play, Rows } from '@phosphor-icons/react';
 import * as monaco from 'monaco-editor';
 import editorWorker from 'monaco-editor/editor/editor.worker?worker';
+import tsWorker from 'monaco-editor/language/typescript/ts.worker?worker';
+import jsonWorker from 'monaco-editor/language/json/json.worker?worker';
+import cssWorker from 'monaco-editor/language/css/css.worker?worker';
+import htmlWorker from 'monaco-editor/language/html/html.worker?worker';
+import { editorLanguage } from './editorLanguage';
+import './editorToolbar.css';
 
 (self as { MonacoEnvironment?: monaco.Environment }).MonacoEnvironment = {
-  getWorker: () => new editorWorker(),
+  getWorker: (_, language) => {
+    if (language === 'typescript' || language === 'javascript') return new tsWorker();
+    if (language === 'json') return new jsonWorker();
+    if (language === 'css') return new cssWorker();
+    if (language === 'html') return new htmlWorker();
+    return new editorWorker();
+  },
 };
 
-export interface MonacoEditorMessages {
-  splitVertical: string;
-  splitHorizontal: string;
-}
-
-interface MonacoEditorProps {
+interface EditorPanesProps {
   activeFile: string;
-  content: string;
-  onChange: (content: string) => void;
+  openFiles: string[];
+  contents: Record<string, string>;
+  onChange: (path: string, content: string) => void;
+  onActivate: (path: string) => void;
+  onConfigure: (path: string) => void;
+  onSave: (path: string) => void;
+  isDirty: (path: string) => boolean;
   splitDirection: 'none' | 'horizontal' | 'vertical';
   onSplit: (direction: 'none' | 'horizontal' | 'vertical') => void;
-  showSplitActions?: boolean;
-  readOnly?: boolean;
+  readOnly: boolean;
   colorScheme: 'light' | 'dark';
   tokens: Record<string, string>;
   fontFamily: string;
   fontSize: number;
-  messages: MonacoEditorMessages;
+  messages: { splitVertical: string; splitHorizontal: string; save: string; runConfig: string };
 }
 
-const LANGUAGE_BY_EXTENSION: Record<string, string> = {
-  md: 'markdown',
-  ts: 'typescript',
-  tsx: 'typescript',
-  js: 'javascript',
-  jsx: 'javascript',
-  json: 'json',
-  py: 'python',
-  css: 'css',
-  html: 'html',
-  yml: 'yaml',
-  yaml: 'yaml',
-  sh: 'shell',
-  toml: 'ini',
-  xml: 'xml',
-};
+export function EditorPanes(props: EditorPanesProps): JSX.Element {
+  const { activeFile, openFiles, splitDirection, onActivate } = props;
+  const [side, setSide] = useState(0);
+  const [other, setOther] = useState(activeFile);
+  const split = splitDirection !== 'none';
+  const inactive = openFiles.includes(other) ? other : activeFile;
+  useEffect(() => {
+    if (!split) setSide(0);
+    if (!split || !openFiles.includes(other)) setOther(activeFile);
+  }, [split, activeFile, openFiles, other]);
 
-function languageForFile(name: string): string {
-  const extension = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '';
-  return LANGUAGE_BY_EXTENSION[extension] ?? 'plaintext';
+  return (
+    <div className={'editor-groups split-' + splitDirection}>
+      {(split ? [0, 1] : [0]).map(index => {
+        const active = !split || index === side;
+        const file = active ? activeFile : inactive;
+        return (
+          <MonacoEditor
+            key={index}
+            {...props}
+            activeFile={file}
+            active={active}
+            showSplitActions={index === 0}
+            onFocus={() => {
+              if (active) return;
+              setOther(activeFile);
+              setSide(index);
+              onActivate(file);
+            }}
+          />
+        );
+      })}
+    </div>
+  );
 }
 
 function defineWorkbenchTheme(tokens: Record<string, string>, colorScheme: 'light' | 'dark'): void {
@@ -77,27 +103,35 @@ function defineWorkbenchTheme(tokens: Record<string, string>, colorScheme: 'ligh
   monaco.editor.setTheme('workbench');
 }
 
-export function MonacoEditor({
+function MonacoEditor({
   activeFile,
-  content,
+  active,
+  contents,
   onChange,
+  onSave,
+  isDirty,
+  onConfigure,
+  onFocus,
   splitDirection,
   onSplit,
-  showSplitActions = true,
-  readOnly = false,
+  showSplitActions,
+  readOnly,
   colorScheme,
   tokens,
   fontFamily,
   fontSize,
   messages,
-}: MonacoEditorProps): JSX.Element {
+}: EditorPanesProps & { active: boolean; showSplitActions: boolean; onFocus: () => void }): JSX.Element {
+  const content = contents[activeFile] ?? '';
+  const language = editorLanguage(activeFile);
+  const lastSlash = activeFile.lastIndexOf('/');
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<monaco.editor.IStandaloneCodeEditor>();
-  const changeContent = useRef(onChange);
+  const changeContent = useRef((value: string) => onChange(activeFile, value));
 
   useEffect(() => {
-    changeContent.current = onChange;
-  }, [onChange]);
+    changeContent.current = value => onChange(activeFile, value);
+  }, [activeFile, onChange]);
 
   useEffect(() => {
     if (!host.current) return;
@@ -126,8 +160,8 @@ export function MonacoEditor({
   useEffect(() => {
     const model = editor.current?.getModel();
     if (!model) return;
-    monaco.editor.setModelLanguage(model, languageForFile(activeFile));
-  }, [activeFile]);
+    monaco.editor.setModelLanguage(model, language.id);
+  }, [language.id]);
 
   useEffect(() => {
     if (!editor.current) return;
@@ -139,31 +173,65 @@ export function MonacoEditor({
   }, [fontFamily, fontSize, readOnly]);
 
   return (
-    <section className="editor-pane">
+    <section className="editor-pane" data-active={active} onFocusCapture={onFocus} onPointerDownCapture={onFocus}>
       <div className="editor-toolbar">
-        <h2>{activeFile}</h2>
-        {showSplitActions && (
-          <div className="editor-actions">
+        <h2 title={activeFile} aria-label={activeFile}>
+          {lastSlash !== -1 && (
+            <>
+              <span>{activeFile.slice(0, lastSlash)}</span>
+              <CaretRight size={11} aria-hidden />
+            </>
+          )}
+          <span>{activeFile.slice(lastSlash + 1)}</span>
+        </h2>
+        <div className="editor-actions">
+          {showSplitActions && (
+            <>
+              <button
+                className="icon-button"
+                type="button"
+                title={messages.splitVertical}
+                aria-label={messages.splitVertical}
+                onClick={() => onSplit(splitDirection === 'vertical' ? 'none' : 'vertical')}
+              >
+                <Columns size={16} aria-hidden />
+              </button>
+              <button
+                className="icon-button"
+                type="button"
+                title={messages.splitHorizontal}
+                aria-label={messages.splitHorizontal}
+                onClick={() => onSplit(splitDirection === 'horizontal' ? 'none' : 'horizontal')}
+              >
+                <Rows size={16} aria-hidden />
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className="secondary-button"
+            title={messages.save}
+            aria-label={messages.save + ' · ' + activeFile}
+            disabled={readOnly || !isDirty(activeFile)}
+            onClick={() => onSave(activeFile)}
+          >
+            <FloppyDisk size={15} aria-hidden />
+            <span>{messages.save}</span>
+          </button>
+          {language.id === 'yaml' && (
             <button
-              className="icon-button"
+              className="editor-run"
               type="button"
-              title={messages.splitVertical}
-              aria-label={messages.splitVertical}
-              onClick={() => onSplit(splitDirection === 'vertical' ? 'none' : 'vertical')}
+              title={messages.runConfig}
+              aria-label={messages.runConfig + ' · ' + activeFile}
+              disabled={readOnly}
+              onClick={() => onConfigure(activeFile)}
             >
-              <span className="split-vertical-icon" aria-hidden="true" />
+              <Play size={15} weight="fill" aria-hidden />
+              <span>{messages.runConfig}</span>
             </button>
-            <button
-              className="icon-button"
-              type="button"
-              title={messages.splitHorizontal}
-              aria-label={messages.splitHorizontal}
-              onClick={() => onSplit(splitDirection === 'horizontal' ? 'none' : 'horizontal')}
-            >
-              <span className="split-horizontal-icon" aria-hidden="true" />
-            </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
       <div className="monaco-host" ref={host} />
     </section>

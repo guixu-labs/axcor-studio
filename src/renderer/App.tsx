@@ -53,7 +53,8 @@ import {
 import { SharedExperimentDetails, experimentTabTitle, scorePath } from './components/SharedExperimentPanel';
 import { WorkspaceVersionsPanel, type VersionSummary } from './components/WorkspaceVersionsPanel';
 import { WorkspaceExplorer } from './components/WorkspaceExplorer';
-import { MonacoEditor } from './components/MonacoEditor';
+import { EditorPanes } from './components/MonacoEditor';
+import { editorLanguage } from './components/editorLanguage';
 import { RunDetail } from './components/RunDetail';
 import { RunConfiguration, supportsCpx, type GraphVariableRow } from './components/RunsPanel';
 import {
@@ -737,10 +738,10 @@ export default function App(): JSX.Element {
   };
 
   const content = contents[file] ?? '';
-  const updateEditorContent = (value: string): void => {
+  const updateEditorContent = (path: string, value: string): void => {
     if (changingWorkspace.current) return;
-    changedFiles.current.set(file, Symbol());
-    setContents(previous => ({ ...previous, [file]: value }));
+    changedFiles.current.set(path, Symbol());
+    setContents(previous => ({ ...previous, [path]: value }));
   };
   const defaultProgramPath = workspace && file ? (remote ? file : `${workspace.root}/${file}`) : '';
   const readFile = async (target: Workspace, name: string, scope: number, keepDraft = false): Promise<void> => {
@@ -796,9 +797,9 @@ export default function App(): JSX.Element {
       savingFiles.current.delete(name);
     }
   };
-  const save = async (): Promise<void> => {
+  const save = async (path: string): Promise<void> => {
     try {
-      await saveFile(file);
+      await saveFile(path);
     } catch (error) {
       reportError(error);
     }
@@ -1503,13 +1504,14 @@ export default function App(): JSX.Element {
         event.preventDefault();
         if (
           activeTab?.kind !== 'file' ||
+          !(event.target instanceof Element && event.target.closest('.editor-pane')) ||
           settingsOpen ||
           pendingClosePath ||
           event.repeat ||
           savingFiles.current.has(file)
         )
           return;
-        void save();
+        void save(file);
       }}
     >
       <header className="topbar">
@@ -1856,37 +1858,29 @@ export default function App(): JSX.Element {
               role="tabpanel"
               aria-label={fileName(file)}
             >
-              <div className={'editor-groups split-' + splitDirection}>
-                <MonacoEditor
-                  readOnly={checkingOut}
-                  activeFile={file}
-                  content={content}
-                  onChange={updateEditorContent}
-                  splitDirection={splitDirection}
-                  onSplit={splitEditor}
-                  colorScheme={selectedTheme.colorScheme}
-                  tokens={selectedTheme.tokens}
-                  fontFamily={editorFont.family}
-                  fontSize={typography.editorSize}
-                  messages={t}
-                />
-                {splitDirection !== 'none' && (
-                  <MonacoEditor
-                    readOnly={checkingOut}
-                    activeFile={file}
-                    content={content}
-                    onChange={updateEditorContent}
-                    splitDirection={splitDirection}
-                    onSplit={splitEditor}
-                    showSplitActions={false}
-                    colorScheme={selectedTheme.colorScheme}
-                    tokens={selectedTheme.tokens}
-                    fontFamily={editorFont.family}
-                    fontSize={typography.editorSize}
-                    messages={t}
-                  />
-                )}
-              </div>
+              <EditorPanes
+                activeFile={file}
+                openFiles={contentTabs.filter(tab => tab.kind === 'file').map(tab => tab.resource)}
+                contents={contents}
+                onChange={updateEditorContent}
+                onActivate={path => activateTab({ kind: 'file', resource: path })}
+                onConfigure={path => {
+                  setRuntime('workflow');
+                  setReplay(undefined);
+                  setRunProgramPath(remote || !workspace ? path : workspace.root + '/' + path);
+                  openConfig();
+                }}
+                onSave={save}
+                isDirty={isFileDirty}
+                readOnly={checkingOut}
+                splitDirection={splitDirection}
+                onSplit={splitEditor}
+                colorScheme={selectedTheme.colorScheme}
+                tokens={selectedTheme.tokens}
+                fontFamily={editorFont.family}
+                fontSize={typography.editorSize}
+                messages={t}
+              />
             </section>
           )}
           {contentTabs
@@ -2185,12 +2179,12 @@ export default function App(): JSX.Element {
               ? (english ? 'Local' : '本地') + ' · ' + workspace.root
               : t.noWorkspace}
         </span>
-        {file && (
+        {file && activeTab?.kind === 'file' && (
           <>
             <span>{file}</span>
             <span>UTF-8</span>
             <span>LF</span>
-            <span>{t.markdown}</span>
+            <span>{editorLanguage(file).label}</span>
           </>
         )}
       </footer>
