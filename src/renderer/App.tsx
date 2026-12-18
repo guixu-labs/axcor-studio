@@ -147,12 +147,14 @@ export default function App(): JSX.Element {
   const [runs, setRuns] = useState<Run[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string>();
   const [eventsByRun, setEventsByRun] = useState<Record<string, RunEvent[]>>({});
-  const [activeNavigation, setActiveNavigation] = useState<SidebarId>('workbench');
+  const [activeNavigation, setActiveNavigation] = useState<SidebarId>('runs');
   const [runRead, setRunRead] = useState<RunReadState>('loading');
   const runReadId = useRef(0);
   type Landing = 'home' | 'library' | 'history';
   const [landing, setLanding] = useState<Landing>('home');
   const runOrigins = useRef(new Map<string, Landing>());
+  const [homeStyle, setHomeStyle] = useState(() => loadWorkbenchState('workbench.homeStyle', 'linear'));
+  useEffect(() => saveWorkbenchState('workbench.homeStyle', homeStyle), [homeStyle]);
   const [insightFromRail, setInsightFromRail] = useState(false);
   const [contentTabs, setContentTabs] = useState<ContentTab[]>([]);
   const [activeTabKey, setActiveTabKey] = useState<string>();
@@ -1749,13 +1751,23 @@ export default function App(): JSX.Element {
             <WorkspaceStart
               key={'start:' + workspace.id}
               workspace={workspace}
+              messages={t}
               english={english}
               page={currentPage === 'history' ? undefined : currentPage}
               focused={activeTab?.kind === 'file' ? file : undefined}
-              openAgent={() => setAgentOpen(true)}
+              style={homeStyle}
+              background={!!backgroundImage}
               isDirty={isFileDirty}
+              agentOpen={agentOpen}
               chat={chat}
+              settingsOpen={settingsOpen}
+              configureAgent={configureAgent}
+              openAgent={() => setAgentOpen(true)}
               library={() => visit('library')}
+              history={showHistory}
+              experiments={() => openContentTab(catalogTab)}
+              openExperiment={openLocalExperiment}
+              session={() => configure('session')}
               configure={path => configure('workflow', path)}
               create={createWorkflow}
               edit={path => {
@@ -2304,6 +2316,8 @@ export default function App(): JSX.Element {
       />
       {settingsOpen && (
         <SettingsModal
+          homeStyle={homeStyle}
+          onHomeStyleChange={setHomeStyle}
           initialAgent={agentSettings}
           initialProviders={providerSettings}
           theme={theme}

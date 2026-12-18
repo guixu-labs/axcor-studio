@@ -484,6 +484,7 @@ test.describe('run configuration', () => {
     const original = await fs.readFile(workflow, 'utf8');
     try {
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 640));
+      await window.getByRole('button', { name: '文件', exact: true }).click();
       await window.locator('.file-list').getByRole('button', { name: 'workflow.yaml', exact: true }).click();
       await window.locator('.monaco-editor').click();
       await window.keyboard.press('ControlOrMeta+a');
@@ -1273,6 +1274,7 @@ test.describe('run configuration', () => {
   test('collects evidence from the current checked-out workspace HEAD', async () => {
     await checkoutVersion('release-v1');
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
+    await expect(window.locator('.home-surface')).toHaveCount(0);
     await window.getByLabel('运行文件', { exact: true }).fill('historical/流程.yaml');
     await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
     await confirmRun(window);
@@ -1292,6 +1294,7 @@ test.describe('run configuration', () => {
   });
 
   test('starts Graph with fixed parameters, variables and max parallel', async () => {
+    await window.getByRole('button', { name: '文件', exact: true }).click();
     await window
       .locator('.file-list')
       .getByRole('button', { name: /workflow\.yaml/ })
@@ -1434,6 +1437,7 @@ test.describe('run configuration', () => {
   });
 
   test('completes the selected file with Tab and sends the edited path with the Graph format', async () => {
+    await window.getByRole('button', { name: '文件', exact: true }).click();
     await window.locator('.file-list').getByRole('button', { name: 'workflow.yaml', exact: true }).click();
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
     const programPath = window.getByLabel('运行文件', { exact: true });
@@ -1484,6 +1488,7 @@ test.describe('run configuration', () => {
 
   test('displays the backend error for a file that is not a workflow', async () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 640));
+    await window.getByRole('button', { name: '文件', exact: true }).click();
     await window
       .locator('.file-list')
       .getByRole('button', { name: /invalid\.yml/ })

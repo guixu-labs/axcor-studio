@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
@@ -18,7 +18,7 @@ async function visit(run: (page: Page, root: string) => Promise<void>, files: Re
   try {
     const page = await workbenchPage(app);
     page.setDefaultTimeout(5000);
-    await expect(button(page, '文件')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('heading', { name: '想构建什么工作流？' })).toBeVisible();
     await run(page, root);
   } finally {
     await app.close();
@@ -28,11 +28,44 @@ async function visit(run: (page: Page, root: string) => Promise<void>, files: Re
 function button(page: Page, name: string) {
   return page.getByRole('button', { name, exact: true });
 }
+test('a sample opens in the editor without running, committing or overwriting an existing file', async () => {
+  await visit(async (page, root) => {
+    await button(page, '打开工作流').click();
+    await expect(page.getByRole('dialog', { name: '打开工作流' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: /创建示例工作流/ }).click();
+    await button(page, '创建并编辑').click();
+    await expect(page.getByRole('tab', { name: 'verify.yaml' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '想构建什么工作流？' })).toBeHidden();
+    expect(await readdir(root)).toEqual(['verify.yaml']);
+    const text = await readFile(path.join(root, 'verify.yaml'), 'utf8');
+    expect(text).toMatch(/workflow:.*verify/);
+    expect(text).toContain('id: verify');
+    await button(page, '关闭 verify.yaml').click();
+    await button(page, '新建工作流').click();
+    await page.getByLabel('工作流文件名').fill('verify');
+    await button(page, '创建并编辑').click();
+    const error = page.getByRole('dialog', { name: '操作失败' });
+    await expect(error).toContainText('重名');
+    await error.getByRole('button', { name: '关闭' }).click();
+    expect(await readFile(path.join(root, 'verify.yaml'), 'utf8')).toBe(text);
+    await expect(page.getByLabel('工作流文件名')).toHaveValue('verify');
+    await page.keyboard.press('Escape');
+    await button(page, '运行记录').click();
+    await expect(page.getByRole('heading', { name: '暂无运行记录' })).toBeVisible();
+    await button(page, '配置 Graph').click();
+    await expect(page.getByRole('tab', { name: 'Graph', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await button(page, '首页').click();
+    await button(page, '发起独立会话').click();
+    await expect(page.getByRole('tab', { name: /Controller Session/ })).toHaveAttribute('aria-selected', 'true');
+    await button(page, '模型供应商').click();
+    await expect(page.locator('.pv')).toBeVisible();
+  });
+});
 test('library finds nested workflows, separates document formats and remembers search and favorites', async () => {
   await visit(
     async (page, root) => {
-      await button(page, '工作流').click();
-      await page.getByTitle('打开工作流').click();
+      await button(page, '打开工作流').click();
       const picker = page.getByRole('dialog', { name: '打开工作流' });
       await picker.getByRole('button', { name: /nested\/train.yml/ }).click();
       await expect(page.getByRole('tab', { name: 'train.yml' })).toBeVisible();
@@ -63,9 +96,43 @@ test('library finds nested workflows, separates document formats and remembers s
     },
   );
 });
+test('home and Agent share one draft, opening settings never sends it, artwork follows appearance', async () => {
+  await visit(async page => {
+    const task = page.getByRole('textbox', { name: '描述任务' });
+    await task.fill('刚刚的任务');
+    await task.press('Enter');
+    await expect(page.getByLabel('地址', { exact: true })).toBeVisible();
+    await page.locator('.modal-close').click();
+    await expect(task).toHaveValue('刚刚的任务');
+    await button(page, 'Agent').click();
+    await expect(task).toHaveCount(0);
+    const agent = page.getByRole('textbox', { name: '询问 Agent' });
+    await expect(agent).toHaveValue('刚刚的任务');
+    await agent.fill('修改草稿');
+    await button(page, '收起 Agent').click();
+    await expect(task).toHaveValue('修改草稿');
+    for (const name of ['工业像素', '苹果风', '赛博朋克', 'Linear']) {
+      await page.locator('.rail-settings').click();
+      await page.getByLabel('首页风格', { exact: true }).click();
+      await page.getByRole('option', { name, exact: true }).click();
+      await page.locator('.modal-close').click();
+      if (name === 'Linear') await expect(page.locator('.home-logo')).toBeVisible();
+      else
+        await expect
+          .poll(() =>
+            page
+              .locator('.home-clip')
+              .evaluateAll(nodes => nodes.map(node => (node as HTMLVideoElement).videoWidth > 0)),
+          )
+          .toEqual([true]);
+    }
+  });
+});
+
 test('Graph and Agent follow the chosen entry even when another file was edited', async () => {
   await visit(
     async (page, root) => {
+      await button(page, '文件').click();
       await button(page, 'a.yaml').click();
       await button(page, 'Agent').click();
       const context = page.locator('.agent-target');
@@ -87,6 +154,7 @@ test('Graph and Agent follow the chosen entry even when another file was edited'
 test('Graph excludes text and Python workflows even for typed paths', async () => {
   await visit(
     async page => {
+      await button(page, '文件').click();
       await button(page, 'x.workflow.py').click();
       await button(page, '运行配置').click();
       const program = page.getByLabel('运行文件', { exact: true });

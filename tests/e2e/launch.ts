@@ -56,6 +56,8 @@ export async function launchWorkbench({
   const server = http.createServer((request, response) => {
     response.setHeader('Content-Type', 'application/json');
     if (request.url === '/api/v1/runs') response.end(JSON.stringify({ runs: [] }));
+    else if (request.url === '/api/v1/auth/status') response.end(JSON.stringify({ providers: [] }));
+    else if (request.url === '/api/v1/auth/keys') response.end(JSON.stringify({ keys: [] }));
     else if (request.url === '/api/v1/sessions') response.end(JSON.stringify([]));
     else if (request.url === '/api/observe/data?pageSize=1') response.end(JSON.stringify({ items: [] }));
     else response.writeHead(404).end();
