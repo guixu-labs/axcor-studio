@@ -269,33 +269,29 @@ export function SettingsModal({
   };
   const categoryLabel = categoryLabels[activeCategory];
   const modal = useRef<HTMLDialogElement>(null);
-  const providerOpen = activeCategory === 'providers';
+  const leaveProviders = useRef<(next: () => void) => void>(null);
+  const leave = (next: () => void) => {
+    if (leaveProviders.current) leaveProviders.current(next);
+    else next();
+  };
   useLayoutEffect(() => {
     const panel = modal.current;
     if (!panel) return;
     panel.showModal();
     return () => panel.close();
-  }, [providerOpen]);
-  if (providerOpen) {
-    return (
-      <ProvidersPanel
-        messages={messages}
-        english={locale === 'en-US'}
-        fromRun={initialProviders}
-        onClose={onClose}
-        onSettings={() => setActiveCategory('appearance')}
-        renderSelect={props => <CustomSelect {...props} />}
-      />
-    );
-  }
+  }, []);
   return (
     <dialog
       className="settings-backdrop"
       ref={modal}
       aria-labelledby="settings-title"
-      onCancel={onClose}
+      onCancel={event => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        leave(onClose);
+      }}
       onMouseDown={event => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget) leave(onClose);
       }}
     >
       <section className="settings-modal">
@@ -306,7 +302,7 @@ export function SettingsModal({
             </span>
             <h1 id="settings-title">{messages.settings}</h1>
           </div>
-          <button className="modal-close" type="button" onClick={onClose} aria-label={messages.settings}>
+          <button className="modal-close" type="button" onClick={() => leave(onClose)} aria-label={messages.settings}>
             ×
           </button>
         </header>
@@ -318,17 +314,33 @@ export function SettingsModal({
                 key={category}
                 type="button"
                 aria-current={activeCategory === category ? 'page' : undefined}
-                onClick={() => setActiveCategory(category)}
+                onClick={() => {
+                  if (activeCategory !== category) leave(() => setActiveCategory(category));
+                }}
               >
                 {categoryLabels[category]}
               </button>
             ))}
           </nav>
-          <div className="settings-content">
-            <div className="settings-content-header">
-              <h2>{categoryLabel}</h2>
-            </div>
-            {activeCategory === 'appearance' ? (
+          <div
+            key={activeCategory}
+            className={activeCategory === 'providers' ? 'settings-content settings-providers' : 'settings-content'}
+          >
+            {activeCategory !== 'providers' && (
+              <div className="settings-content-header">
+                <h2>{categoryLabel}</h2>
+              </div>
+            )}
+            {activeCategory === 'providers' ? (
+              <ProvidersPanel
+                messages={messages}
+                english={locale === 'en-US'}
+                fromRun={initialProviders}
+                onClose={onClose}
+                leaveRef={leaveProviders}
+                renderSelect={props => <CustomSelect {...props} />}
+              />
+            ) : activeCategory === 'appearance' ? (
               <div className="settings-fields">
                 <SelectField
                   title={messages.theme}
