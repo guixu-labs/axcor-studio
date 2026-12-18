@@ -1,7 +1,7 @@
 import { projectIdentity as localProjectIdentity } from './experimentProject';
 import type { RemoteWorkflowTransfer } from './observability/workflowImport';
 import { getFetchedSharedExperiment, listSharedExperiments, readSharedExperimentFile } from './sharedExperiments';
-import { app, dialog, ipcMain, type WebContents } from 'electron';
+import { app, BrowserWindow, clipboard, Menu, dialog, ipcMain, type WebContents } from 'electron';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -16,8 +16,12 @@ import {
   type Workspace,
   type WorkspaceCommitResult,
   type WorkspaceFile,
+  type WorkspaceEntry,
+  type WorkspaceEntryAction,
   type WorkspaceFileChange,
   type WorkspaceVersions,
+  type WorkspaceEntryMenuLabels,
+  type WorkspaceEntryMutation,
 } from './shared/workspace';
 import { hideInsight, localInsightTarget, type InsightTarget } from './observability/insightView';
 import { listSshHosts, saveSshHost } from './remoteWorkspace/sshConfig';
@@ -26,6 +30,7 @@ import { resolveSshPassword, validateSshPassword } from './remoteWorkspace/sshPa
 import { validateSshTarget, type SshTarget } from './remoteWorkspace/sshTransport';
 import { SshWorkspace, validateRemoteConfig, type RemoteWorkspaceScripts } from './remoteWorkspace/sshWorkspace';
 import {
+  mutateLocalWorkspaceEntry,
   checkWorkflowContent,
   createWorkflowFile,
   listWorkflowFiles,
@@ -251,6 +256,33 @@ export class WorkspaceManager {
     if (workspace.kind === 'ssh') return this.remote(id, 'list', { path: directory });
     const localDirectory = directory ? path.relative(workspace.root, this.localPath(workspace.root, directory)) : '';
     return listWorkspaceDirectory(workspace.root, localDirectory.split(path.sep).join('/'));
+  }
+
+  async mutateEntry(id: string, entry: WorkspaceEntry, mutation: WorkspaceEntryMutation): Promise<void> {
+    const workspace = this.assertCurrent(id);
+    const { path: file, type } = entry;
+    if (type !== 'file' && type !== 'dir') throw new Error('Invalid workspace entry type.');
+    if (mutation.kind !== 'rename' && mutation.kind !== 'delete') throw new Error('Invalid file action.');
+    const name = mutation.kind === 'rename' ? mutation.name : undefined;
+    if (
+      mutation.kind === 'rename' &&
+      (typeof name !== 'string' ||
+        !name.trim() ||
+        name === '.' ||
+        name === '..' ||
+        name.includes('/') ||
+        name.includes('\\') ||
+        name.includes('\0') ||
+        (workspace.kind === 'local' && process.platform === 'win32' && /[<>:"|?*]|[. ]$/.test(name)))
+    ) {
+      throw new Error('Enter a valid file name without a path.');
+    }
+    if (workspace.kind === 'ssh') {
+      await this.remote(id, mutation.kind, { path: file, name, type });
+      return;
+    }
+    const relative = path.relative(workspace.root, this.localPath(workspace.root, file));
+    await mutateLocalWorkspaceEntry(workspace.root, { path: relative, type }, name);
   }
 
   async read(id: string, file: string): Promise<WorkspaceFile> {
@@ -587,6 +619,40 @@ export class WorkspaceManager {
         return this.remote<WorkspaceFile>(id, 'create-workflow', { path: file, content });
       });
     });
+    ipcMain.handle(
+      'workspace:show-entry-menu',
+      (event, id: string, file: string, position: { x: number; y: number }, labels: WorkspaceEntryMenuLabels) => {
+        guard(event);
+        const workspace = this.assertCurrent(id);
+        const window = BrowserWindow.fromWebContents(event.sender);
+        if (!window) return null;
+        if (file.split('/').some(part => !part || part === '.' || part === '..' || part.includes('\0'))) {
+          throw new Error('Invalid workspace file path.');
+        }
+        const absolutePath =
+          workspace.kind === 'local' ? this.localPath(workspace.root, file) : path.posix.join(workspace.root, file);
+        return new Promise<WorkspaceEntryAction | null>(resolve => {
+          const menu = Menu.buildFromTemplate([
+            ...(labels.open
+              ? [{ label: labels.open, click: () => resolve('open') }, { type: 'separator' as const }]
+              : []),
+            { label: labels.copyPath, click: () => clipboard.writeText(absolutePath) },
+            { label: labels.copyRelativePath, click: () => clipboard.writeText(file) },
+            { type: 'separator' },
+            { label: labels.rename, click: () => resolve('rename') },
+            { label: labels.delete, click: () => resolve('delete') },
+          ]);
+          menu.popup({ window, x: position.x, y: position.y, callback: () => resolve(null) });
+        });
+      },
+    );
+    ipcMain.handle(
+      'workspace:mutate-entry',
+      (event, id: string, entry: WorkspaceEntry, mutation: WorkspaceEntryMutation) => {
+        guard(event);
+        return this.mutateEntry(id, entry, mutation);
+      },
+    );
     ipcMain.handle('workspace:read-file', (event, id: string, file: string) => {
       guard(event);
       return this.read(id, file);

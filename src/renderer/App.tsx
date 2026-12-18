@@ -40,6 +40,8 @@ import {
   type Workspace,
   type WorkspaceFileChange,
   type WorkspaceVersionKind,
+  type WorkspaceEntry,
+  type WorkspaceEntryMutation,
 } from '../shared/workspace';
 import { remoteWorkspaceCopy } from './components/RemoteWorkspaceForm';
 import './remote-workspace.css';
@@ -57,6 +59,7 @@ import { WorkspaceVersionsPanel, type VersionSummary } from './components/Worksp
 import { WorkspaceExplorer } from './components/WorkspaceExplorer';
 import { EditorPanes } from './components/MonacoEditor';
 import { editorLanguage } from './components/editorLanguage';
+import { WorkspaceFileDialog } from './components/WorkspaceFileDialog';
 import { RunDetail } from './components/RunDetail';
 import { RunConfiguration, supportsCpx, type GraphVariableRow } from './components/RunsPanel';
 import {
@@ -111,6 +114,8 @@ type ContentTab =
 const catalogTab: ContentTab = { kind: 'catalog', resource: '' };
 const insightTab: ContentTab = { kind: 'insight', resource: '' };
 const tabKey = ({ kind, resource }: ContentTab): string => kind + ':' + resource;
+const entryIncludes = (entry: WorkspaceEntry, name: string): boolean =>
+  name === entry.path || (entry.type === 'dir' && name.startsWith(entry.path + '/'));
 const fileName = (path: string): string => path.split('/').at(-1) ?? path;
 
 export default function App(): JSX.Element {
@@ -128,6 +133,13 @@ export default function App(): JSX.Element {
   const { error: workbenchError, reportError, dismissError } = useWorkbenchErrors();
   const errorDialogOpen = Boolean(workbenchError);
   const [replay, setReplay] = useState<{ origin: Origin; missing: boolean; commit?: string }>();
+  const [pendingFileAction, setPendingFileAction] = useState<{
+    kind: WorkspaceEntryMutation['kind'];
+    entry: WorkspaceEntry;
+  }>();
+  const dismissFileAction = (): void => {
+    setPendingFileAction(current => (current === pendingFileAction ? undefined : current));
+  };
   const [startingRun, setStartingRun] = useState(false);
   const [exclusiveRun, setExclusiveRun] = useState(false);
   const [experimentsFullWidth, setExperimentsFullWidth] = useState(false);
@@ -136,6 +148,11 @@ export default function App(): JSX.Element {
   const saveChangesDialog = useRef<HTMLDialogElement>(null);
   const [tree, setTree] = useState<WorkspaceNode[]>([]);
   const workspaceDirectories = useRef(new Map<string, WorkspaceNode[]>());
+  useEffect(() => {
+    if (pendingFileAction?.kind === 'rename' && !tree.some(node => node.path === pendingFileAction.entry.path)) {
+      setPendingFileAction(current => (current === pendingFileAction ? undefined : current));
+    }
+  }, [pendingFileAction, tree]);
   const [file, setFile] = useState('');
   const [contents, setContents] = useState<Record<string, string>>({});
   const [savedContents, setSavedContents] = useState<Record<string, string>>({});
@@ -758,7 +775,13 @@ export default function App(): JSX.Element {
     changedFiles.current.set(path, Symbol());
     setContents(previous => ({ ...previous, [path]: value }));
   };
-  const readFile = async (target: Workspace, name: string, scope: number, keepDraft = false): Promise<void> => {
+  const readFile = async (
+    target: Workspace,
+    name: string,
+    scope: number,
+    keepDraft = false,
+    metadataOnly = false,
+  ): Promise<void> => {
     const request = Symbol();
     const edit = changedFiles.current.get(name);
     fileRequests.current.set(name, request);
@@ -768,7 +791,7 @@ export default function App(): JSX.Element {
         return;
       if (keepDraft && changedFiles.current.get(name) !== edit) return;
       versions.current[name] = result.version;
-      setContents(previous => ({ ...previous, [name]: result.content }));
+      if (!metadataOnly) setContents(previous => ({ ...previous, [name]: result.content }));
       setSavedContents(previous => ({ ...previous, [name]: result.content }));
     } finally {
       if (fileRequests.current.get(name) === request) fileRequests.current.delete(name);
@@ -901,6 +924,7 @@ export default function App(): JSX.Element {
       versions.current = Object.create(null);
       setContents({});
       setSavedContents({});
+      setPendingFileAction(undefined);
       setTree([]);
       setContentTabs(previous => previous.filter(tab => tab.kind === 'run' || tab.kind === 'insight'));
       setActiveTabKey(undefined);
@@ -940,6 +964,130 @@ export default function App(): JSX.Element {
       if (scope === generation.current) reportError(error);
     });
   };
+  const entryHasDraft = (entry: WorkspaceEntry): boolean =>
+    Object.keys(contents).some(name => entryIncludes(entry, name) && isFileDirty(name));
+  const mutateWorkspaceEntry = async (entry: WorkspaceEntry, mutation: WorkspaceEntryMutation): Promise<void> => {
+    const target = currentWorkspace.current;
+    if (!target || changingWorkspace.current) throw new Error('The active workspace changed.');
+    const parent = parentDirectory(entry.path);
+    const nextPath = mutation.kind === 'rename' ? (parent ? parent + '/' : '') + mutation.name : undefined;
+    if (nextPath === entry.path) return;
+    const destination = nextPath ? { ...entry, path: nextPath } : undefined;
+    const affected = (name: string): boolean =>
+      entryIncludes(entry, name) || Boolean(destination && entryIncludes(destination, name));
+    if ((entry.type === 'file' && isFileDirty(entry.path)) || (destination && entryHasDraft(destination))) {
+      throw new Error(t.saveBeforeFileAction);
+    }
+    if ([...savingFiles.current].some(affected)) throw new Error(t.waitForFileOperation);
+    const renamedPath = (name: string): string => nextPath + name.slice(entry.path.length);
+    const paths = new Set([
+      entry.path,
+      ...Object.keys(contents).filter(affected),
+      ...[...fileRequests.current.keys()].filter(affected),
+    ]);
+    if (destination) {
+      paths.add(destination.path);
+      for (const name of [...paths]) if (entryIncludes(entry, name)) paths.add(renamedPath(name));
+    }
+    const editsBefore = new Map([...paths].map(name => [name, changedFiles.current.get(name)]));
+    const scope = generation.current;
+    selection.current = undefined;
+    for (const name of paths) {
+      savingFiles.current.add(name);
+      fileRequests.current.delete(name);
+    }
+    try {
+      await window.workbench.mutateEntry(target.id, entry, mutation);
+    } catch (error) {
+      if (entry.type === 'dir' && mutation.kind === 'delete' && scope === generation.current) {
+        const directories = [...workspaceDirectories.current.keys()].filter(
+          name => name === parent || entryIncludes(entry, name),
+        );
+        await refreshRemoteDirectories(target, scope, directories).catch(() => undefined);
+      }
+      throw error;
+    } finally {
+      for (const name of paths) savingFiles.current.delete(name);
+    }
+    if (scope !== generation.current) return;
+
+    selection.current = undefined;
+    const editedDuringRename = new Set(
+      [...paths].filter(name => editsBefore.get(name) !== changedFiles.current.get(name)),
+    );
+    const draftVersions = new Map<string, string | undefined>();
+    if (nextPath && entry.type === 'dir') {
+      for (const name of paths) {
+        if (entryIncludes(entry, name) && (isFileDirty(name) || editedDuringRename.has(name))) {
+          // Moving the folder leaves each child file’s version intact. Keep its original save baseline.
+          draftVersions.set(name, versions.current[name]);
+        }
+      }
+    }
+    for (const name of paths) {
+      delete versions.current[name];
+      changedFiles.current.set(name, Symbol());
+      fileRequests.current.delete(name);
+    }
+    for (const [name, version] of draftVersions) versions.current[renamedPath(name)] = version;
+
+    const movedTabs = contentTabs.filter(tab => tab.kind === 'file' && entryIncludes(entry, tab.resource));
+    const movedPaths = new Set(movedTabs.map(tab => tab.resource));
+    const updateCache = (previous: Record<string, string>): Record<string, string> =>
+      Object.fromEntries(
+        Object.entries(previous).flatMap(([name, value]) => {
+          if (!affected(name)) return [[name, value]];
+          return nextPath && movedPaths.has(name) ? [[renamedPath(name), value]] : [];
+        }),
+      );
+    setContents(updateCache);
+    setSavedContents(updateCache);
+    const updateTabs = (previous: ContentTab[]): ContentTab[] => {
+      const newPaths = new Set(
+        nextPath
+          ? previous
+              .filter(tab => tab.kind === 'file' && entryIncludes(entry, tab.resource))
+              .map(tab => renamedPath(tab.resource))
+          : [],
+      );
+      return previous.flatMap(tab => {
+        if (tab.kind !== 'file') return [tab];
+        if (entryIncludes(entry, tab.resource))
+          return nextPath ? [{ ...tab, resource: renamedPath(tab.resource) }] : [];
+        return newPaths.has(tab.resource) ? [] : [tab];
+      });
+    };
+    setContentTabs(updateTabs);
+    const updateFileKey = (key?: string): string | undefined => {
+      if (!key?.startsWith('file:') || !entryIncludes(entry, key.slice(5))) return key;
+      return nextPath ? tabKey({ kind: 'file', resource: renamedPath(key.slice(5)) }) : undefined;
+    };
+    lastRegularTabKey.current = updateFileKey(lastRegularTabKey.current);
+    if (nextPath) {
+      setFile(previous => (entryIncludes(entry, previous) ? renamedPath(previous) : previous));
+      setActiveTabKey(updateFileKey);
+    } else {
+      const nextTabs = updateTabs(contentTabs);
+      if (entryIncludes(entry, file)) setFile(nextTabs.filter(tab => tab.kind === 'file').at(-1)?.resource ?? '');
+      if (activeTab?.kind === 'file' && movedPaths.has(activeTab.resource)) {
+        const next = nextTabs[contentTabs.indexOf(activeTab)] ?? nextTabs.at(-1);
+        if (next) activateTab(next);
+        else setActiveTabKey(undefined);
+      }
+    }
+    const updates = await Promise.allSettled([
+      loadWorkspaceDirectory(target, scope, parent),
+      ...movedTabs.flatMap(tab => {
+        if (!nextPath || draftVersions.has(tab.resource)) return [];
+        const name = renamedPath(tab.resource);
+        return [readFile(target, name, scope, true, editedDuringRename.has(tab.resource))];
+      }),
+    ]);
+    for (const update of updates) {
+      if (scope === generation.current && update.status === 'rejected') reportError(update.reason);
+    }
+  };
+
   syncRemoteFiles.current = async (id, change) => {
     const target = currentWorkspace.current;
     if (changingWorkspace.current || target?.kind !== 'ssh' || !target.connected || target.id !== id) return;
@@ -1505,6 +1653,38 @@ export default function App(): JSX.Element {
           tree={tree}
           activeFile={file}
           onSelect={selectFile}
+          rename={
+            pendingFileAction?.kind === 'rename'
+              ? {
+                  file: pendingFileAction.entry.path,
+                  label: pendingFileAction.entry.type === 'dir' ? t.folderNameInput : t.fileNameInput,
+                  onError: reportError,
+                  onRename: name => mutateWorkspaceEntry(pendingFileAction.entry, { kind: 'rename', name }),
+                  onDismiss: dismissFileAction,
+                }
+              : undefined
+          }
+          onEntryMenu={async (entry, position) => {
+            if (!workspace) return;
+            const folder = entry.type === 'dir';
+            try {
+              const action = await window.workbench.showEntryMenu(workspace.id, entry.path, position, {
+                open: folder ? undefined : t.openFile,
+                copyPath: t.copyPath,
+                copyRelativePath: t.copyRelativePath,
+                rename: t.renameFile,
+                delete: folder ? t.deleteFolder : t.deleteFile,
+              });
+              if (action && currentWorkspace.current?.id === workspace.id) {
+                if (action === 'open') await selectFile(entry.path);
+                else if (action === 'rename' && !folder && isFileDirty(entry.path))
+                  reportError(t.saveBeforeFileAction);
+                else setPendingFileAction({ kind: action, entry });
+              }
+            } catch (error) {
+              reportError(error);
+            }
+          }}
           messages={t}
           onExpand={expandWorkspaceDirectory}
         />
@@ -1564,6 +1744,7 @@ export default function App(): JSX.Element {
           !(event.target instanceof Element && event.target.closest('.editor-pane')) ||
           settingsOpen ||
           pendingClosePath ||
+          pendingFileAction ||
           event.repeat ||
           savingFiles.current.has(file)
         )
@@ -2313,6 +2494,16 @@ export default function App(): JSX.Element {
           dismissError();
         }}
       />
+      {pendingFileAction?.kind === 'delete' && (
+        <WorkspaceFileDialog
+          file={pendingFileAction.entry.path}
+          folder={pendingFileAction.entry.type === 'dir'}
+          dirty={entryHasDraft(pendingFileAction.entry)}
+          messages={t}
+          onDismiss={dismissFileAction}
+          onDelete={() => mutateWorkspaceEntry(pendingFileAction.entry, { kind: 'delete' })}
+        />
+      )}
       {settingsOpen && (
         <SettingsModal
           homeStyle={homeStyle}
