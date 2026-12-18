@@ -82,6 +82,19 @@ export interface WorkspaceCommitResult {
   tagError?: string;
 }
 
+export type WorkspaceEntry = Pick<WorkspaceNode, 'path' | 'type'>;
+
+export type WorkspaceEntryAction = 'open' | 'rename' | 'delete';
+export type WorkspaceEntryMutation = { kind: 'rename'; name: string } | { kind: 'delete' };
+
+export interface WorkspaceEntryMenuLabels {
+  open?: string;
+  copyPath: string;
+  copyRelativePath: string;
+  rename: string;
+  delete: string;
+}
+
 export interface WorkspaceBridge {
   experimentDiff(
     id: string,
@@ -119,6 +132,13 @@ export interface WorkspaceBridge {
   listTree(id: string, directory?: string): Promise<WorkspaceNode[]>;
   listWorkflowFiles(id: string): Promise<string[]>;
   createWorkflowFile(id: string, file: string, content: string): Promise<WorkspaceFile>;
+  showEntryMenu(
+    id: string,
+    file: string,
+    position: { x: number; y: number },
+    labels: WorkspaceEntryMenuLabels,
+  ): Promise<WorkspaceEntryAction | null>;
+  mutateEntry(id: string, entry: WorkspaceEntry, mutation: WorkspaceEntryMutation): Promise<void>;
   readFile(id: string, file: string): Promise<WorkspaceFile>;
   writeFile(id: string, file: string, content: string, version?: string): Promise<WorkspaceFile>;
   onDisconnected(listener: (id: string) => void): () => void;
