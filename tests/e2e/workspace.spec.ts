@@ -246,3 +246,46 @@ test('initializes a plain workspace and creates its first version from the versi
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test('recent workspaces reopen directly and a moved directory leaves the chooser usable', async () => {
+  const root = test.info().outputPath('op-lab');
+  const args = ['--no-sandbox', '--user-data-dir=' + test.info().outputPath('recent-profile')];
+  await fs.mkdir(root, { recursive: true });
+  let app = await launchWorkbench({ args, workspace: root });
+  try {
+    const first = await app.firstWindow();
+    const empty = first.getByText('打开过的工作区会显示在这里。');
+    await expect(empty).toBeInViewport({ ratio: 1 });
+    const bottomGap = await empty.evaluate(element => innerHeight - element.getBoundingClientRect().bottom);
+    expect(bottomGap).toBeGreaterThanOrEqual(16);
+    expect(bottomGap).toBeLessThanOrEqual(32);
+    await expect(first.getByRole('button', { name: '打开本地工作区' })).toBeInViewport({ ratio: 1 });
+    await expect(first.getByRole('button', { name: '连接远程工作区' })).toBeInViewport({ ratio: 1 });
+    expect(await first.evaluate(() => window.startup.chooseLocal(root))).toBeUndefined();
+    await workbenchPage(app);
+    await app.close();
+
+    app = await launchWorkbench({ args });
+    const startup = await app.firstWindow();
+    const recent = startup.getByRole('button', { name: /op-lab.*本地/ });
+    await expect(recent).toBeInViewport({ ratio: 1 });
+    await recent.focus();
+    await recent.press('Enter');
+    const reopened = await workbenchPage(app, false);
+    expect(await reopened.evaluate(async () => (await window.workbench.getWorkspace())?.root)).toBe(root);
+    await app.close();
+
+    await fs.rename(root, root + '-moved');
+    app = await launchWorkbench({ args });
+    const chooser = await app.firstWindow();
+    const rows = chooser.getByRole('region', { name: '最近打开' }).getByRole('button');
+    await expect(rows).toHaveCount(1);
+    await rows.click();
+    await expect(chooser.getByRole('alert')).toContainText('无法访问此目录');
+    await expect(chooser.locator('.startup-services')).toHaveCount(0);
+    await chooser.getByRole('button', { name: '打开本地工作区' }).click();
+    await workbenchPage(app, false);
+  } finally {
+    await app.close();
+  }
+});

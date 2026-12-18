@@ -1,4 +1,5 @@
 import { ipcMain, type WebContents } from 'electron';
+import { recentWorkspaces } from './recentWorkspaces';
 import { localControllerUrl } from './localRuntime';
 import { ensureExecutionBackendRunning } from './executionBackend/lifecycle';
 import { ensureInsightRunning } from './observability/insightService';
@@ -18,11 +19,18 @@ export function registerStartupIpc(
       throw new Error('Invalid startup request.');
     }
   };
-  ipcMain.handle('startup:choose-local', async event => {
+  ipcMain.handle('startup:recent', event => {
     guard(event);
+    return recentWorkspaces();
+  });
+  ipcMain.handle('startup:choose-local', async (event, recentRoot?: string) => {
+    guard(event);
+    if (recentRoot !== undefined && !recentWorkspaces().some(w => w.kind === 'local' && w.root === recentRoot)) {
+      return undefined;
+    }
     running = true;
     try {
-      return (await workspaces.choose())?.root;
+      return (await workspaces.choose(recentRoot))?.root;
     } finally {
       running = false;
     }

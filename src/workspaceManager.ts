@@ -118,11 +118,16 @@ export class WorkspaceManager {
     }
   }
 
-  choose(): Promise<Workspace | undefined> {
+  choose(recentRoot?: string): Promise<Workspace | undefined> {
     return this.change(async () => {
       if (this.locked) throw new Error('The workspace is fixed for this window.');
-      const result = await dialog.showOpenDialog({ properties: ['openDirectory'] });
-      const root = result.canceled ? undefined : result.filePaths[0];
+      let root = recentRoot;
+      if (root === undefined) {
+        const result = await dialog.showOpenDialog({ properties: ['openDirectory'] });
+        root = result.canceled ? undefined : result.filePaths[0];
+      } else if (!(await fs.stat(root).catch(() => undefined))?.isDirectory()) {
+        return undefined;
+      }
       if (!root || this.closed) return undefined;
       const next = localWorkspace(root);
       const switched = this.current?.id !== next.id;

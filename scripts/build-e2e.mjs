@@ -55,6 +55,8 @@ await build({
 execFileSync(
   process.execPath,
   [
+    // Transforming the renderer exceeds the 2 GiB default heap on macOS CI.
+    '--max-old-space-size=4096',
     'node_modules/vite/bin/vite.js',
     'build',
     '--config',

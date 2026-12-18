@@ -16,7 +16,7 @@ export async function workbenchPage(app: ElectronApplication, chooseLocal = true
         .locator('.startup-heading')
         .waitFor({ state: 'visible' })
         .catch(() => {});
-      if (!startup.isClosed() && (await startup.getByRole('heading', { name: '选择工作区' }).isVisible()))
+      if (!startup.isClosed() && (await startup.getByRole('heading', { name: '打开工作区' }).isVisible()))
         await local.click();
     }
   }

@@ -19,6 +19,7 @@ import {
 import { stopInsightIfStarted } from './observability/insightService';
 import { WorkspaceManager } from './workspaceManager';
 import { stopExecutionBackendIfStarted } from './executionBackend/lifecycle';
+import { recentWorkspaces, rememberWorkspace } from './recentWorkspaces';
 import { registerStartupIpc } from './startup';
 import type { RemoteWorkspaceConfig } from './shared/workspace';
 
@@ -49,7 +50,10 @@ const workspaces = new WorkspaceManager(
   },
 );
 const SPLASH_WIDTH = 640;
-const SPLASH_HEIGHT = 390;
+// The chooser shows a single hint when empty, or up to three 42px rows before scrolling.
+const SPLASH_BASE_HEIGHT = 402;
+const RECENT_ROW_HEIGHT = 42;
+const RECENT_HINT_HEIGHT = 34;
 const webPreferences = {
   preload: path.join(__dirname, 'preload.js'),
   contextIsolation: true,
@@ -69,10 +73,12 @@ function loadRenderer(window: BrowserWindow, page?: 'startup' | 'remote'): Promi
 
 function createSplash(): void {
   nativeTheme.themeSource = 'dark';
+  const rows = Math.min(recentWorkspaces().length, 3);
+  const height = SPLASH_BASE_HEIGHT + (rows ? rows * RECENT_ROW_HEIGHT : RECENT_HINT_HEIGHT);
   const window = new BrowserWindow({
     title: 'Axcor Studio',
     width: SPLASH_WIDTH,
-    height: SPLASH_HEIGHT,
+    height: Math.min(height, screen.getPrimaryDisplay().workArea.height),
     frame: false,
     resizable: false,
     show: false,
@@ -227,6 +233,7 @@ app.whenReady().then(() => {
     }
     attachInsightViewTo(window);
     window.show();
+    if (workspaces.workspace) rememberWorkspace(workspaces.workspace);
     splashWindow.destroy();
   });
   workspaces.register(sender => sender === workbenchWindow?.webContents, isRemoteChooser);
