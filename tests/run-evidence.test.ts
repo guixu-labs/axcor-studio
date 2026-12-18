@@ -121,6 +121,10 @@ test('captures terminal isolated runs without running legacy commands', async t 
       },
     );
 
+    // The first detail view only polls if an isolated run has already been registered.
+    const files = await fs.readdir(reports);
+    assert.equal(files.filter(name => name.endsWith('.json')).length, workspaces.size);
+    assert.ok(await collector.read(source, scenario.id, created));
     const evidence = await waitForReport(scenario.id);
     assert.equal(evidence.runId, scenario.id);
     assert.equal(evidence.state, 'ready');

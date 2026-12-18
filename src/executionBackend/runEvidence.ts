@@ -39,6 +39,11 @@ type ReadRun = (id: string) => Promise<BackendRunDetailResponse | undefined>;
 type ReadSession = (id: string) => Promise<BackendSessionRecord | undefined>;
 type Submit<T> = (input: CreateRunInput, accepted: (runId: string) => void, version: WorkflowVersion) => Promise<T>;
 
+interface PendingCapture {
+  key: string;
+  evidence: RunEvidence;
+}
+
 interface Capture {
   artifacts?: RunEvidence['artifacts'];
   runName?: string;
@@ -144,7 +149,15 @@ export class RunEvidenceCollector {
         );
         if (typeof run === 'string') this.watch(capture, run);
         else if (input.runtime === 'session') await this.registerSession(capture, run);
-        else this.watch(capture, run.id, run);
+        else {
+          // The detail view treats a missing report as a non-isolated run and stops polling.
+          // Publish the pending record before returning, then collect the snapshot in the background.
+          const pending = await this.registerWorkflow(capture, run).catch(error => {
+            console.error('[evidence] could not register accepted run', error);
+            return undefined;
+          });
+          this.watch(capture, run.id, pending);
+        }
         return run;
       } catch (error) {
         if (acceptedId && input.runtime === 'workflow') this.watch(capture, acceptedId);
@@ -572,43 +585,42 @@ export class RunEvidenceCollector {
     await fs.rename(report + '.tmp', report);
   }
 
-  private watch(capture: Capture, id: string, initial?: Run): void {
-    void this.capture(capture, id, initial).catch(error => {
+  private async registerWorkflow(capture: Capture, run: Run) {
+    const key = await this.key(capture.root, run.id, run.createdAt);
+    const evidence: RunEvidence = {
+      runId: run.id,
+      runCreatedAt: run.createdAt,
+      workspaceRoot: capture.root,
+      executionDirectory: capture.directory,
+      baselineAt: capture.baselineAt,
+      state: 'collecting',
+    };
+    this.active.set(key, evidence);
+    await this.save(key, evidence).catch(error => console.error('[evidence] could not save pending report', error));
+    return { key, evidence };
+  }
+
+  private watch(capture: Capture, id: string, pending?: PendingCapture): void {
+    void this.capture(capture, id, pending).catch(error => {
       if (!this.stop.signal.aborted) console.error('[evidence] capture failed', error);
     });
   }
 
-  private async capture(capture: Capture, id: string, initial?: Run): Promise<void> {
+  private async capture(capture: Capture, id: string, pending?: PendingCapture): Promise<void> {
     const { signal } = this.stop;
-    let key: string | undefined;
-    let evidence: RunEvidence | undefined;
-    const register = async (run: Run): Promise<void> => {
-      key = await this.key(capture.root, run.id, run.createdAt);
-      evidence = {
-        runId: run.id,
-        runCreatedAt: run.createdAt,
-        workspaceRoot: capture.root,
-        executionDirectory: capture.directory,
-        baselineAt: capture.baselineAt,
-        state: 'collecting',
-      };
-      this.active.set(key, evidence);
-      await this.save(key, evidence).catch(error => console.error('[evidence] could not save pending report', error));
-    };
-    if (initial) await register(initial);
-
     for (;;) {
       signal.throwIfAborted();
       const detail = await this.readRun(id).catch(() => undefined);
       signal.throwIfAborted();
       if (detail) {
         const run = mapRun(detail.run);
-        if (run.id === id && (!evidence || run.createdAt === evidence.runCreatedAt)) {
+        if (run.id === id && (!pending || run.createdAt === pending.evidence.runCreatedAt)) {
           const workDir = detail.run.work_dir;
           const status = run.status;
           const terminal = status === 'completed' || status === 'failed' || status === 'cancelled';
           const matchesWorkspace = Boolean(workDir) && path.resolve(workDir ?? '') === capture.directory;
-          if (!evidence && matchesWorkspace) await register(run);
+          if (!pending && matchesWorkspace) pending = await this.registerWorkflow(capture, run);
+          const { key, evidence } = pending ?? {};
           if (key && evidence && !matchesWorkspace && (workDir || terminal)) {
             await this.publish(key, {
               ...evidence,
