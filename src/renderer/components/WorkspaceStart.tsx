@@ -1,11 +1,12 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { loadWorkbenchState, saveWorkbenchState } from '../workbench/storage';
 import { recipeFor } from '../workbench/replay';
-import { type WorkflowPreferences, workflowItems } from './workflowItems';
+import { type WorkflowDialogState, type WorkflowPreferences, workflowItems } from './workflowItems';
 import type { Run } from '../../shared/protocol';
 import type { Workspace } from '../../shared/workspace';
 import type { useAgentChat } from './AgentSidebar';
 import { WorkflowLibrary } from './WorkflowLibrary';
+import { WorkflowDialogs } from './WorkflowDialogs';
 import { useReportError } from './WorkbenchErrorDialog';
 
 interface StartProps {
@@ -21,9 +22,10 @@ interface StartProps {
   focused?: string;
   isDirty: (file: string) => boolean;
   configure: (file: string) => void;
+  create: (file: string, content: string, copyFrom?: string) => Promise<void>;
 }
-function WorkspaceStartView({ page, focused, configure, isDirty, ...props }: StartProps) {
-  const { workspace, english, edit, inspect, runs } = props;
+function WorkspaceStartView({ page, focused, configure, create, isDirty, ...props }: StartProps) {
+  const { workspace, english, edit, inspect, runs, chat } = props;
   const key =
     'workbench.workflows:' +
     JSON.stringify(
@@ -39,6 +41,7 @@ function WorkspaceStartView({ page, focused, configure, isDirty, ...props }: Sta
   useEffect(() => {
     if (page === 'library') setOpened(true);
   }, [page]);
+  const [dialog, show] = useState<WorkflowDialogState>();
   const report = useReportError();
   const disconnected = workspace.kind === 'ssh' && !workspace.connected;
   useEffect(() => {
@@ -148,9 +151,26 @@ function WorkspaceStartView({ page, focused, configure, isDirty, ...props }: Sta
             inspect={inspect}
             configure={configure}
             toggleStar={toggleStar}
+            show={show}
           />
         </>
       )}
+      <WorkflowDialogs
+        items={items}
+        english={english}
+        prompt={chat.draft}
+        notice={notice}
+        dialog={dialog}
+        close={() => show(undefined)}
+        edit={f => {
+          show(undefined);
+          edit(f);
+        }}
+        create={async (f, contents, copy) => {
+          await create(f, contents, copy);
+          show(undefined);
+        }}
+      />
     </>
   );
 }

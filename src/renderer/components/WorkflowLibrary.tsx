@@ -3,10 +3,14 @@ import {
   ArrowDown,
   ArrowUp,
   Code,
+  Copy,
+  FolderOpen,
   FunnelSimple,
   MagnifyingGlass,
   NotePencil,
   Play,
+  Plus,
+  Stack,
   Star,
   TextAlignLeft,
   TreeStructure,
@@ -15,7 +19,7 @@ import {
 import type { Run } from '../../shared/protocol';
 import { messages } from '../i18n';
 import { RunState } from './RunHistory';
-import type { WorkflowItem } from './workflowItems';
+import type { WorkflowDialogState, WorkflowItem } from './workflowItems';
 import { formatOf, kinds, type Kind } from './workflowTemplates';
 import './workflowLibrary.css';
 
@@ -67,6 +71,7 @@ interface LibraryProps {
   inspect: (run: Run) => void;
   configure: (file: string) => void;
   toggleStar: (file: string) => void;
+  show: (value: WorkflowDialogState) => void;
 }
 const inGroup = [
   () => true,
@@ -84,6 +89,7 @@ export function WorkflowLibrary({
   inspect,
   configure,
   toggleStar,
+  show,
 }: LibraryProps) {
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState('');
@@ -109,6 +115,14 @@ export function WorkflowLibrary({
         <h1>{heading}</h1>
         <span>{items.length}</span>
         <WorkflowSearch query={query} change={setQuery} english={english} />
+        <button title={english ? 'Browse templates' : '浏览模板'} onClick={() => show({ kind: 'templates' })}>
+          <Stack />
+          <span>{english ? 'Templates' : '模板'}</span>
+        </button>
+        <button className="primary-button" onClick={() => show({ kind: 'new' })}>
+          <Plus weight="bold" />
+          {english ? 'New workflow' : '新建工作流'}
+        </button>
       </div>
       <div className="wl-strip">
         {labels.map((label, i) => (
@@ -117,6 +131,10 @@ export function WorkflowLibrary({
             <small>{matched.filter(inGroup[i]).length}</small>
           </button>
         ))}
+        <button title={english ? 'Open workflow' : '打开工作流'} onClick={() => show({ kind: 'open' })}>
+          <FolderOpen />
+          <span>{english ? 'Open workflow' : '打开工作流'}</span>
+        </button>
       </div>
       <div className="wl-grid wl-header">
         <span />
@@ -191,6 +209,12 @@ export function WorkflowLibrary({
               )}
               <span className="wl-when">{seen ? new Date(seen).toLocaleString('sv-SE').slice(5, 16) : '—'}</span>
               <div className="wl-ops">
+                <button
+                  title={(english ? 'Copy ' : '复制 ') + f}
+                  onClick={() => show({ kind: 'copy', source: item })}
+                >
+                  <Copy />
+                </button>
                 {item.kind === 'yaml' ? (
                   <button title={target} onClick={() => configure(f)}>
                     <Play />
@@ -229,6 +253,9 @@ export function WorkflowLibrary({
               <>
                 <TreeStructure />
                 <h2>{english ? 'No workflows yet' : '还没有工作流'}</h2>
+                <button onClick={() => show({ kind: 'templates' })}>
+                  {english ? 'Create from template' : '从模板创建'}
+                </button>
               </>
             )}
           </div>

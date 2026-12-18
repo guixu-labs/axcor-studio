@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
@@ -32,7 +32,9 @@ test('library finds nested workflows, separates document formats and remembers s
   await visit(
     async (page, root) => {
       await button(page, '工作流').click();
-      await page.getByTitle('编辑 nested/train.yml').click();
+      await page.getByTitle('打开工作流').click();
+      const picker = page.getByRole('dialog', { name: '打开工作流' });
+      await picker.getByRole('button', { name: /nested\/train.yml/ }).click();
       await expect(page.getByRole('tab', { name: 'train.yml' })).toBeVisible();
       await button(page, '工作流').click();
       const library = page.locator('.wl-library');
@@ -44,6 +46,10 @@ test('library finds nested workflows, separates document formats and remembers s
       await expect(page.getByLabel('运行文件', { exact: true })).toHaveValue(path.join(root, 'nested/train.yml'));
       await button(page, '工作流').click();
       await expect(library.getByLabel('搜索工作流')).toHaveValue('nested');
+      await library.getByTitle('复制 nested/train.yml').click();
+      await button(page, '复制并编辑').click();
+      await expect(page.getByRole('tab', { name: 'train-copy.yaml' })).toBeVisible();
+      expect(await readFile(path.join(root, 'train-copy.yaml'), 'utf8')).toBe('workflow: Train');
       await page.reload();
       await button(page, '工作流').click();
       await expect(library.getByTitle('取消收藏 nested/train.yml')).toBeVisible();
