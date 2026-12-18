@@ -10,6 +10,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import './studio.css';
+import { RunHistory, type RunReadState } from './components/RunHistory';
 import { MagicBar } from './components/MagicBar';
 import { AgentSidebar, useAgentChat } from './components/AgentSidebar';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -146,16 +147,22 @@ export default function App(): JSX.Element {
   const [selectedRunId, setSelectedRunId] = useState<string>();
   const [eventsByRun, setEventsByRun] = useState<Record<string, RunEvent[]>>({});
   const [activeNavigation, setActiveNavigation] = useState<SidebarId>('workbench');
+  const [runRead, setRunRead] = useState<RunReadState>('loading');
+  const runReadId = useRef(0);
+  type Landing = 'home' | 'library' | 'history';
+  const [landing, setLanding] = useState<Landing>('home');
+  const runOrigins = useRef(new Map<string, Landing>());
   const [insightFromRail, setInsightFromRail] = useState(false);
   const [contentTabs, setContentTabs] = useState<ContentTab[]>([]);
   const [activeTabKey, setActiveTabKey] = useState<string>();
   const lastRegularTabKey = useRef<string>();
   const activeTab = contentTabs.find(tab => tabKey(tab) === activeTabKey);
+  const currentPage = activeTab ? undefined : landing;
   const configuring = activeTab?.kind === 'config';
   const activateTab = (tab: ContentTab): void => {
     const key = tabKey(tab);
     setActiveTabKey(key);
-    setHome(false);
+
     if (tab.kind !== 'insight') {
       lastRegularTabKey.current = key;
       setInsightFromRail(false);
@@ -223,6 +230,7 @@ export default function App(): JSX.Element {
     if (tab.kind === 'file' && tab.resource === file) {
       setFile(remaining.filter(item => item.kind === 'file').at(-1)?.resource ?? '');
     }
+    if (tab.kind === 'run') runOrigins.current.delete(tab.resource);
     if (tab.kind === 'run' && tab.resource === selectedRunId) {
       setSelectedRunId(remaining.filter(item => item.kind === 'run').at(-1)?.resource);
     }
@@ -270,7 +278,7 @@ export default function App(): JSX.Element {
   const [agentWidth, setAgentWidth] = useState(380);
   const [providerSettings, setProviderSettings] = useState(false);
   const [workflows, setWorkflows] = useState(false);
-  const [home, setHome] = useState(false);
+
   const [agentSettings, setAgentSettings] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
@@ -440,15 +448,23 @@ export default function App(): JSX.Element {
   );
   const refreshRuns = async (attempts = 1): Promise<void> => {
     const scope = generation.current;
+    const id = ++runReadId.current;
+    setRunRead('loading');
     for (let attempt = 0; attempt < attempts && scope === generation.current; attempt += 1) {
       try {
         const next = await client.listRuns();
         if (scope !== generation.current) return;
+        if (id !== runReadId.current) return;
+        setRunRead('ready');
         setRuns(next);
         return;
       } catch (error) {
         if (scope !== generation.current) return;
-        if (attempt === attempts - 1) throw error;
+        if (id !== runReadId.current) return;
+        if (attempt === attempts - 1) {
+          setRunRead('error');
+          throw error;
+        }
         await new Promise(resolve => setTimeout(resolve, 2000));
       }
     }
@@ -690,9 +706,9 @@ export default function App(): JSX.Element {
     });
     commands.execute('workbench.splitEditor');
   };
-  const navigate = (item: NavigationEntry, fromHistory = false): void => {
+  const navigate = (item: NavigationEntry): void => {
     commands.register('workbench.navigate', () => {
-      if (item.id !== 'settings') setHome(false);
+      if (item.id !== 'settings') setLanding('home');
       if (item.id === 'workbench' && workflows) {
         showFiles(false);
         return;
@@ -723,12 +739,7 @@ export default function App(): JSX.Element {
       }
       if (
         item.id === 'runs' &&
-        (fromHistory ||
-          !configuring ||
-          activeNavigation !== 'runs' ||
-          !layout.sidebarVisible ||
-          insightFromRail ||
-          experimentView)
+        (!configuring || activeNavigation !== 'runs' || !layout.sidebarVisible || insightFromRail || experimentView)
       ) {
         openConfig();
         return;
@@ -740,6 +751,7 @@ export default function App(): JSX.Element {
       setInsightFromRail(false);
       setExperimentsFullWidth(false);
       setActiveNavigation(item.id);
+      if (item.id !== 'runs' && !activeTab) setLanding('home');
     });
     commands.execute('workbench.navigate');
   };
@@ -895,6 +907,9 @@ export default function App(): JSX.Element {
       setTree([]);
       setContentTabs(previous => previous.filter(tab => tab.kind === 'run' || tab.kind === 'insight'));
       setActiveTabKey(undefined);
+      setLanding('home');
+      setRunRead('ready');
+      runOrigins.current.clear();
       setExperimentsFullWidth(false);
       setFile('');
       setRunProgramPath('');
@@ -1267,6 +1282,8 @@ export default function App(): JSX.Element {
     }
     if (scope !== generation.current) return;
     setReplay(undefined);
+    runReadId.current++;
+    setRunRead('ready');
     setRuns(previous => [created, ...previous.filter(run => run.id !== created.id)]);
     setEventsByRun(previous => ({ ...previous, [created.id]: [] }));
     setExperimentsFullWidth(false);
@@ -1342,28 +1359,38 @@ export default function App(): JSX.Element {
     .filter(entry => entry.type === 'file' && /\.ya?ml$/i.test(entry.path))
     .map(entry => entry.path);
   const showFiles = (onlyWorkflows: boolean) => {
-    setHome(false);
+    setLanding('home');
     setWorkflows(onlyWorkflows);
     setActiveNavigation('workbench');
     setExperimentsFullWidth(false);
     setInsightFromRail(false);
     setLayout(previous => ({ ...previous, sidebarVisible: true }));
   };
-  const showHistory = () => {
-    setHome(false);
+  const visit = (page: Landing) => {
+    setLanding(page);
+    setWorkflows(false);
+    setActiveTabKey(undefined);
     setExperimentsFullWidth(false);
     setInsightFromRail(false);
     setActiveNavigation('runs');
     setLayout(previous => ({ ...previous, sidebarVisible: true }));
-    void refreshRuns().catch(reportError);
   };
-
+  const reloadRuns = () => void refreshRuns().catch(reportError);
+  const showHistory = () => {
+    visit('history');
+    reloadRuns();
+  };
+  const inspect = (run: Run) => {
+    if (currentPage) runOrigins.current.set(run.id, currentPage);
+    openContentTab({ kind: 'run', resource: run.id });
+  };
   const configure = (mode: RuntimeId, path?: string) => {
     setRuntime(mode);
     setReplay(undefined);
     if (path) setRunProgramPath(remote || !workspace ? path : workspace.root + '/' + path);
     openConfig();
   };
+
   const experimentScore = async (runId: string, runCreatedAt: string, update: boolean, experimentId: string) => {
     if (!workspace) return;
 
@@ -1596,16 +1623,11 @@ export default function App(): JSX.Element {
           messages={t}
           english={english}
           configuring={configuring}
-          home={home}
+          home={currentPage === 'home' && activeNavigation === 'runs'}
           workflows={workflows && activeRail === 'workbench'}
-          openHome={() => {
-            setActiveTabKey(undefined);
-            setExperimentsFullWidth(false);
-            setInsightFromRail(false);
-            setActiveNavigation('runs');
-            setLayout(previous => ({ ...previous, sidebarVisible: true }));
-            setHome(true);
-          }}
+          historyOpen={currentPage === 'history'}
+          readState={runRead}
+          openHome={() => visit('home')}
           openWorkflows={() => showFiles(true)}
           showAll={showHistory}
           runs={runs}
@@ -1717,6 +1739,18 @@ export default function App(): JSX.Element {
           </div>
         )}
         <div className="content-panels">
+          <RunHistory
+            key={'history:' + workspace?.id}
+            workspaceId={workspace?.id}
+            active={currentPage === 'history'}
+            state={runRead}
+            english={english}
+            messages={t}
+            refresh={reloadRuns}
+            runs={runs}
+            inspect={inspect}
+            configure={configure}
+          />
           {configuring && (
             <RunConfiguration
               key={replay?.origin.id}
@@ -1903,6 +1937,7 @@ export default function App(): JSX.Element {
             .map(tab => {
               const run = runs.find(item => item.id === tab.resource);
               if (!run) return null;
+              const origin = runOrigins.current.get(run.id);
               return (
                 <section
                   key={JSON.stringify([workspace?.id, tab.resource, run.createdAt, disconnected])}
@@ -1911,6 +1946,22 @@ export default function App(): JSX.Element {
                   role="tabpanel"
                   aria-label={run.workflowId}
                 >
+                  {origin && (
+                    <button className="run-origin" onClick={() => visit(origin)}>
+                      ←{' '}
+                      {origin === 'home'
+                        ? english
+                          ? 'Back to home'
+                          : '返回首页'
+                        : origin === 'library'
+                          ? english
+                            ? 'Back to workflows'
+                            : '返回工作流'
+                          : english
+                            ? 'Back to run history'
+                            : '返回运行记录'}
+                    </button>
+                  )}
                   <RunDetail
                     onExperiment={openLocalExperiment}
                     active={activeTabKey === tabKey(tab)}
@@ -2122,10 +2173,11 @@ export default function App(): JSX.Element {
               )}
             </section>
           )}
-          {(!activeTab || (activeTab.kind === 'run' && !runs.some(run => run.id === activeTab.resource))) && (
+          {(currentPage === 'home' ||
+            (activeTab?.kind === 'run' && !runs.some(run => run.id === activeTab.resource))) && (
             <section className={activeNavigation === 'runs' ? 'single-panel' : 'workspace-grid'}>
               <div className="empty-panel">
-                {home && (
+                {currentPage === 'home' && activeNavigation === 'runs' && (
                   <div className="project-home">
                     <img src={new URL('./axcor.png', import.meta.url).href} alt="" />
                     <h1>{project}</h1>
@@ -2136,7 +2188,7 @@ export default function App(): JSX.Element {
                     </div>
                   </div>
                 )}
-                {!home && activeNavigation === 'runs' && (
+                {activeTab?.kind === 'run' && (
                   <div className="empty-state">
                     <span className="empty-icon">▶</span>
                     <strong>{t.selectRun}</strong>

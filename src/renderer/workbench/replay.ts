@@ -9,6 +9,8 @@ export interface Origin {
 interface Recipe {
   runtime: CreateRunInput['runtime'];
   parallel?: number;
+  programPath?: string;
+  isolated?: boolean;
   engine?: string;
   model?: string;
   origin?: Origin;
@@ -24,6 +26,8 @@ export function rememberRun(run: Run, input: CreateRunInput, origin?: Origin) {
   const recipe: Recipe = {
     runtime: input.runtime,
     parallel: input.maxParallel,
+    programPath: input.programPath,
+    isolated: !!input.evidence,
     engine: input.sessionRuntime ?? input.params?.runtime,
     model: input.model ?? input.params?.model,
     origin,

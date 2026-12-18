@@ -1,29 +1,20 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
-import {
-  House,
-  TreeStructure,
-  PlayCircle,
-  Sidebar,
-  CheckCircle,
-  XCircle,
-  Clock,
-  ClockCounterClockwise,
-  StopCircle,
-  PauseCircle,
-  CircleNotch,
-} from '@phosphor-icons/react';
+import { runIcons } from './RunHistory';
+import { useId, useRef, type ReactNode } from 'react';
+import { House, TreeStructure, PlayCircle, Sidebar, ClockCounterClockwise } from '@phosphor-icons/react';
 import type { Run } from '../../shared/protocol';
 import type { Messages } from '../i18n';
 import { navigationSchema, type NavigationEntry, type NavigationId } from '../workbench/navigation';
 
 interface NavigationRailProps {
   active?: NavigationId;
-  onSelect: (item: NavigationEntry, fromHistory: boolean) => void;
+  onSelect: (item: NavigationEntry) => void;
   messages: Messages;
   english: boolean;
   configuring: boolean;
   workflows: boolean;
   home: boolean;
+  historyOpen: boolean;
+  readState: import('./RunHistory').RunReadState;
   showRecent: boolean;
   openHome: () => void;
   openWorkflows: () => void;
@@ -34,15 +25,6 @@ interface NavigationRailProps {
   showAll: () => void;
 }
 
-const indicators = {
-  completed: CheckCircle,
-  failed: XCircle,
-  running: CircleNotch,
-  cancelled: StopCircle,
-  paused: PauseCircle,
-  queued: Clock,
-};
-
 export function NavigationRail({
   active,
   onSelect,
@@ -50,6 +32,8 @@ export function NavigationRail({
   english,
   configuring,
   home,
+  historyOpen,
+  readState,
   workflows,
   showRecent,
   openHome,
@@ -60,15 +44,14 @@ export function NavigationRail({
   selectRun,
   showAll,
 }: NavigationRailProps): JSX.Element {
-  const [all, setAll] = useState(false);
   const historyLabel = english ? 'Run history' : '运行记录';
   const files = english ? 'Files' : '文件';
   const recent = english ? 'Recent runs' : '最近运行';
   const history = [...runs].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const panelId = useId();
   const panel = useRef<HTMLElement>(null);
-  const expandedHistory = all && showRecent;
-  const choices = expandedHistory ? history : history.slice(0, 4);
+
+  const choices = history.slice(0, 4);
   function item(label: string, icon: ReactNode, current: boolean, click: () => void, entry?: NavigationEntry) {
     const id = entry?.id;
     return (
@@ -79,11 +62,8 @@ export function NavigationRail({
         title={label}
         aria-label={label}
         aria-current={current ? 'page' : undefined}
-        aria-expanded={id === 'runs' ? showRecent && configuring && !all : undefined}
-        onClick={() => {
-          setAll(false);
-          click();
-        }}
+        aria-expanded={id === 'runs' ? showRecent && configuring : undefined}
+        onClick={click}
       >
         {icon}
         <span>{label}</span>
@@ -92,8 +72,8 @@ export function NavigationRail({
   }
   function destination(id: NavigationId, label?: string) {
     const entry = navigationSchema.find(i => i.id === id)!;
-    const current = active === id && (id !== 'runs' || (configuring && !all)) && (id !== 'workbench' || !workflows);
-    return item(label ?? messages[entry.label], entry.icon, current, () => onSelect(entry, expandedHistory), entry);
+    const current = active === id && (id !== 'runs' || configuring) && (id !== 'workbench' || !workflows);
+    return item(label ?? messages[entry.label], entry.icon, current, () => onSelect(entry), entry);
   }
   return (
     <nav className="navigation-rail" aria-label={messages.workbench}>
@@ -104,10 +84,7 @@ export function NavigationRail({
       {destination('versions', 'Git')}
       <small>{english ? 'Execute' : '执行'}</small>
       {destination('runs')}
-      {item(historyLabel, <PlayCircle />, active === 'runs' && (all || !!selectedRunId), () => {
-        setAll(true);
-        showAll();
-      })}
+      {item(historyLabel, <PlayCircle />, historyOpen || (active === 'runs' && !!selectedRunId), showAll)}
       {destination('experiments')}
       {!showRecent && (
         <button
@@ -121,10 +98,10 @@ export function NavigationRail({
         </button>
       )}
       <section className="runs-panel" id={panelId} ref={panel} {...(showRecent ? {} : { popover: 'auto' })}>
-        <h2>{expandedHistory ? historyLabel : recent}</h2>
+        <h2>{recent}</h2>
         <div role="listbox" aria-label={historyLabel} className="run-list">
           {choices.map(run => {
-            const Icon = indicators[run.status];
+            const Icon = runIcons[run.status];
             return (
               <button
                 key={run.id}
@@ -151,7 +128,19 @@ export function NavigationRail({
               </button>
             );
           })}
-          {!choices.length && <p>{messages.noRuns}</p>}
+          {!choices.length && (
+            <p>
+              {readState === 'loading'
+                ? english
+                  ? 'Loading…'
+                  : '正在读取…'
+                : readState === 'error'
+                  ? english
+                    ? 'Unavailable'
+                    : '读取失败'
+                  : messages.noRuns}
+            </p>
+          )}
         </div>
       </section>
       <div className="nav-foot">
