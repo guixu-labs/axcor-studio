@@ -388,6 +388,15 @@ test.describe('execution runs', () => {
   test('keeps four recent runs accessible from compact navigation without reordering on open', async () => {
     const entries = window.locator('.runs-panel').getByRole('option');
     await expect(entries).toHaveCount(4);
+    await window.emulateMedia({ reducedMotion: 'no-preference' });
+    const spinner = entries.filter({ hasText: 'workflow.md' }).locator('svg');
+    await expect(spinner).toHaveCSS('animation-iteration-count', 'infinite');
+    const transform = () => spinner.evaluate(icon => getComputedStyle(icon).transform);
+    const initialTransform = await transform();
+    await expect.poll(transform).not.toBe(initialTransform);
+    await window.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(spinner).toHaveCSS('animation-name', 'none');
+    await window.emulateMedia({ reducedMotion: 'no-preference' });
     const order = await entries.allTextContents();
     await window.getByRole('button', { name: '运行记录', exact: true }).click();
     await expect(window.locator('.history-entry')).toHaveCount(5);
