@@ -464,7 +464,17 @@ test.describe('run configuration', () => {
     }
     await label.press('ControlOrMeta+Enter');
     const review = window.getByRole('dialog', { name: '确认启动', exact: true });
-    await expect(review).toContainText(file);
+    await expect(review.getByRole('definition')).toContainText(['draft-check', file, workspaceDir]);
+    await expect(review.getByRole('term')).toContainText([
+      '运行名称',
+      '运行文件',
+      '执行位置',
+      'Agent 运行时',
+      '模型',
+    ]);
+    const summary = review.locator('dl');
+    expect(await summary.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(review.getByRole('button', { name: '确认启动' })).toBeInViewport({ ratio: 1 });
     await review.getByRole('button', { name: '取消', exact: true }).click();
     await expect(review).toBeHidden();
     await expect(program).toHaveValue(file);

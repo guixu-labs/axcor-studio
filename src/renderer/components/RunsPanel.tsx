@@ -821,33 +821,53 @@ export function RunConfiguration({
             <X />
           </button>
         </div>
-        <p>{graph ? fullPath : RUNTIMES.find(item => item.id === runtime)?.label}</p>
-        <div className="cfg-summary">
-          {replaySource && (
+        <div className="cfg-review-body">
+          <dl className="cfg-summary">
             <div>
-              {messages.runSource} · {replaySource}
+              <dt>{graph ? messages.runLabel : messages.runtime}</dt>
+              <dd>{graph ? runLabel.trim() || target : RUNTIMES.find(item => item.id === runtime)?.label}</dd>
             </div>
+            {graph && (
+              <div>
+                <dt>{messages.runProgramPath}</dt>
+                <dd>{fullPath}</dd>
+              </div>
+            )}
+            {replaySource && (
+              <div>
+                <dt>{messages.runSource}</dt>
+                <dd>{replaySource}</dd>
+              </div>
+            )}
+            <div>
+              <dt>{messages.workspace}</dt>
+              <dd>{workspacePath}</dd>
+            </div>
+            <div>
+              <dt>{messages.runLocation}</dt>
+              <dd>{evidenceConfig?.enabled ? evidenceConfig.labels.isolatedRun : messages.currentWorkspace}</dd>
+            </div>
+            <div>
+              <dt>{messages.agentRuntime}</dt>
+              <dd>{agent}</dd>
+            </div>
+            <div>
+              <dt>{messages.sessionModel}</dt>
+              <dd>{sessionModel || inherited}</dd>
+            </div>
+            <div>
+              <dt>Reviewer</dt>
+              <dd>{reviewerHint}</dd>
+            </div>
+          </dl>
+          {graph && !evidenceConfig?.enabled && (
+            <p>
+              {english
+                ? 'Unsaved edits to this workflow will be saved before launch.'
+                : '若工作流文件有未保存的修改，启动前会先保存该文件。'}
+            </p>
           )}
-          <div>
-            {messages.workspace} · {workspacePath}
-          </div>
-          <div>
-            {messages.runLocation} ·{' '}
-            {evidenceConfig?.enabled ? evidenceConfig.labels.isolatedRun : messages.currentWorkspace}
-          </div>
-          <div>
-            {agent}
-            {sessionModel && ' · ' + sessionModel}
-          </div>
-          <div>Reviewer · {reviewerHint}</div>
         </div>
-        {graph && !evidenceConfig?.enabled && (
-          <p>
-            {english
-              ? 'Unsaved edits to this workflow will be saved before launch.'
-              : '若工作流文件有未保存的修改，启动前会先保存该文件。'}
-          </p>
-        )}
         <div className="workbench-dialog-actions">
           <button className="secondary-button" type="button" onClick={() => confirmDialog.current?.close()}>
             {messages.cancel}

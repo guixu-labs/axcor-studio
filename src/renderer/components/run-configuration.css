@@ -330,7 +330,7 @@
 }
 
 .run-setup .workbench-dialog.run-confirm {
-  width: min(520px, 93vw);
+  width: min(640px, 93vw);
   max-height: 84vh;
   padding: 22px;
   border: 1px solid var(--control-border);
@@ -344,10 +344,7 @@
   background: #04051085;
   backdrop-filter: none;
 }
-.run-confirm .cfg-header {
-  margin: 0 0 18px;
-}
-.run-confirm h2 {
+.run-setup .run-confirm .cfg-header h2 {
   font-size: 1.23em;
 }
 .run-confirm .cfg-header button,
@@ -362,18 +359,58 @@
 .run-confirm :is(.cfg-header button, button.secondary-button):hover {
   background: var(--hover);
 }
+.run-setup .run-confirm[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 1em;
+}
+.run-setup .run-confirm .cfg-header,
+.run-confirm .cfg-summary {
+  margin: 0;
+}
+.run-confirm .cfg-review-body {
+  overflow: auto;
+  user-select: text;
+}
 .run-confirm .cfg-summary {
   background: var(--nav);
-  border-radius: 7px;
-  max-height: 42vh;
-  overflow: auto;
-  padding: 1em 1.2em;
-  font-size: 0.95em;
-  line-height: 1.62;
+  border-radius: 8px;
+  padding: 0 1em;
 }
-.run-confirm p {
+.run-confirm .cfg-summary > div {
+  display: grid;
+  grid-template-columns: min(9em, 32%) minmax(0, 1fr);
+  gap: 0.2em 1em;
+  padding: 0.65em 0;
+}
+.run-confirm .cfg-summary > div + div {
+  border-top: 1px solid var(--border);
+}
+.run-confirm dt {
+  color: var(--muted);
+}
+.run-confirm dd {
+  margin: 0;
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+.run-confirm .cfg-summary > div:first-child dd {
+  font-weight: 600;
+}
+.run-confirm .cfg-review-body p {
+  margin: 0.85em 0 0;
+  padding-left: 0.8em;
+  border-left: 3px solid var(--accent);
+  font-size: 0.94em;
+  color: var(--ink);
+}
+.run-confirm .workbench-dialog-actions {
   font-size: inherit;
-  margin: 1em 0;
+}
+@media (max-width: 520px) {
+  .run-confirm .cfg-summary > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .run-confirm button.primary-button {
   padding: 0.42em 0.68em;
