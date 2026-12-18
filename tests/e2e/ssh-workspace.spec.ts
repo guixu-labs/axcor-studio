@@ -555,7 +555,7 @@ net.createServer(socket => {
     await rename(healthyController, controller);
     await retry.click();
     const page = await workbenchPage(app, false);
-    await page.getByRole('button', { name: '版本', exact: true }).click();
+    await page.getByRole('button', { name: 'Git', exact: true }).click();
     const versions = page.getByRole('complementary', { name: '版本', exact: true });
     await versions.getByRole('button', { name: '初始化 Git', exact: true }).click();
     await expect(versions.getByRole('status')).toContainText('当前分支还没有提交');
@@ -579,7 +579,7 @@ net.createServer(socket => {
     );
     const branch = workspaceGit('symbolic-ref', '--short', 'HEAD');
     const head = workspaceGit('rev-parse', 'HEAD');
-    const workbench = page.getByRole('button', { name: '工作台', exact: true });
+    const workbench = page.getByRole('button', { name: '文件', exact: true });
     const openVersion = async (name: string): Promise<string | undefined> => {
       await versions.getByRole('button', { name: '版本历史', exact: true }).click();
       await versions.getByRole('button', { name: '刷新版本' }).click();
@@ -588,7 +588,7 @@ net.createServer(socket => {
       await expect(workbench).toHaveAttribute('aria-current', 'page');
       return page.evaluate(async () => (await window.workbench.getWorkspace())?.root);
     };
-    const switchToVersions = () => page.getByRole('button', { name: '版本', exact: true }).click();
+    const switchToVersions = () => page.getByRole('button', { name: 'Git', exact: true }).click();
     const versionRoot = await openVersion('remote-release');
     expect(versionRoot).toBeTruthy();
     expect(versionRoot).not.toBe(workspace);
@@ -606,7 +606,7 @@ net.createServer(socket => {
     await expect(page.getByRole('tab')).toHaveCount(0);
     await explorer.getByRole('button', { name: 'workflow.yaml', exact: true }).click();
     await expect(page.getByRole('tab', { name: 'workflow.yaml' })).toBeVisible();
-    await page.getByRole('button', { name: '运行', exact: true }).click();
+    await page.getByRole('button', { name: '运行配置', exact: true }).click();
     const configuration = page.getByRole('button', { name: '运行配置', exact: true });
     await expect(configuration).toHaveAttribute('aria-expanded', 'true');
     const isolation = page.getByRole('checkbox', { name: '隔离工作区运行' });
@@ -671,7 +671,7 @@ net.createServer(socket => {
       );
     };
     await edit('name: saved before graph');
-    await page.getByRole('button', { name: '运行', exact: true }).click();
+    await page.getByRole('button', { name: '运行配置', exact: true }).click();
     await confirmRun(page);
     await expect.poll(() => posts[0]).toMatchObject({ program_path: file, work_dir: workspace });
     expect(await readFile(file, 'utf8')).toBe('name: saved before graph');
@@ -710,7 +710,7 @@ net.createServer(socket => {
     await expect(synced.locator('time')).not.toHaveAttribute('datetime', beforeFailure!);
     const syncTime = await synced.textContent();
     await expect(page.locator('.version-experiment-row')).toHaveCount(1);
-    await page.getByRole('button', { name: '运行', exact: true }).click();
+    await page.getByRole('button', { name: '运行配置', exact: true }).click();
     process.kill(Number(await readFile(pidFile, 'utf8')));
     await expect(page.locator('.status-bar')).toContainText('SSH 已断开');
     const disconnected = page.getByRole('dialog', { name: 'SSH 已断开', exact: true });
@@ -742,7 +742,7 @@ net.createServer(socket => {
     await details.getByRole('button', { name: /运行产物/ }).click();
     await expect(details).toContainText('generated.txt');
     await expect(row).toHaveCount(1);
-    await page.getByRole('button', { name: '运行', exact: true }).click();
+    await page.getByRole('button', { name: '运行配置', exact: true }).click();
     await page.getByRole('tab', { name: 'workflow.yaml' }).click();
     await expect(page.locator('.view-lines')).toHaveText('name: unsaved draft');
     await expect.poll(() => cursors.slice(previousPolls)).toContain('first-event');
@@ -790,7 +790,7 @@ net.createServer(socket => {
     await page.getByRole('button', { name: '在 Insight 中查看' }).click();
     await expect.poll(() => remoteInsightLoaded('/run/solo:sdk-remote')).toBe(true);
 
-    await page.getByRole('button', { name: '工作台', exact: true }).click();
+    await page.getByRole('button', { name: '文件', exact: true }).click();
     await expect(
       page.getByRole('complementary', { name: '工作区', exact: true }).getByRole('button', { name: /打开.*工作区/ }),
     ).toHaveCount(0);
@@ -831,7 +831,7 @@ net.createServer(socket => {
     }
     await submitRemoteWorkspace(reopenedForm);
     const reopened = await workbenchPage(app, false);
-    await reopened.getByRole('button', { name: '运行', exact: true }).click();
+    await reopened.getByRole('button', { name: '运行配置', exact: true }).click();
     await reopened.getByRole('option', { name: /Isolated/ }).click();
     await expect(reopened.getByText('实验快照已保存', { exact: true })).toBeVisible();
     expect(await reopened.evaluate(() => window.executionBackend.listLocalExperiments())).toEqual(

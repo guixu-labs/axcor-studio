@@ -62,7 +62,7 @@ test('organizes experiments and keeps the selected baseline after a new score', 
     await expect(sidebar).toHaveAttribute('data-sidebar-open', 'true');
     await button('实验').click();
     await expect(sidebar).toHaveAttribute('data-sidebar-open', 'false');
-    await button('工作台').click();
+    await button('文件').click();
     await expect(sidebar).toHaveAttribute('data-sidebar-open', 'true');
     await button('实验').click();
     const rows = page.locator('.directory-scroll tbody tr');

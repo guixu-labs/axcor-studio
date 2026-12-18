@@ -438,7 +438,7 @@ test.describe('run configuration', () => {
   });
 
   test('keeps the Graph target and actions in view and only submits after confirmation', async () => {
-    await window.getByRole('button', { name: '运行', exact: true }).click();
+    await window.getByRole('button', { name: '运行配置', exact: true }).click();
     const setup = window.getByRole('tabpanel', { name: '运行配置' });
     const target = setup.locator('.run-target');
     const program = setup.getByLabel('运行文件', { exact: true });
@@ -486,7 +486,7 @@ test.describe('run configuration', () => {
       await window.locator('.monaco-editor').click();
       await window.keyboard.press('ControlOrMeta+a');
       await window.keyboard.insertText('workflow: isolated-draft');
-      await window.getByRole('button', { name: '运行', exact: true }).click();
+      await window.getByRole('button', { name: '运行配置', exact: true }).click();
       await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
       const run = window.getByRole('button', { name: '核对运行配置', exact: true });
       const warning = window.getByRole('dialog', { name: '无法启动隔离运行' });
@@ -519,7 +519,7 @@ test.describe('run configuration', () => {
       await warning.getByRole('button', { name: '前往 Git' }).click();
       await expect(window.getByRole('button', { name: '变更', exact: true })).toHaveAttribute('aria-pressed', 'true');
       await expect(window.getByRole('button', { name: '暂存当前工作区' })).toBeEnabled();
-      await window.getByRole('button', { name: '运行', exact: true }).click();
+      await window.getByRole('button', { name: '运行配置', exact: true }).click();
       await expect(isolation).toBeChecked();
       await expect(window.getByLabel('运行名称', { exact: true })).toHaveValue('retry-after-git');
       expect(capturedBodies).toHaveLength(0);
@@ -532,12 +532,12 @@ test.describe('run configuration', () => {
     const experiments = window.getByRole('button', { name: '实验', exact: true });
     await experiments.click();
     await expect(window.getByText(/暂无实验/)).toBeVisible();
-    await window.getByRole('button', { name: '工作台', exact: true }).click();
+    await window.getByRole('button', { name: '文件', exact: true }).click();
     await window
       .locator('.file-list')
       .getByRole('button', { name: /workflow\.yaml/ })
       .click();
-    await window.locator('.rail-item', { hasText: '运行' }).click();
+    await window.getByRole('button', { name: '运行配置', exact: true }).click();
     const nativeWindow = await app.browserWindow(window);
     await nativeWindow.evaluate(current => current.setSize(1024, 640));
     await expect.poll(() => window.evaluate(() => [outerWidth, outerHeight])).toEqual([1024, 640]);
@@ -664,10 +664,7 @@ test.describe('run configuration', () => {
     try {
       await fs.writeFile(path.join(workspaceDir, 'notes.md'), 'draft');
       await details.getByRole('button', { name: '打开实验快照' }).click();
-      await expect(window.getByRole('button', { name: '工作台', exact: true })).toHaveAttribute(
-        'aria-current',
-        'page',
-      );
+      await expect(window.getByRole('button', { name: '文件', exact: true })).toHaveAttribute('aria-current', 'page');
       const root = await window.evaluate(async () => (await globalThis.window.workbench.getWorkspace())?.root);
       expect(await fs.readFile(path.join(root!, 'notes.md'), 'utf8')).toBe('# Workflow output\n');
       expect(await fs.readFile(path.join(workspaceDir, 'notes.md'), 'utf8')).toBe('draft');
@@ -691,7 +688,7 @@ test.describe('run configuration', () => {
         git(workspaceDir, 'push', 'sharing', fullCommit + ':refs/heads/candidate');
         git(fixture, 'clone', '-q', '-b', 'candidate', bare, clone);
         await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 640));
-        await window.getByRole('button', { name: '运行', exact: true }).click();
+        await window.getByRole('button', { name: '运行配置', exact: true }).click();
         await window.getByLabel('运行文件', { exact: true }).fill('workflow.yaml');
         await window.getByLabel('运行名称').fill('share-' + sharing);
         await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
@@ -812,7 +809,7 @@ test.describe('run configuration', () => {
           insightPort: Number(new URL(executionBackendUrl).port),
         });
         const page = await workbenchPage(reviewer);
-        await page.getByRole('button', { name: '版本', exact: true }).click();
+        await page.getByRole('button', { name: 'Git', exact: true }).click();
         await page.getByRole('button', { name: '团队实验', exact: true }).click();
         await expect(page.getByText('此远端没有已获取的团队实验。')).toBeVisible();
         if (sharing === 'with-logs') {
@@ -830,7 +827,7 @@ test.describe('run configuration', () => {
         await page.getByRole('button', { name: '实验', exact: true }).click();
         await page.getByRole('button', { name: /origin.*评分 · 未记录/ }).click();
         await expect(page.getByRole('tabpanel', { name: '共享实验' })).toContainText('added.txt');
-        await page.getByRole('button', { name: '版本', exact: true }).click();
+        await page.getByRole('button', { name: 'Git', exact: true }).click();
         await page.getByRole('button', { name: '团队实验', exact: true }).click();
         const openReview = async (): Promise<void> => {
           await page.getByRole('button', { name: 'run-params-1', exact: true }).click();
@@ -881,7 +878,7 @@ test.describe('run configuration', () => {
           await expect(saved).toHaveCount(1);
           await expect(saved.locator('.directory-sources')).toHaveCount(0);
           git(bare, 'update-ref', ref, teamTip);
-          await window.getByRole('button', { name: '版本', exact: true }).click();
+          await window.getByRole('button', { name: 'Git', exact: true }).click();
           await window.getByRole('button', { name: '获取远端更新' }).click();
           await window.getByRole('button', { name: '团队实验', exact: true }).click();
           await window.getByRole('button', { name: 'run-params-1', exact: true }).click();
@@ -903,7 +900,7 @@ test.describe('run configuration', () => {
           expect(git(bare, 'rev-parse', ref + ':report.json')).toBe(reportBlob);
           expect(git(bare, 'rev-parse', ref + '^')).toBe(snapshot);
 
-          await page.getByRole('button', { name: '版本', exact: true }).click();
+          await page.getByRole('button', { name: 'Git', exact: true }).click();
           await page.getByRole('button', { name: '获取远端更新' }).click();
           await page.getByRole('button', { name: '团队实验', exact: true }).click();
           await openReview();
@@ -932,10 +929,7 @@ test.describe('run configuration', () => {
           await openReview();
         }
         await report.getByRole('button', { name: '打开实验快照' }).click();
-        await expect(page.getByRole('button', { name: '工作台', exact: true })).toHaveAttribute(
-          'aria-current',
-          'page',
-        );
+        await expect(page.getByRole('button', { name: '文件', exact: true })).toHaveAttribute('aria-current', 'page');
         const root = await page.evaluate(async () => (await globalThis.window.workbench.getWorkspace())?.root);
         expect(root).toBeTruthy();
         expect(root).not.toBe(await fs.realpath(clone));
@@ -950,7 +944,7 @@ test.describe('run configuration', () => {
           const snapshot = git(root!, 'rev-parse', 'HEAD');
           await fs.writeFile(path.join(root!, 'added.txt'), 'reviewer changes');
           git(workspaceDir, 'push', 'sharing', ':' + ref);
-          await page.getByRole('button', { name: '版本', exact: true }).click();
+          await page.getByRole('button', { name: 'Git', exact: true }).click();
           await page.getByRole('button', { name: '团队实验', exact: true }).click();
           const experiment = page.getByRole('button', { name: 'run-params-1', exact: true });
           await expect(experiment).toBeVisible();
@@ -1064,7 +1058,7 @@ test.describe('run configuration', () => {
       await window.getByText('列设置', { exact: true }).click();
       const tags = window.locator('td[data-column=tags]').first();
       await expect(tags).toHaveText('#nightly #release');
-      await window.getByRole('button', { name: '版本', exact: true }).click();
+      await window.getByRole('button', { name: 'Git', exact: true }).click();
       await window.getByRole('button', { name: '实验', exact: true }).click();
       await expect(rows.first()).toContainText('Baseline');
       await rows.last().click();
@@ -1177,10 +1171,10 @@ test.describe('run configuration', () => {
   });
 
   async function checkoutVersion(name: string): Promise<string> {
-    await window.getByRole('button', { name: '版本', exact: true }).click();
+    await window.getByRole('button', { name: 'Git', exact: true }).click();
     await window.getByRole('radio', { name, exact: true }).check();
     await window.getByRole('button', { name: '检出到编辑区' }).click();
-    await expect(window.getByRole('button', { name: '工作台', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(window.getByRole('button', { name: '文件', exact: true })).toHaveAttribute('aria-current', 'page');
     const root = await window.evaluate(async () => (await globalThis.window.workbench.getWorkspace())?.root);
     expect(root).toBeTruthy();
     return root!;
@@ -1199,7 +1193,7 @@ test.describe('run configuration', () => {
     await window.locator('.monaco-editor').click();
     await window.keyboard.press('ControlOrMeta+a');
     await window.keyboard.insertText('workflow: edited-in-current-workspace');
-    await window.getByRole('button', { name: '运行', exact: true }).click();
+    await window.getByRole('button', { name: '运行配置', exact: true }).click();
     await expect(window.getByRole('textbox', { name: 'Git 提交或标签' })).toHaveCount(0);
     await confirmRun(window);
     await expect.poll(() => capturedBodies.length).toBe(1);
@@ -1221,7 +1215,7 @@ test.describe('run configuration', () => {
 
   for (const runtime of ['workflow', 'session']) {
     test(`saves ordinary ${runtime} only on demand and reopens without a file snapshot`, async () => {
-      await window.getByRole('button', { name: '运行', exact: true }).click();
+      await window.getByRole('button', { name: '运行配置', exact: true }).click();
       if (runtime === 'session') {
         await window.getByLabel('运行时', { exact: true }).selectOption('session');
         await window.getByLabel('提示词', { exact: true }).fill('普通调试');
@@ -1275,7 +1269,7 @@ test.describe('run configuration', () => {
 
   test('collects evidence from the current checked-out workspace HEAD', async () => {
     await checkoutVersion('release-v1');
-    await window.getByRole('button', { name: '运行', exact: true }).click();
+    await window.getByRole('button', { name: '运行配置', exact: true }).click();
     await window.getByLabel('运行文件', { exact: true }).fill('historical/流程.yaml');
     await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
     await confirmRun(window);
@@ -1300,8 +1294,8 @@ test.describe('run configuration', () => {
       .getByRole('button', { name: /workflow\.yaml/ })
       .click();
     await expect(window.getByRole('heading', { name: 'workflow.yaml', exact: true })).toBeVisible();
-    await window.locator('.rail-item', { hasText: '运行' }).click();
-    await expect(window.getByLabel('运行时', { exact: true })).toHaveValue('workflow');
+    await window.getByRole('button', { name: '运行配置', exact: true }).click();
+    await expect(window.getByRole('tab', { name: 'Graph', exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(window.getByLabel('运行文件', { exact: true })).toHaveValue('');
     await expect(window.getByLabel('运行文件', { exact: true })).toHaveAttribute(
       'placeholder',
@@ -1437,7 +1431,7 @@ test.describe('run configuration', () => {
 
   test('completes the selected file with Tab and sends the edited path with the Graph format', async () => {
     await window.locator('.file-list').getByRole('button', { name: 'notes.md', exact: true }).click();
-    await window.getByRole('button', { name: '运行', exact: true }).click();
+    await window.getByRole('button', { name: '运行配置', exact: true }).click();
     const programPath = window.getByLabel('运行文件', { exact: true });
     const suggestion = path.join(workspaceDir, 'notes.md');
     await expect(programPath).toHaveAttribute('placeholder', suggestion);
@@ -1445,9 +1439,9 @@ test.describe('run configuration', () => {
     await window.keyboard.press('Tab');
     await expect(programPath).toHaveValue(suggestion);
     await expect(window.getByLabel('运行名称', { exact: true })).toBeFocused();
-    await window.getByRole('button', { name: '工作台', exact: true }).click();
+    await window.getByRole('button', { name: '文件', exact: true }).click();
     await window.getByRole('button', { name: /^关闭 .*\.md$/ }).click();
-    await window.getByRole('button', { name: '运行', exact: true }).click();
+    await window.getByRole('button', { name: '运行配置', exact: true }).click();
     await expect(programPath).toHaveAttribute('placeholder', '');
     await programPath.fill('other/workflow.yaml');
     await confirmRun(window);
@@ -1460,7 +1454,7 @@ test.describe('run configuration', () => {
 
   test('shows how to choose a workflow file when no file is open', async () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 640));
-    await window.getByRole('button', { name: '运行', exact: true }).click();
+    await window.getByRole('button', { name: '运行配置', exact: true }).click();
     const programPath = window.getByLabel('运行文件', { exact: true });
     await expect(programPath).toHaveAttribute('placeholder', '');
     await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
@@ -1490,7 +1484,7 @@ test.describe('run configuration', () => {
       .locator('.file-list')
       .getByRole('button', { name: /notes\.md/ })
       .click();
-    await window.getByRole('button', { name: '运行', exact: true }).click();
+    await window.getByRole('button', { name: '运行配置', exact: true }).click();
     const label = window.getByLabel('运行名称', { exact: true });
     await label.fill('retry-run');
     await confirmRun(window);
@@ -1512,7 +1506,7 @@ test.describe('run configuration', () => {
   test('captures all session turns once the user confirms End session', async () => {
     const nativeWindow = await app.browserWindow(window);
     await nativeWindow.evaluate(current => current.setSize(1024, 640));
-    await window.getByRole('button', { name: '运行', exact: true }).click();
+    await window.getByRole('button', { name: '运行配置', exact: true }).click();
     await window.getByLabel('运行时', { exact: true }).selectOption('session');
     await window.getByLabel('提示词', { exact: true }).fill('采集两轮会话的最终证据');
     await window.getByLabel('模型', { exact: true }).selectOption('claude-sonnet-4-6');
@@ -1559,7 +1553,7 @@ test.describe('run configuration', () => {
 
   test('starts a session with cpx and advanced agent options in a compact window', async () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 640));
-    await window.locator('.rail-item', { hasText: '运行' }).click();
+    await window.getByRole('button', { name: '运行配置', exact: true }).click();
     await window.getByLabel('运行时', { exact: true }).selectOption('session');
     await window.getByLabel('提示词', { exact: true }).fill('整理当前项目结构');
     const agentRuntime = window.getByLabel('Agent 运行时');

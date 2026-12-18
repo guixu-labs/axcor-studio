@@ -95,7 +95,7 @@ test.describe('settings', () => {
     await expect(window.locator('.workspace-grid .empty-panel')).toBeVisible();
     await expect(window.getByRole('tab')).toHaveCount(0);
     await expect(emptyPanel).toHaveCSS('background-image', 'none');
-    await expect(emptyPanel).toHaveCSS('background-color', 'rgb(22, 27, 34)');
+    await expect(emptyPanel).toHaveCSS('background-color', 'rgb(21, 22, 25)');
 
     await window.locator('.rail-settings').click();
     await window.getByLabel('主题', { exact: true }).click();
@@ -124,7 +124,7 @@ test.describe('settings', () => {
     await expect(emptyPanel).toHaveCSS('background-size', 'contain');
     await window.locator('.modal-close').click();
 
-    await window.getByRole('button', { name: '运行', exact: true }).click();
+    await window.getByRole('button', { name: '运行配置', exact: true }).click();
     await window.getByRole('button', { name: '关闭 运行配置', exact: true }).click();
     await expect(window.locator('.single-panel .empty-panel')).toBeVisible();
     await expect(emptyPanel).toHaveCSS('background-image', expectedImage);

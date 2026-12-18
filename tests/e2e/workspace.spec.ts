@@ -70,7 +70,7 @@ test.describe('workspace tree', () => {
   });
 
   test('shows the selected workspace tree and opens non-markdown files', async () => {
-    await expect(window.getByRole('button', { name: '工作台', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(window.getByRole('button', { name: '文件', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(window.getByRole('heading', { name: '工作区', exact: true })).toBeVisible();
     await expect(window.locator('.file-entry', { hasText: 'src' })).toBeVisible();
     await expect(window.locator('.file-entry', { hasText: 'workflow.md' })).toBeVisible();
@@ -138,10 +138,10 @@ test('initializes a plain workspace and creates its first version from the versi
     await nativeWindow.evaluate(window => window.setSize(900, 640));
     const header = page.locator('.sidebar-frame .sidebar-heading');
     const headerBox = await header.boundingBox();
-    await page.getByRole('button', { name: '运行', exact: true }).click();
-    await expect(header.getByRole('heading')).toHaveText('运行');
-    expect(await header.boundingBox()).toEqual(headerBox);
-    await page.getByRole('button', { name: '版本', exact: true }).click();
+    await page.getByRole('button', { name: '运行配置', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '最近运行' })).toBeVisible();
+    await expect(header).toBeHidden();
+    await page.getByRole('button', { name: 'Git', exact: true }).click();
     expect(await header.boundingBox()).toEqual(headerBox);
     const panel = page.getByRole('complementary', { name: '版本', exact: true });
     const initialize = panel.getByRole('button', { name: '初始化 Git', exact: true });
