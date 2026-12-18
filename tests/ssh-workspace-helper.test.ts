@@ -127,6 +127,29 @@ test(
         assert.ok((await request('read', { path: invalid })).error);
       }
       assert.deepEqual(await request('program', { path: 'workflow.yml' }), { value: file });
+      const create = (path: string) => request('create-workflow', { path, content: '新工作流' });
+      const created = (await create('large/nested/test.YAML')).value;
+      assert.equal(created.content, '新工作流');
+      assert.ok(created.version);
+      assert.deepEqual((await request('read', { path: 'large/nested/test.YAML' })).value, created);
+      assert.match((await create('workflow.yml')).error, /already exists/);
+      assert.equal(await readFile(file, 'utf8'), 'external edit');
+      await symlink(path.join(scratch, 'large'), path.join(scratch, 'link'));
+      for (const invalid of ['../escape.yml', 'alias.yml', 'link/alias.yml', '.git/bad.yml', 'README.md']) {
+        assert.ok((await create(invalid)).error);
+      }
+      assert.ok((await create('large/plan.workflow.MD')).value);
+      assert.ok((await create('runner.WORKFLOW.py')).value);
+      await writeFile(path.join(scratch, 'large', '.jj', 'private.yml'), '');
+      await writeFile(path.join(scratch, 'node_modules', 'library.yml'), '');
+      await writeFile(path.join(scratch, 'large', '.venv', 'package.workflow.py'), '');
+      assert.deepEqual((await request('list-workflows')).value, [
+        '.github/workflows/ci.yml',
+        'large/nested/test.YAML',
+        'large/plan.workflow.MD',
+        'runner.WORKFLOW.py',
+        'workflow.yml',
+      ]);
     } finally {
       process.stdin.end();
       await exited;

@@ -61,6 +61,8 @@ const workbench: WorkspaceBridge = {
   commitWorkspaceVersion: (id, message, branch, tag) =>
     ipcRenderer.invoke('workspace:commit-version', id, message, branch, tag),
   listTree: (id, directory) => ipcRenderer.invoke('workspace:list-tree', id, directory),
+  listWorkflowFiles: id => ipcRenderer.invoke('workspace:list-workflows', id),
+  createWorkflowFile: (id, file, content) => ipcRenderer.invoke('workspace:create-workflow', id, file, content),
   readFile: (id, file) => ipcRenderer.invoke('workspace:read-file', id, file),
   writeFile: (id, file, content, version) => ipcRenderer.invoke('workspace:write-file', id, file, content, version),
   onDisconnected: listener => {
