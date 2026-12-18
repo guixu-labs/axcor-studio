@@ -25,7 +25,13 @@ import { listDockerContainers } from './remoteWorkspace/dockerWorkspace';
 import { resolveSshPassword, validateSshPassword } from './remoteWorkspace/sshPassword';
 import { validateSshTarget, type SshTarget } from './remoteWorkspace/sshTransport';
 import { SshWorkspace, validateRemoteConfig, type RemoteWorkspaceScripts } from './remoteWorkspace/sshWorkspace';
-import { listWorkspaceDirectory, type WorkspaceNode } from './workspaceFiles';
+import {
+  checkWorkflowContent,
+  createWorkflowFile,
+  listWorkflowFiles,
+  listWorkspaceDirectory,
+  type WorkspaceNode,
+} from './workspaceFiles';
 import {
   checkoutWorkspaceVersion,
   commitWorkspaceVersion,
@@ -558,6 +564,23 @@ export class WorkspaceManager {
     ipcMain.handle('workspace:list-tree', (event, id: string, directory?: string) => {
       guard(event);
       return this.list(id, directory);
+    });
+    ipcMain.handle('workspace:list-workflows', async (event, id: string) => {
+      guard(event);
+      const workspace = this.assertCurrent(id);
+      if (workspace.kind === 'ssh') return this.remote<string[]>(id, 'list-workflows');
+      const files = await listWorkflowFiles(workspace.root);
+      this.assertCurrent(id);
+      return files;
+    });
+    ipcMain.handle('workspace:create-workflow', (event, id: string, file: string, content: string) => {
+      guard(event);
+      return this.change(async () => {
+        const workspace = this.assertCurrent(id);
+        if (workspace.kind === 'local') return createWorkflowFile(workspace.root, file, content);
+        checkWorkflowContent(content);
+        return this.remote<WorkspaceFile>(id, 'create-workflow', { path: file, content });
+      });
     });
     ipcMain.handle('workspace:read-file', (event, id: string, file: string) => {
       guard(event);

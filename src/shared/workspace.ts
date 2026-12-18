@@ -117,6 +117,8 @@ export interface WorkspaceBridge {
   reconnect(): Promise<Workspace>;
   getWorkspace(): Promise<Workspace | undefined>;
   listTree(id: string, directory?: string): Promise<WorkspaceNode[]>;
+  listWorkflowFiles(id: string): Promise<string[]>;
+  createWorkflowFile(id: string, file: string, content: string): Promise<WorkspaceFile>;
   readFile(id: string, file: string): Promise<WorkspaceFile>;
   writeFile(id: string, file: string, content: string, version?: string): Promise<WorkspaceFile>;
   onDisconnected(listener: (id: string) => void): () => void;

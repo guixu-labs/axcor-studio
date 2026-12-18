@@ -18,6 +18,7 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 from contextlib import contextmanager
 
 MAX_FILE = 2 * 1024 * 1024
@@ -117,8 +118,7 @@ def save_file(parent, name, content, expected):
         fcntl.flock(parent, fcntl.LOCK_UN)
 
 
-def list_directory(fd, prefix):
-    nodes = []
+def directory_entries(fd, prefix):
     with os.scandir(fd) as entries:
         for entry in entries:
             if entry.name in EXCLUDED_NAMES:
@@ -129,8 +129,65 @@ def list_directory(fd, prefix):
                 kind = 'file'
             else:
                 continue
-            nodes.append({'name': entry.name, 'path': prefix + entry.name, 'type': kind})
-    return sorted(nodes, key=lambda node: (node['type'], node['name'].casefold()))
+            yield {'name': entry.name, 'path': prefix + entry.name, 'type': kind}
+
+
+def list_directory(fd, prefix):
+    return sorted(directory_entries(fd, prefix), key=lambda node: (node['type'], node['name'].casefold()))
+
+
+WORKFLOW_SUFFIXES = ('.yaml', '.yml', '.workflow.md', '.workflow.py')
+
+
+def list_workflows(root):
+    # This helper serializes requests. Leave time for transport before the 20 s request timeout.
+    deadline = time.monotonic() + 15
+
+    def check_deadline():
+        if time.monotonic() >= deadline:
+            raise ValueError('Workflow search timed out. Open a smaller workspace and retry.')
+
+    pending = ['']
+    paths = []
+    response_size = 0
+    while pending:
+        check_deadline()
+        folder = pending.pop()
+        try:
+            with directory(root, components(folder) if folder else []) as fd:
+                for entry in directory_entries(fd, folder + '/' if folder else ''):
+                    check_deadline()
+                    if entry['type'] == 'dir':
+                        if entry['name'] not in ('node_modules', '.venv', '.tox', '__pycache__'):
+                            pending.append(entry['path'])
+                    elif entry['name'].lower().endswith(WORKFLOW_SUFFIXES):
+                        response_size += len(json.dumps(entry['path'])) + 2
+                        if response_size > MAX_LINE - 32:
+                            raise ValueError('Too many workflow files. Open a smaller workspace and retry.')
+                        paths.append(entry['path'])
+        except (FileNotFoundError, NotADirectoryError, PermissionError):
+            if not folder:
+                raise
+    return sorted(paths)
+
+
+def create_workflow(parent, parts, content):
+    name = parts[-1]
+    if (not name.lower().endswith(WORKFLOW_SUFFIXES) or name.startswith('.axcor-save-')
+            or any(part in EXCLUDED_NAMES or '\\' in part or ':' in part for part in parts)):
+        raise ValueError('Invalid workflow file path.')
+    data = content.encode('utf-8')
+    if len(data) > MAX_FILE:
+        raise ValueError('File exceeds the 2 MiB editing limit')
+    try:
+        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+    except FileExistsError:
+        raise ValueError('File already exists: ' + '/'.join(parts))
+    with os.fdopen(fd, 'wb') as output:
+        output.write(data)
+        output.flush()
+        os.fsync(fd)
+        return {'content': content, 'version': version(data, os.fstat(fd))}
 
 
 class WorkspaceWatcher:
@@ -557,6 +614,8 @@ def prepare_bundle(port, download):
 
 def dispatch(root, root_path, request):
     action = request['action']
+    if action == 'list-workflows':
+        return list_workflows(root)
     if action == 'prepare-bundle':
         return prepare_bundle(request['port'], request['download'])
     if action == 'release-bundle':
@@ -596,6 +655,8 @@ def dispatch(root, root_path, request):
     parts = components(request['path'])
     with directory(root, parts[:-1]) as parent:
         name = parts[-1]
+        if action == 'create-workflow':
+            return create_workflow(parent, parts, request['content'])
         if action == 'read':
             data, info = read_file(parent, name)
             return {'content': data.decode('utf-8'), 'version': version(data, info)}
