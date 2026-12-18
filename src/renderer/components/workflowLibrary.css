@@ -49,7 +49,8 @@
 .wl-name,
 .wl-formats,
 .wl-source,
-.wl-dialog :is(header, footer) {
+.wl-dialog header,
+.wl-actions {
   display: flex;
   align-items: center;
   gap: 0.65em;
@@ -397,14 +398,12 @@
   border: 1px solid var(--line);
   font: inherit;
 }
-.wl-dialog footer {
+.wl-actions {
   flex-wrap: wrap;
   justify-content: flex-end;
-  border-top: 1px solid var(--line);
-  padding-top: 1.2em;
   margin-top: 1.5em;
 }
-.wl-dialog footer button:nth-last-child(3) {
+.wl-actions .wl-browse {
   margin-right: auto;
 }
 @container (max-width:67em) {
