@@ -429,13 +429,19 @@ test.describe('run configuration', () => {
     window.on('pageerror', error => console.error(`[renderer:error] ${error.message}`));
     await window.waitForLoadState('domcontentloaded');
     await expect(window.locator('.app-shell')).toBeVisible({ timeout: 10_000 });
-    await window.evaluate(() => localStorage.clear());
-    await window.reload();
-    await expect(window.locator('.app-shell')).toBeVisible({ timeout: 10_000 });
   });
 
   test.afterEach(async () => {
-    if (app) await app.close();
+    if (!app) return;
+    // Keep a stalled quit from consuming both the hook and worker teardown timeouts.
+    const child = app.process();
+    const watchdog = setTimeout(() => child.kill('SIGKILL'), 10_000);
+    try {
+      await app.close();
+    } finally {
+      clearTimeout(watchdog);
+    }
+    expect(child.signalCode, 'Electron did not exit cleanly').not.toBe('SIGKILL');
   });
 
   test('keeps the Graph target and actions in view and only submits after confirmation', async () => {

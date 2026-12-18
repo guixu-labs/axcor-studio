@@ -8,11 +8,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  checks:
-    name: Format, lint, types, tests and Electron E2E
-    runs-on: macos-26
-    timeout-minutes: 25
+  quality:
+    name: Format, lint, types and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -28,20 +32,52 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+
+  e2e:
+    name: Electron E2E (${{ matrix.group }})
+    runs-on: macos-26
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [services, desktop]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit
+      - name: Build Electron E2E
+        run: node scripts/build-e2e.mjs
       - name: Prepare Controller, Graph, Insight and smart-agent
+        if: matrix.group == 'services'
         run: |
           if ! command -v uv >/dev/null; then
             brew install uv
           fi
           bash scripts/prepare-runtime.sh --service-tests
-      - name: Run Electron E2E including real Controller and Insight
-        run: npm run test:e2e
+      - name: Run Electron E2E
+        run: npx playwright test --workers=1 --project=${{ matrix.group }}
       - name: Upload E2E diagnostics
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: electron-e2e-diagnostics
+          name: electron-e2e-diagnostics-${{ matrix.group }}
           path: |
             playwright-report/
             test-results/
           retention-days: 7
+
+  checks:
+    name: Format, lint, types, tests and Electron E2E
+    needs: [quality, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all checks
+        run: |
+          test "${{ needs.quality.result }}" = success
+          test "${{ needs.e2e.result }}" = success
