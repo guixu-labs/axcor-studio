@@ -423,6 +423,11 @@ test.describe('execution runs', () => {
     await expect(entries).toHaveText(order);
     await window.keyboard.press('Escape');
     await expect(entries).toHaveCount(0);
+    await window.getByRole('button', { name: 'Git', exact: true }).click();
+    await expect(window.locator('.run-detail')).toBeHidden();
+    await recent.click();
+    await window.getByRole('option', { name: /workflow\.md/ }).click();
+    await expect(window.locator('.run-detail')).toBeVisible();
     await toggle.click();
     await expect(label).toBeVisible();
     await rail.getByRole('button', { name: '首页', exact: true }).click();

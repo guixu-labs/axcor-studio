@@ -181,7 +181,9 @@ export interface Messages {
     empty: string;
     noRepository: string;
     initGit: string;
-    commitVersion: string;
+    saveVersion: string;
+    confirmSave: string;
+    modified: string;
     commitScope: string;
     noChanges: string;
     staged: string;
@@ -857,9 +859,11 @@ export const messages: Record<LocaleId, Messages> = {
       empty: '打开工作区后查看版本。',
       noRepository: '当前工作区还没有 Git 仓库。初始化后即可创建首次提交。',
       initGit: '初始化 Git',
-      commitVersion: '提交版本',
+      saveVersion: '保存版本',
+      confirmSave: '确认保存版本',
+      modified: '已修改',
       commitScope: '暂存按钮只处理当前工作区。提交会纳入列表中标记为已暂存的仓库文件。',
-      noChanges: '工作区没有改动。',
+      noChanges: '没有已保存的变更。',
       staged: '已暂存',
       unstaged: '未暂存',
       stageWorkspace: '暂存当前工作区',
@@ -1403,7 +1407,9 @@ export const messages: Record<LocaleId, Messages> = {
       empty: 'Open a workspace to view versions.',
       noRepository: 'This workspace has no Git repository. Initialize Git to create your first commit.',
       initGit: 'Initialize Git',
-      commitVersion: 'Commit a version',
+      saveVersion: 'Save version',
+      confirmSave: 'Confirm save',
+      modified: 'Modified',
       commitScope: 'Stage applies to this workspace. Commit includes every staged file shown in the repository list.',
       noChanges: 'There are no workspace changes.',
       staged: 'Staged',

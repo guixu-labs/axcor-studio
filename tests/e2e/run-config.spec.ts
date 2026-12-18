@@ -531,7 +531,7 @@ test.describe('run configuration', () => {
       await run.click();
       await warning.getByRole('button', { name: '前往 Git' }).click();
       await expect(window.getByRole('button', { name: '变更', exact: true })).toHaveAttribute('aria-pressed', 'true');
-      await expect(window.getByRole('button', { name: '暂存当前工作区' })).toBeEnabled();
+      await expect(window.getByRole('button', { name: '保存版本', exact: true })).toBeEnabled();
       await window.getByRole('button', { name: '运行配置', exact: true }).click();
       await expect(isolation).toBeChecked();
       await expect(window.getByLabel('运行名称', { exact: true })).toHaveValue('retry-after-git');
@@ -1186,6 +1186,7 @@ test.describe('run configuration', () => {
 
   async function checkoutVersion(name: string): Promise<string> {
     await window.getByRole('button', { name: 'Git', exact: true }).click();
+    await window.getByRole('button', { name: '版本历史', exact: true }).click();
     await window.getByRole('radio', { name, exact: true }).check();
     await window.getByRole('button', { name: '检出到编辑区' }).click();
     await expect(window.getByRole('button', { name: '文件', exact: true })).toHaveAttribute('aria-current', 'page');
