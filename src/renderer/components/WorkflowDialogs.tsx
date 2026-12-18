@@ -16,6 +16,8 @@ interface DialogProps {
   create: (file: string, content: string, copyFrom?: string) => Promise<void>;
 }
 
+const creationFormats: Kind[] = ['text', 'yaml', 'py'];
+
 type Draft = { kind: Kind; name: string; description: string; template?: boolean };
 
 export function WorkflowDialogs({ dialog, ...props }: DialogProps) {
@@ -210,13 +212,13 @@ function WorkflowDialog({
               </p>
             )}
           </div>
-          <footer>
+          <div className="wl-actions">
             <button onClick={() => setPage('templates')}>{browse}</button>
             <button className="wl-outline" onClick={() => setPage('new')}>
               <Plus />
               {english ? 'New workflow' : '新建工作流'}
             </button>
-          </footer>
+          </div>
         </>
       ) : (
         <form
@@ -234,7 +236,7 @@ function WorkflowDialog({
             ) : (
               <>
                 <div className="wl-formats">
-                  {kinds.map(k => (
+                  {creationFormats.map(k => (
                     <button type="button" key={k} aria-pressed={k === kind} onClick={() => switchFormat(k)}>
                       <WorkflowIcon kind={k} />
                       {formatOf(k, english)}
@@ -288,20 +290,22 @@ function WorkflowDialog({
                 </>
               )
             )}
-            <footer>
+            <div className="wl-actions">
               {!source && !template && (
-                <button type="button" onClick={() => setPage('templates')}>
+                <button type="button" className="wl-browse" onClick={() => setPage('templates')}>
                   <Stack />
                   {browse}
                 </button>
               )}
-              <button type="button" onClick={close}>
-                {english ? 'Cancel' : '取消'}
-              </button>
+              {source && (
+                <button type="button" onClick={close}>
+                  {english ? 'Cancel' : '取消'}
+                </button>
+              )}
               <button type="submit" className="primary-button">
                 {source ? (english ? 'Copy and edit' : '复制并编辑') : english ? 'Create and edit' : '创建并编辑'}
               </button>
-            </footer>
+            </div>
           </fieldset>
         </form>
       )}

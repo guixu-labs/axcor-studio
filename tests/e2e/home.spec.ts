@@ -43,6 +43,13 @@ test('a sample opens in the editor without running, committing or overwriting an
     expect(text).toContain('id: verify');
     await button(page, '关闭 verify.yaml').click();
     await button(page, '新建工作流').click();
+    const dialog = page.getByRole('dialog', { name: '新建工作流' });
+    await expect(dialog.locator('button[aria-pressed]')).toHaveText(['自然语言', 'YAML', 'Python']);
+    await expect(dialog.getByRole('button', { name: '取消' })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: '浏览模板' }).locator('..')).toHaveCSS('border-top-width', '0px');
+    await dialog.getByRole('button', { name: '关闭' }).click();
+    await expect(dialog).toBeHidden();
+    await button(page, '新建工作流').click();
     await page.getByLabel('工作流文件名').fill('verify');
     await button(page, '创建并编辑').click();
     const error = page.getByRole('dialog', { name: '操作失败' });
