@@ -1,4 +1,5 @@
 import './readability.css';
+import { homeStyles } from './HomeArt';
 import { AgentSettingsPanel } from './AgentSettingsPanel';
 import { ProvidersPanel } from './ProvidersPanel';
 import {
@@ -21,6 +22,8 @@ export type ThemeId = string;
 interface SettingsModalProps {
   initialAgent?: boolean;
   initialProviders?: boolean;
+  homeStyle: string;
+  onHomeStyleChange: (style: string) => void;
   theme: ThemeId;
   typography: Typography;
   onThemeChange: (theme: ThemeId) => void;
@@ -238,6 +241,8 @@ const categories = ['general', 'appearance', 'providers', 'ideAgent'] as const;
 const themeOptions = ['dark', 'light'].flatMap(group => themes.filter(theme => theme.group === group));
 
 export function SettingsModal({
+  homeStyle,
+  onHomeStyleChange,
   initialAgent,
   initialProviders,
   theme,
@@ -335,6 +340,18 @@ export function SettingsModal({
                   defaultId={defaultTheme.id}
                   defaultBadge={messages.defaultBadge}
                   onSelect={onThemeChange}
+                />
+                <SelectField
+                  title={locale === 'en-US' ? 'Home style' : '首页风格'}
+                  description={
+                    locale === 'en-US'
+                      ? 'Change the home artwork independently of your theme.'
+                      : '只更换首页图像，深浅主题保持不变。'
+                  }
+                  icon="◇"
+                  items={homeStyles(locale === 'en-US')}
+                  selected={homeStyle}
+                  onSelect={onHomeStyleChange}
                 />
                 <div className="settings-field">
                   <span className="settings-field-icon" aria-hidden="true">

@@ -104,6 +104,7 @@ test('real Controller loads Graph, survives reuse and releases both ports when t
         ]),
       }),
     );
+    await page.getByRole('button', { name: '文件', exact: true }).click();
     await page
       .locator('.file-list')
       .getByRole('button', { name: /workflow\.yaml/ })
@@ -190,5 +191,39 @@ test('a second Controller in the same directory fails safely and can retry after
     }
   } finally {
     if (!closed) await owner.close();
+  }
+});
+
+test('a home sample waits for confirmation and opens its real Controller run from the library', async () => {
+  const home = test.info().outputPath('sample-home');
+  const { api, hook } = await freePorts();
+  const app = await launch(home, 'owner', api, hook);
+  try {
+    const page = await workbenchPage(app);
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    await page.getByRole('button', { name: /创建示例工作流/ }).click();
+    await button('创建并编辑').click();
+    await button('运行配置 · verify.yaml').click();
+    await button('核对运行配置').click();
+    expect(await page.evaluate(() => window.executionBackend.listRuns())).toEqual([]);
+    await button('确认启动').click();
+    await expect
+      .poll(() => page.evaluate(() => window.executionBackend.listRuns()), { timeout: 20000 })
+      .toEqual([expect.objectContaining({ status: 'completed' })]);
+    await button('工作流').click();
+    const lib = page.locator('.wl-library');
+    await lib.getByLabel('搜索工作流').fill('verify');
+    const state = lib.locator('.wl-state');
+    await expect(state).toContainText('已完成', { timeout: 10000 });
+    await state.click();
+    await page.getByRole('button', { name: /返回工作流/ }).click();
+    await expect(lib.getByLabel('搜索工作流')).toHaveValue('verify');
+    await expect(state).toBeFocused();
+    await button('首页').click();
+    await page.locator('.home-resume').click();
+    await page.getByRole('button', { name: /返回首页/ }).click();
+    await expect(page.locator('.home-resume')).toBeFocused();
+  } finally {
+    await app.close();
   }
 });

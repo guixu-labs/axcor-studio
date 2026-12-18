@@ -113,6 +113,7 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await expect(page.getByText('连接成功，已保存。')).toBeVisible();
     await page.locator('.modal-close').click();
 
+    await page.getByRole('button', { name: '文件', exact: true }).click();
     await button('a.yaml').click();
     await expect(button('运行我正在编辑的工作流')).toBeVisible();
     await page.locator('.monaco-editor').click();

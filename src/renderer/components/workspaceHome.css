@@ -1,0 +1,251 @@
+.empty-panel.home-surface {
+  padding: 0;
+  container-type: inline-size;
+  font-size: var(--chrome-font);
+}
+.home-surface[data-image='true'] .home-wrap {
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  padding-inline: 2em;
+  border-radius: 14px;
+  margin-block: 2vh;
+}
+.home-wrap {
+  width: min(89%, calc(920 * var(--s)));
+  margin: 0 auto;
+  padding: clamp(26px, 6.6vh, 80px) 0 20px;
+}
+.home-logo,
+.home-clip {
+  display: block;
+  margin: auto;
+  height: clamp(42px, 5.8vh, 56px);
+  border-radius: 24%;
+}
+.home-wrap:has(video) {
+  padding-top: 1.4vh;
+}
+.home-wrap .home-clip {
+  height: min(18.5vh, 16vw);
+  max-width: 100%;
+  object-fit: contain;
+  border-radius: 12px;
+}
+.home-wrap h1 {
+  text-align: center;
+  font-size: clamp(26px, 2.72vw, 43px);
+  letter-spacing: 0.065em;
+  margin: 3vh 0 3.2vh;
+  font-weight: 650;
+  line-height: 1.23;
+}
+.home-clip + h1 {
+  margin: 1vh 0 2.3vh;
+}
+.home-wrap button,
+.home-shortcuts,
+.home-tools,
+.home-strip,
+.home-row,
+.home-resume,
+.history-status {
+  display: flex;
+  align-items: center;
+}
+.home-wrap button {
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 0;
+  gap: 0.6em;
+  min-width: 0;
+  padding: 0.5em 0.6em;
+}
+.home-wrap button:hover {
+  background: var(--hover);
+}
+.home-wrap button:focus-visible,
+.history-panel button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.home-wrap svg {
+  width: 1.25em;
+  height: 1.25em;
+  flex: none;
+}
+.home-composer {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--control-border);
+  border-radius: 1em;
+  background: var(--surface);
+  height: clamp(140px, 18.7vh, 185px);
+  padding: 1.06em 1.1em;
+}
+.home-composer:focus-within {
+  border-color: #7987df;
+  box-shadow: 0 0 0 2px #6f75ec19;
+}
+.home-composer textarea {
+  flex: 1;
+  min-height: 0;
+  resize: none;
+  outline: none;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.1em;
+  padding: 0.12em 0.1em;
+  line-height: 1.5;
+}
+.home-composer textarea::placeholder {
+  color: var(--muted);
+}
+.home-tools {
+  font-size: 0.92em;
+  gap: 0.9em;
+}
+.home-tools button {
+  border: 1px solid var(--control-border);
+  padding: 0.43em 0.83em;
+  white-space: nowrap;
+}
+.home-tools button:first-child {
+  padding: 0.43em 0.51em;
+}
+.home-tools button span,
+.home-row :is(small, strong) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home-tools button svg:last-child:not(:only-child) {
+  width: 1em;
+  height: 1em;
+}
+.home-tools .home-send {
+  margin-left: auto;
+  background: #5868db;
+  border-color: #727ff2;
+  color: white;
+  padding: 0.43em 0.74em;
+}
+.home-tools .home-send:hover {
+  background: #6575ea;
+}
+.home-tools .home-send:disabled {
+  background: #5060cf;
+  opacity: 0.7;
+}
+.home-shortcuts {
+  justify-content: center;
+  color: color-mix(in srgb, var(--muted) 36%, var(--ink));
+  gap: 1.2em;
+  margin: 2.35vh 0 3.8vh;
+  font-size: 0.96em;
+  flex-wrap: wrap;
+}
+.home-shortcuts i {
+  height: 1em;
+  width: 1px;
+  background: var(--line);
+}
+.home-shortcuts button:hover,
+.home-row button:last-child:hover {
+  color: var(--accent);
+}
+.home-activity {
+  font-size: calc(clamp(13px, 1.067vw, 17px) * var(--ui-ratio));
+}
+.home-strip {
+  gap: 1.7em;
+  font-size: 0.95em;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+.home-strip button {
+  padding: 0.9em 0;
+  border-radius: 0;
+}
+.home-strip button:last-child,
+.home-row > :last-child:not(:first-child),
+.home-resume > :last-child,
+.home-row .history-status {
+  margin-left: auto;
+}
+.home-strip button[aria-pressed='true'] {
+  box-shadow: inset 0 -2px var(--accent);
+  color: var(--ink);
+  font-weight: 600;
+}
+.home-row,
+.home-wrap button.home-row {
+  width: 100%;
+  min-height: 3.54em;
+  border-radius: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  gap: 0.84em;
+}
+.home-row:hover {
+  background: var(--hover);
+}
+.home-row .home-resume {
+  flex: 1;
+  gap: 0.84em;
+  padding: 0.55em 0.35em;
+  min-height: 3.45em;
+}
+.home-row .home-resume:hover {
+  background: none;
+}
+.home-row strong {
+  font-weight: 540;
+  font-size: 1.06em;
+}
+.home-row small,
+.home-row svg {
+  color: var(--muted);
+}
+.home-row .home-resume > svg {
+  color: var(--accent);
+}
+.home-row .history-status svg {
+  color: currentColor;
+}
+.home-row .history-status {
+  min-width: 7em;
+  font-size: 0.94em;
+}
+@container (max-width:590px) {
+  .home-wrap h1 {
+    font-size: 1.55em;
+  }
+  .home-strip,
+  .home-tools,
+  .home-shortcuts {
+    gap: 0.48em;
+    flex-wrap: wrap;
+  }
+  .home-shortcuts i {
+    display: none;
+  }
+  .home-tools button {
+    padding: 0.4em;
+  }
+  .home-tools button:nth-child(3) {
+    max-width: 40%;
+  }
+  .home-wrap .home-row {
+    gap: 0.25em;
+  }
+}
+.workflow-retry {
+  position: absolute;
+  z-index: 1;
+  justify-self: center;
+  align-self: end;
+  background: var(--surface);
+  color: var(--accent);
+}

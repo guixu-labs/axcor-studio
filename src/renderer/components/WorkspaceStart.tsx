@@ -2,29 +2,20 @@ import { memo, useEffect, useMemo, useState } from 'react';
 import { loadWorkbenchState, saveWorkbenchState } from '../workbench/storage';
 import { recipeFor } from '../workbench/replay';
 import { type WorkflowDialogState, type WorkflowPreferences, workflowItems } from './workflowItems';
-import type { Run } from '../../shared/protocol';
-import type { Workspace } from '../../shared/workspace';
-import type { useAgentChat } from './AgentSidebar';
+import { WorkspaceHome, type HomeProps } from './WorkspaceHome';
 import { WorkflowLibrary } from './WorkflowLibrary';
 import { WorkflowDialogs } from './WorkflowDialogs';
 import { useReportError } from './WorkbenchErrorDialog';
 
-interface StartProps {
-  workspace: Workspace;
-  chat: ReturnType<typeof useAgentChat>;
-  openAgent: () => void;
-  library: () => void;
-  english: boolean;
-  runs: Run[];
-  edit: (path: string) => void;
-  inspect: (run: Run) => void;
+interface StartProps extends Omit<HomeProps, 'items' | 'show' | 'tab' | 'setTab' | 'lastRun'> {
   page: 'home' | 'library' | undefined;
   focused?: string;
+  background: boolean;
   isDirty: (file: string) => boolean;
   configure: (file: string) => void;
   create: (file: string, content: string, copyFrom?: string) => Promise<void>;
 }
-function WorkspaceStartView({ page, focused, configure, create, isDirty, ...props }: StartProps) {
+function WorkspaceStartView({ page, focused, background, configure, create, isDirty, ...props }: StartProps) {
   const { workspace, english, edit, inspect, runs, chat } = props;
   const key =
     'workbench.workflows:' +
@@ -37,6 +28,8 @@ function WorkspaceStartView({ page, focused, configure, create, isDirty, ...prop
   const [files, setFiles] = useState<string[]>([]);
   const [read, setRead] = useState<'loading' | 'error' | 'ready'>('loading');
   const [revision, reload] = useState(0);
+  const [tab, setTab] = useState(0);
+  const [lastRun, setLastRun] = useState<string>();
   const [opened, setOpened] = useState(false);
   useEffect(() => {
     if (page === 'library') setOpened(true);
@@ -128,15 +121,23 @@ function WorkspaceStartView({ page, focused, configure, create, isDirty, ...prop
       )}
       {page === 'home' && (
         <section className="workspace-grid single-panel">
-          <div className="empty-panel">
-            <div className="project-home">
-              <img src={new URL('../axcor.png', import.meta.url).href} alt="" />
-              <h1>{workspace.root.split('/').filter(Boolean).at(-1)}</h1>
-              <div>
-                <button onClick={props.library}>{english ? 'View workflows' : '查看工作流'}</button>
-                <button onClick={props.openAgent}>{english ? 'Ask Agent' : '询问 Agent'}</button>
-              </div>
-            </div>
+          <div className="empty-panel home-surface" data-image={background}>
+            <WorkspaceHome
+              {...props}
+              tab={tab}
+              notice={notice}
+              setTab={i => {
+                setTab(i);
+                setLastRun(undefined);
+              }}
+              lastRun={lastRun}
+              inspect={run => {
+                setLastRun(run.id);
+                inspect(run);
+              }}
+              items={items}
+              show={show}
+            />
           </div>
         </section>
       )}

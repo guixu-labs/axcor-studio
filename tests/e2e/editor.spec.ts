@@ -35,6 +35,7 @@ test.describe('monaco editor', () => {
     await window.evaluate(() => localStorage.clear());
     await window.reload();
     await expect(window.locator('.app-shell')).toBeVisible({ timeout: 10_000 });
+    await window.getByRole('button', { name: '文件', exact: true }).click();
     await window.locator('.file-list').getByRole('button', { name: 'workflow.md' }).click();
   });
 

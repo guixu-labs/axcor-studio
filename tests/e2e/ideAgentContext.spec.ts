@@ -76,6 +76,7 @@ test('Agent scopes active files, pending turns and follow-ups to the selected Gi
     await expect(draft).toHaveValue('draft before configuration');
     await expect(log).toContainText('打开 YAML 文件');
     expect(requests).toHaveLength(0);
+    await page.getByRole('button', { name: '文件', exact: true }).click();
     await button('a.yaml').click();
     await expect(parameters).toBeEnabled();
     await expect(log).toContainText('确认后才会在本地隔离运行');

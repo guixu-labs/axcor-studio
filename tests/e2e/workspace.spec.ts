@@ -50,6 +50,7 @@ test.describe('workspace tree', () => {
       localStorage.setItem('workbench.font', JSON.stringify('arial'));
     });
     await window.reload();
+    await window.getByRole('button', { name: '文件', exact: true }).click();
     await window.locator('.file-entry', { hasText: 'workflow.md' }).click();
     await window.getByRole('button', { name: '左右拆分编辑器' }).click();
     const panes = window.locator('.monaco-editor .view-lines');
@@ -70,6 +71,7 @@ test.describe('workspace tree', () => {
   });
 
   test('shows the selected workspace tree and opens non-markdown files', async () => {
+    await window.getByRole('button', { name: '文件', exact: true }).click();
     await expect(window.getByRole('button', { name: '文件', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(window.getByRole('heading', { name: '工作区', exact: true })).toBeVisible();
     await expect(window.locator('.file-entry', { hasText: 'src' })).toBeVisible();
@@ -112,6 +114,7 @@ test('chooses a local directory before checking services or opening the workspac
     }, root);
     await local.click();
     const page = await workbenchPage(app, false);
+    await page.getByRole('button', { name: '文件', exact: true }).click();
     await expect(page.locator('.explorer-workspace-path')).toHaveText(root);
     await expect(page.locator('.file-list').getByRole('button', { name: 'workflow.md' })).toBeVisible();
     await expect(page.getByRole('tab')).toHaveCount(0);
@@ -136,6 +139,7 @@ test('initializes a plain workspace and creates its first version from the versi
     const page = await workbenchPage(app);
     const nativeWindow = await app.browserWindow(page);
     await nativeWindow.evaluate(window => window.setSize(900, 640));
+    await page.getByRole('button', { name: '文件', exact: true }).click();
     const header = page.locator('.sidebar-frame .sidebar-heading');
     const headerBox = await header.boundingBox();
     await page.getByRole('button', { name: '运行配置', exact: true }).click();
