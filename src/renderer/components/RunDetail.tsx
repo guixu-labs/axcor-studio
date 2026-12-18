@@ -6,7 +6,7 @@ import { RUNTIMES, type Run, type RunEvent, type WorkflowVersion } from '../../s
 import { eventPayloadRecord as asRecord, isTerminalRun } from '../../shared/run';
 import { useReportError } from './WorkbenchErrorDialog';
 import type { Messages } from '../i18n';
-import { EvidencePanel, useRunEvidence } from './EvidencePanel';
+import { RunEvidenceActions, useRunEvidence } from './EvidencePanel';
 import { RunGraph } from './RunGraph';
 import { RunLog } from './RunLog';
 import { RunSubagentTopology } from './RunSubagentTopology';
@@ -292,6 +292,7 @@ export function RunDetail({
     <button
       className="secondary-button stop-run-button"
       type="button"
+      title={awaitingEnd ? messages.evidence.awaitingEnd : undefined}
       disabled={offline || stopDisabled || sessionActionPending}
       onClick={() => stopDialog.current?.showModal()}
     >
@@ -342,6 +343,15 @@ export function RunDetail({
             >
               {labels.overview}
             </button>
+          )}
+          {(report?.state !== 'collecting' || isTerminalRun(run) || report.sessionEnded) && (
+            <RunEvidenceActions
+              key={run.createdAt}
+              report={report}
+              messages={messages}
+              onExperiment={onExperiment}
+              onRetry={retryExperiment}
+            />
           )}
           {allowSave && canSave && (isSession || isTerminalRun(run)) && (
             <button
@@ -612,13 +622,6 @@ export function RunDetail({
           </div>
         </section>
       </div>
-      <EvidencePanel
-        onExperiment={onExperiment}
-        key={run.createdAt}
-        report={report}
-        messages={messages}
-        onRetry={retryExperiment}
-      />
       <dialog
         className="workbench-dialog"
         ref={stopDialog}

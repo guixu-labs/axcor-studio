@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Run } from '../../shared/protocol';
 import type { EvidenceFileChange, LocalExperiment, RunEvidence } from '../../shared/runEvidence';
 import { errorMessage, useReportError } from './WorkbenchErrorDialog';
@@ -222,7 +222,7 @@ export function useRunEvidence(run: Run, active = false) {
   };
 }
 
-export function EvidencePanel({
+export function RunEvidenceActions({
   onExperiment,
   report,
   messages,
@@ -233,12 +233,43 @@ export function EvidencePanel({
   messages: Messages;
   onRetry?: () => Promise<void>;
 }): JSX.Element | null {
-  const headingId = useId();
   const [pending, setPending] = useState(false);
   const reportError = useReportError();
   if (!report) return null;
   const labels = messages.evidence;
-  const id = report.state === 'ready' && !report.retryable && report.experimentId;
+  if (report.state === 'awaiting-end') return null;
+  if (report.state === 'collecting') return <span role="status">{labels.collecting}</span>;
+  if (report.state === 'incomplete' || report.retryable) {
+    return (
+      <>
+        <span className="run-evidence-error" role="status" tabIndex={0}>
+          {labels.incomplete} {report.error}
+        </span>
+        {report.retryable && onRetry && (
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={pending}
+            onClick={() => {
+              setPending(true);
+              void onRetry()
+                .catch(reportError)
+                .finally(() => setPending(false));
+            }}
+          >
+            {pending ? labels.experimentSaving : labels.retrySave}
+          </button>
+        )}
+      </>
+    );
+  }
+  const id = report.experimentId;
+  if (!id)
+    return report.capturedAt ? (
+      <span>
+        {labels.snapshotRange} {localRunTime(report.capturedAt)}
+      </span>
+    ) : null;
   const saved = report.manual
     ? labels.manualSaved
     : report.experiment?.state === 'committed'
@@ -247,47 +278,25 @@ export function EvidencePanel({
         ? labels.snapshotSaved
         : labels.manualSaved;
   return (
-    <section className="evidence-panel" aria-labelledby={headingId}>
-      {id ? (
-        <div className="experiment-link">
-          <strong id={headingId} role="status">
-            {saved}
-          </strong>
-          {report.scoreSnapshot && <span>{scoreLabel(report.scoreSnapshot, messages)}</span>}
-          {report.changes && (
-            <button className="secondary-button" onClick={() => onExperiment({ ...report, experimentId: id }, true)}>
-              {labels.title} · {report.changes.length}
-            </button>
-          )}
-          <button className="secondary-button" onClick={() => onExperiment({ ...report, experimentId: id })}>
-            {messages.comparison.open}
-          </button>
-        </div>
-      ) : (
-        <div className="evidence-heading" id={headingId}>
-          {labels.title}
-        </div>
+    <>
+      <strong role="status">{saved}</strong>
+      {report.scoreSnapshot && <span>{scoreLabel(report.scoreSnapshot, messages)}</span>}
+      {!!report.changes?.length && (
+        <button
+          type="button"
+          className="secondary-button"
+          onClick={() => onExperiment({ ...report, experimentId: id }, true)}
+        >
+          {labels.title} · {report.changes.length}
+        </button>
       )}
-      {!id && (
-        <div className="evidence-scroll" tabIndex={0} aria-label={labels.details} role="region">
-          <EvidenceReport evidence={{ ...report, changes: undefined }} messages={messages} />
-          {report.retryable && onRetry && (
-            <button
-              type="button"
-              className="secondary-button"
-              disabled={pending}
-              onClick={() => {
-                setPending(true);
-                void onRetry()
-                  .catch(reportError)
-                  .finally(() => setPending(false));
-              }}
-            >
-              {pending ? labels.experimentSaving : labels.retrySave}
-            </button>
-          )}
-        </div>
-      )}
-    </section>
+      <button
+        type="button"
+        className="secondary-button"
+        onClick={() => onExperiment({ ...report, experimentId: id })}
+      >
+        {messages.comparison.open}
+      </button>
+    </>
   );
 }
