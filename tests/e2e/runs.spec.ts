@@ -400,6 +400,19 @@ test.describe('execution runs', () => {
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
     await expect(entries).toHaveCount(4);
     await window.getByRole('button', { name: '文件', exact: true }).click();
+    const rail = window.locator('.navigation-rail');
+    const label = rail.getByRole('button', { name: '文件', exact: true }).locator('span');
+    const toggle = rail.getByRole('button', { name: '切换侧边栏' });
+    for (const name of ['Git', '实验', '首页', '文件']) {
+      await expect(label).toBeVisible();
+      await rail.getByRole('button', { name, exact: true }).click();
+    }
+    await expect(label).toBeVisible();
+    await toggle.click();
+    for (const name of ['首页', '工作流', 'Git', '实验', '文件']) {
+      await rail.getByRole('button', { name, exact: true }).click();
+      await expect(label).toBeHidden();
+    }
     const recent = window.getByRole('button', { name: '最近运行', exact: true });
     await recent.click();
     await expect(entries).toHaveText(order);
@@ -410,6 +423,10 @@ test.describe('execution runs', () => {
     await expect(entries).toHaveText(order);
     await window.keyboard.press('Escape');
     await expect(entries).toHaveCount(0);
+    await toggle.click();
+    await expect(label).toBeVisible();
+    await rail.getByRole('button', { name: '首页', exact: true }).click();
+    await expect(entries).toHaveText(order);
   });
 
   test('lists runs and streams events for the selected run', async () => {

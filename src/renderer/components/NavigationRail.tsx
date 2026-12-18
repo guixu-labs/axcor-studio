@@ -15,6 +15,7 @@ interface NavigationRailProps {
   home: boolean;
   historyOpen: boolean;
   readState: import('./RunHistory').RunReadState;
+  expanded: boolean;
   showRecent: boolean;
   openHome: () => void;
   openWorkflows: () => void;
@@ -35,6 +36,7 @@ export function NavigationRail({
   historyOpen,
   readState,
   workflows,
+  expanded,
   showRecent,
   openHome,
   openWorkflows,
@@ -95,6 +97,7 @@ export function NavigationRail({
           {...{ popovertarget: panelId }}
         >
           <ClockCounterClockwise />
+          <span>{recent}</span>
         </button>
       )}
       <section className="runs-panel" id={panelId} ref={panel} {...(showRecent ? {} : { popover: 'auto' })}>
@@ -151,6 +154,7 @@ export function NavigationRail({
           aria-label={messages.toggleSidebar}
           title={messages.toggleSidebar}
           type="button"
+          aria-expanded={expanded}
           onClick={toggle}
         >
           <Sidebar />
