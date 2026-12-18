@@ -13,6 +13,8 @@ test.describe('monaco editor', () => {
   test.beforeAll(async () => {
     workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-editor-'));
     await fs.writeFile(path.join(workspaceDir, 'workflow.md'), '# New workflow\n');
+    await fs.writeFile(path.join(workspaceDir, 'review.yaml'), 'workflow: review\n');
+    await fs.writeFile(path.join(workspaceDir, 'score.yml'), 'workflow: score\n');
     await fs.writeFile(path.join(workspaceDir, 'z-notes.md'), '# Notes\n');
   });
 
@@ -45,6 +47,7 @@ test.describe('monaco editor', () => {
     await window.getByRole('button', { name: '关闭 workflow.md', exact: true }).click();
     await expect(window.locator('.workspace-grid .empty-panel')).toBeVisible();
     await expect(window.getByRole('tab')).toHaveCount(0);
+    await expect(window.locator('.status-bar')).not.toContainText('Markdown');
     await window
       .locator('.file-list')
       .getByRole('button', { name: /workflow\.md/ })
@@ -87,6 +90,52 @@ test.describe('monaco editor', () => {
     await window.getByRole('button', { name: '文件', exact: true }).click();
     await expect(tabs.getByRole('tab', { name: 'workflow.md' })).toHaveAttribute('aria-selected', 'true');
     await expect(window.locator('.view-lines', { hasText: '# Preserved edit' })).toBeVisible();
+  });
+
+  test('uses the focused editor for the language, unsaved draft and YAML run target', async () => {
+    const status = window.locator('.status-bar');
+    const open = (name: string) => window.locator('.file-list').getByRole('button', { name, exact: true }).click();
+    const tab = (name: string) => window.getByRole('tab', { name, exact: true });
+    const target = window.getByLabel('运行文件', { exact: true });
+    const panes = window.locator('.editor-pane');
+    await expect(status).toContainText('Markdown');
+    await expect(panes.locator('.editor-run')).toHaveCount(0);
+    await open('review.yaml');
+    await expect(status).toContainText('YAML');
+    await window.locator('.monaco-editor').click();
+    await window.keyboard.press('ControlOrMeta+a');
+    await window.keyboard.insertText('workflow: draft');
+    await window.getByRole('button', { name: '左右拆分编辑器' }).click();
+    await panes.last().locator('.monaco-editor').click();
+    await tab('workflow.md').click();
+    await expect(status).toContainText('Markdown');
+    await expect(panes.first().locator('.view-lines')).toContainText('workflow: draft');
+    await panes.first().locator('.monaco-editor').click();
+    await expect(status).toContainText('review.yaml');
+    await expect(status).toContainText('YAML');
+    await expect(tab('review.yaml')).toHaveAttribute('aria-selected', 'true');
+    await panes.last().locator('.monaco-editor').click();
+    await expect(status).toContainText('workflow.md');
+    await expect(status).toContainText('Markdown');
+    await open('score.yml');
+    await expect(status).toContainText('score.yml');
+    await expect(status).toContainText('YAML');
+    await expect(status).toContainText('UTF-8');
+    await expect(status).toContainText('LF');
+
+    await panes.last().getByRole('button', { name: '运行配置 · score.yml' }).press('Enter');
+    await expect(target).toHaveValue(path.join(workspaceDir, 'score.yml'));
+    await expect(window.getByRole('dialog')).toHaveCount(0);
+    await tab('score.yml').click();
+    await panes.first().getByRole('button', { name: '运行配置 · review.yaml' }).click();
+    await expect(target).toHaveValue(path.join(workspaceDir, 'review.yaml'));
+    await expect(tab('运行配置')).toHaveCount(1);
+    await window.getByRole('button', { name: '核对运行配置' }).click();
+    await window.getByRole('dialog', { name: '确认启动' }).getByRole('button', { name: '取消' }).click();
+    await tab('review.yaml').click();
+    await expect(panes.first().locator('.view-lines')).toContainText('workflow: draft');
+    await expect(panes.last().locator('.view-lines')).toContainText('workflow: score');
+    expect(await fs.readFile(path.join(workspaceDir, 'review.yaml'), 'utf8')).toBe('workflow: review\n');
   });
 
   test('prompts before closing an edited file and applies the selected action', async () => {
