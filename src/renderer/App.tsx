@@ -43,7 +43,7 @@ import { WorkspaceVersionsPanel, type VersionSummary } from './components/Worksp
 import { WorkspaceExplorer } from './components/WorkspaceExplorer';
 import { MonacoEditor } from './components/MonacoEditor';
 import { RunDetail } from './components/RunDetail';
-import { RunsList, supportsCpx, type GraphVariableRow } from './components/RunsPanel';
+import { RunConfiguration, RunsList, supportsCpx, type GraphVariableRow } from './components/RunsPanel';
 import {
   errorMessage,
   useWorkbenchErrors,
@@ -73,6 +73,7 @@ const parentDirectory = (path: string): string => path.slice(0, Math.max(0, path
 type ContentTab =
   | { kind: 'file' | 'run' | 'insight'; resource: string }
   | { kind: 'catalog'; resource: string }
+  | { kind: 'config'; resource: string; returnTo?: string }
   | { kind: 'compare'; resource: string; entries: CatalogEntry[]; returnTo?: string }
   | {
       kind: 'localExperiment';
@@ -137,10 +138,7 @@ export default function App(): JSX.Element {
   const [activeTabKey, setActiveTabKey] = useState<string>();
   const lastRegularTabKey = useRef<string>();
   const activeTab = contentTabs.find(tab => tabKey(tab) === activeTabKey);
-  const monitoredRun =
-    activeTab?.kind === 'run'
-      ? runs.find(item => item.id === activeTab.resource && item.runtimeId === 'workflow')
-      : undefined;
+  const configuring = activeTab?.kind === 'config';
   const activateTab = (tab: ContentTab): void => {
     const key = tabKey(tab);
     setActiveTabKey(key);
@@ -153,6 +151,7 @@ export default function App(): JSX.Element {
     else if (!['experiment', 'localExperiment', 'compare'].includes(tab.kind)) setExperimentsFullWidth(false);
     if (tab.kind === 'file') setFile(tab.resource);
     if (tab.kind === 'run') setSelectedRunId(tab.resource);
+    if (tab.kind === 'config') setActiveNavigation('runs');
   };
   const [scoreRevision, setScoreRevision] = useState(0);
   const refreshSnapshots = async () => {
@@ -175,6 +174,7 @@ export default function App(): JSX.Element {
       const existing = previous.find(item => tabKey(item) === tabKey(tab));
       if (!existing) return [...previous, tab];
       if (
+        tab.kind !== 'config' &&
         tab.kind !== 'compare' &&
         tab.kind !== 'version' &&
         tab.kind !== 'experiment' &&
@@ -233,7 +233,10 @@ export default function App(): JSX.Element {
   const [explorerWidth, setExplorerWidth] = useState(220);
   const [layout, setLayout] = useState(() => loadWorkbenchState('workbench.layout', createWorkbenchLayout()));
   const [changesRequest, requestChanges] = useState(0);
-  const [configRequest, requestConfig] = useState(0);
+  const openConfig = () => {
+    openContentTab({ kind: 'config', resource: '', returnTo: activeTabKey });
+    setLayout(previous => ({ ...previous, sidebarVisible: true }));
+  };
   const openChanges = useCallback(() => {
     setInsightFromRail(false);
     setLayout(previous => ({ ...previous, sidebarVisible: true }));
@@ -250,6 +253,7 @@ export default function App(): JSX.Element {
     if (settingsOpen || pendingClosePath || errorDialogOpen) return;
     const focusAgent = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.isComposing) return;
+      if (document.querySelector('dialog[open]')) return;
       if (event.key.toLowerCase() === 'k') {
         event.preventDefault();
         magicBar.current?.focus();
@@ -307,7 +311,8 @@ export default function App(): JSX.Element {
   const t = messages[locale];
   const english = locale === 'en-US';
   const editor =
-    activeTab?.kind === 'file' && Object.hasOwn(contents, activeTab.resource) ? activeTab.resource : undefined;
+    (configuring || activeTab?.kind === 'file') && file && Object.hasOwn(contents, file) ? file : undefined;
+  const hasDrafts = Object.keys(contents).some(isFileDirty);
 
   const remoteCopy = remoteWorkspaceCopy(english);
   const remote = workspace?.kind === 'ssh';
@@ -338,7 +343,7 @@ export default function App(): JSX.Element {
     openChanges,
     editor ? contents[editor] : '',
     {
-      dirty: Object.keys(contents).some(isFileDirty) || checkingOut,
+      dirty: hasDrafts || checkingOut,
       params,
       label: runLabel.trim() || (editor ? fileName(editor) : ''),
       maxParallel: parsedMaxParallel >= 1 ? parsedMaxParallel : undefined,
@@ -351,6 +356,12 @@ export default function App(): JSX.Element {
   const thinkingMode = sessionOptions.reviewer_thinking_mode;
   const reviewerThinkingMode =
     thinkingMode && reviewerModel?.thinkingModes?.includes(thinkingMode) ? thinkingMode : undefined;
+  const loadingSelection =
+    runtime === 'workflow'
+      ? !!modelRuntime && sessionModels === 'loading'
+      : sessionReviewerEnabled &&
+        sessionOptions.reviewer_provider_index !== undefined &&
+        reviewerModels === 'loading';
   const sessionModelPlaceholder =
     sessionModels === 'loading'
       ? t.sessionModelsLoading
@@ -442,7 +453,7 @@ export default function App(): JSX.Element {
     };
   }, [loadWorkspaceTree, reportError]);
   useEffect(() => {
-    if (!modelRuntime || activeNavigation !== 'runs' || settingsOpen || disconnected) return;
+    if (!modelRuntime || !configuring || settingsOpen || disconnected) return;
 
     let cancelled = false;
     setSessionModels('loading');
@@ -473,7 +484,7 @@ export default function App(): JSX.Element {
   }, [
     runtime,
     modelRuntime,
-    activeNavigation,
+    configuring,
     settingsOpen,
     workspace?.id,
     disconnected,
@@ -481,7 +492,7 @@ export default function App(): JSX.Element {
     t.sessionModelsUnavailable,
   ]);
   useEffect(() => {
-    if (runtime !== 'session' || activeNavigation !== 'runs' || settingsOpen || disconnected) return;
+    if (runtime !== 'session' || !configuring || settingsOpen || disconnected) return;
     let cancelled = false;
     setReviewerModels('loading');
     void window.executionBackend.listReviewerModels().then(
@@ -497,7 +508,7 @@ export default function App(): JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, [runtime, activeNavigation, settingsOpen, workspace?.id, disconnected, reportError, t.sessionModelsUnavailable]);
+  }, [runtime, configuring, settingsOpen, workspace?.id, disconnected, reportError, t.sessionModelsUnavailable]);
   useEffect(() => {
     if (!selectedRunId) return;
     const scope = generation.current;
@@ -674,6 +685,13 @@ export default function App(): JSX.Element {
         openDestination[item.id]();
         return;
       }
+      if (
+        item.id === 'runs' &&
+        (activeNavigation !== 'runs' || !layout.sidebarVisible || insightFromRail || experimentView)
+      ) {
+        openConfig();
+        return;
+      }
       setLayout(previous => ({
         ...previous,
         sidebarVisible: item.id !== activeNavigation || insightFromRail || experimentView || !previous.sidebarVisible,
@@ -802,7 +820,7 @@ export default function App(): JSX.Element {
     if (!target || changingWorkspace.current || runInFlight.current || savingFiles.current.size) {
       throw new Error(t.versionPage.busy);
     }
-    if (Object.keys(contents).some(isFileDirty)) throw new Error(t.versionPage.dirty);
+    if (hasDrafts) throw new Error(t.versionPage.dirty);
     changingWorkspace.current = true;
     setCheckingOut(true);
     try {
@@ -1024,13 +1042,49 @@ export default function App(): JSX.Element {
       missing: !draft,
       commit,
     });
-    setExperimentsFullWidth(false);
-    setActiveNavigation('runs');
-    setLayout(previous => ({ ...previous, sidebarVisible: true }));
+    openConfig();
   };
-  const startRun = async (): Promise<void> => {
+  const isolationRef = useRef<HTMLInputElement>(null);
+  const [gitWarning, setGitWarning] = useState<string>();
+  const gitRequest = useRef<symbol>();
+  const readGitWarning = useCallback(
+    async (id: string) => {
+      const version = await window.workbench.listVersions(id);
+      if (!version) return t.versionPage.noRepository;
+      if (version.changes.length) return t.evidence.uncommitted;
+      if (!version.commit) return t.versionPage.noCurrentCommit;
+    },
+    [t],
+  );
+  useEffect(() => {
+    setGitWarning(undefined);
+    if (!configuring || !exclusiveRun || !workspace || disconnected || checkingOut || hasDrafts) return;
+    const refresh = () => {
+      if (runInFlight.current) return;
+      const request = Symbol();
+      gitRequest.current = request;
+      // A failed background check is retried and reported when the user requests a review.
+      void readGitWarning(workspace.id).then(
+        warning => {
+          if (request === gitRequest.current) setGitWarning(warning);
+        },
+        () => {},
+      );
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => {
+      gitRequest.current = undefined;
+      window.removeEventListener('focus', refresh);
+    };
+  }, [configuring, exclusiveRun, workspace, disconnected, checkingOut, hasDrafts, readGitWarning]);
+  const reportIsolationConflict = (warning: string) => {
+    setGitWarning(warning);
+    reportError(warning, t.evidence.isolationBlocked, { label: t.openGit, run: openChanges });
+  };
+  const startRun = async (showReview?: () => void): Promise<void> => {
     if (!workspace) return;
-    if (changingWorkspace.current || runInFlight.current || disconnected || reviewRuns) return;
+    if (changingWorkspace.current || runInFlight.current || disconnected || reviewRuns || loadingSelection) return;
     if (replay && !exclusiveRun) {
       reportError(
         english ? 'Enable isolation or detach the source experiment.' : '请启用隔离工作区运行，或解除来源关联。',
@@ -1044,13 +1098,13 @@ export default function App(): JSX.Element {
       reportError(t.workflowFileRequired, t.runStartFailed);
       return;
     }
-    if (isolated && Object.keys(contents).some(isFileDirty)) {
+    if (isolated && hasDrafts) {
       reportError(t.evidence.unsaved, t.evidence.isolationBlocked);
       return;
     }
     const scope = generation.current;
     runInFlight.current = true;
-    setStartingRun(true);
+    if (!showReview) setStartingRun(true);
     let submitted = false;
     const create = async (input: Parameters<typeof client.createRun>[0]) => {
       if (replay?.commit) {
@@ -1064,6 +1118,14 @@ export default function App(): JSX.Element {
     };
     let created: Run;
     try {
+      if (showReview && isolated) {
+        const request = Symbol();
+        gitRequest.current = request;
+        const warning = await readGitWarning(workspace.id);
+        if (scope !== generation.current || request !== gitRequest.current) return;
+        if (warning) return reportIsolationConflict(warning);
+        setGitWarning(undefined);
+      }
       if (runtime === 'session') {
         if (!sessionPrompt.trim()) {
           reportError(english ? 'Enter a prompt to start the session.' : '会话模式需要填写提示词', t.runStartFailed);
@@ -1071,6 +1133,14 @@ export default function App(): JSX.Element {
         }
         if (!selectedModel) {
           reportError(sessionModelPlaceholder, t.runStartFailed);
+          return;
+        }
+        if (
+          sessionReviewerEnabled &&
+          sessionOptions.reviewer_provider_index !== undefined &&
+          (!reviewerModel || (thinkingMode && !reviewerThinkingMode))
+        ) {
+          reportError(t.reviewerSelectionUnavailable, t.runStartFailed);
           return;
         }
         const parsedMaxIterations = Number.parseInt(sessionMaxIterations, 10);
@@ -1084,6 +1154,7 @@ export default function App(): JSX.Element {
           reportError(t.reviewerThinkingBudgetInvalid, t.runStartFailed);
           return;
         }
+        if (showReview) return showReview();
         submitted = true;
         created = await create({
           workflowId: '',
@@ -1113,6 +1184,7 @@ export default function App(): JSX.Element {
           },
         });
       } else {
+        if (showReview) return showReview();
         const relativeProgram = programPath.startsWith(workspace.root + '/')
           ? programPath.slice(workspace.root.length + 1)
           : programPath;
@@ -1137,8 +1209,7 @@ export default function App(): JSX.Element {
     } catch (error) {
       if (scope === generation.current) {
         const message = errorMessage(error);
-        if (isolated && message.includes(EVIDENCE_DIRTY_WORKSPACE))
-          reportError(t.evidence.uncommitted, t.evidence.isolationBlocked);
+        if (isolated && message.includes(EVIDENCE_DIRTY_WORKSPACE)) reportIsolationConflict(t.evidence.uncommitted);
         else if (remote && submitted && message.includes('AXCOR_RUN_UNCERTAIN')) {
           setReviewRuns(true);
           reportError(remoteCopy.checkRuns, t.runStartFailed);
@@ -1210,7 +1281,6 @@ export default function App(): JSX.Element {
   const showSidebar = layout.sidebarVisible && !insightFromRail && !experimentView;
   useEffect(() => {
     if (!showSidebar || activeNavigation !== 'versions') requestChanges(0);
-    if (!showSidebar || activeNavigation !== 'runs') requestConfig(0);
   }, [showSidebar, activeNavigation]);
   const activeRail = settingsOpen
     ? 'settings'
@@ -1362,85 +1432,14 @@ export default function App(): JSX.Element {
     },
     runs: {
       body: (
-        <>
-          {replay && (
-            <div className="replay-notice">
-              <strong>
-                {english ? 'Based on' : '来源实验'} · {replay.origin.name}
-              </strong>
-              <p>{replay.commit?.slice(0, 12) ?? (english ? 'Current version' : '当前版本')}</p>
-              {replay.missing && (
-                <p>
-                  {english
-                    ? 'Check runtime and model. Re-enter prompts and variables.'
-                    : '请核对运行时和模型，补填缺失的提示词、变量与高级参数。'}
-                </p>
-              )}
-              <button type="button" className="secondary-button" onClick={() => setReplay(undefined)}>
-                {english ? 'Detach source' : '解除来源关联'}
-              </button>
-            </div>
-          )}
-          <RunsList
-            key={replay?.origin.id ?? monitoredRun?.id}
-            monitoring={!!monitoredRun && !replay}
-            configRequest={configRequest}
-            runs={runs}
-            selectedRunId={selectedRunId}
-            onSelectRun={id => openContentTab({ kind: 'run', resource: id })}
-            onRun={startRun}
-            runDisabled={!workspace || disconnected || startingRun || reviewRuns || checkingOut}
-            evidenceConfig={
-              workspace
-                ? {
-                    enabled: exclusiveRun,
-                    setEnabled: setExclusiveRun,
-                    pending: startingRun,
-                    labels: t.evidence,
-                  }
-                : undefined
-            }
-            runtime={runtime}
-            onRuntimeChange={setRuntime}
-            runLabel={runLabel}
-            onRunLabelChange={setRunLabel}
-            runProgramPath={runProgramPath}
-            defaultProgramPath={defaultProgramPath}
-            onRunProgramPathChange={setRunProgramPath}
-            graphVariables={graphVariables}
-            onGraphVariablesChange={setGraphVariables}
-            graphOptions={graphOptions}
-            onGraphOptionsChange={changeGraphOptions}
-            maxParallel={maxParallel}
-            onMaxParallelChange={setMaxParallel}
-            runPrompt={runPrompt}
-            onRunPromptChange={setRunPrompt}
-            sessionPrompt={sessionPrompt}
-            onSessionPromptChange={setSessionPrompt}
-            sessionRuntime={sessionRuntime}
-            onSessionRuntimeChange={changeSessionRuntime}
-            sessionModel={selectedModel?.model ?? ''}
-            sessionModels={sessionModelOptions}
-            sessionModelPlaceholder={sessionModelPlaceholder}
-            onSessionModelChange={
-              runtime === 'workflow'
-                ? model => setGraphModel(sessionModelOptions.find(option => option.model === model))
-                : setSessionModel
-            }
-            sessionSystemPrompt={sessionSystemPrompt}
-            onSessionSystemPromptChange={setSessionSystemPrompt}
-            sessionMaxIterations={sessionMaxIterations}
-            onSessionMaxIterationsChange={setSessionMaxIterations}
-            sessionReviewerEnabled={sessionReviewerEnabled}
-            onSessionReviewerEnabledChange={setSessionReviewerEnabled}
-            sessionOptions={sessionOptions}
-            onSessionOptionsChange={setSessionOptions}
-            reviewerModels={reviewerModels}
-            reviewerModel={reviewerModel}
-            reviewerThinkingMode={reviewerThinkingMode}
-            messages={t}
-          />
-        </>
+        <RunsList
+          configuring={configuring}
+          openConfig={openConfig}
+          runs={runs}
+          selectedRunId={selectedRunId}
+          onSelectRun={id => openContentTab({ kind: 'run', resource: id })}
+          messages={t}
+        />
       ),
     },
   };
@@ -1579,7 +1578,9 @@ export default function App(): JSX.Element {
                               ? (tab.record.executionEnvironment ? t.catalog.remote : t.catalog.personal) +
                                 ' · ' +
                                 tab.record.runId.slice(0, 12)
-                              : t.insight;
+                              : tab.kind === 'config'
+                                ? t.runConfig
+                                : t.insight;
               const title = tab.kind === 'file' ? tab.resource : run ? `${label} · ${run.id}` : label;
               const selected = key === activeTabKey;
               const dirty = tab.kind === 'file' && isFileDirty(tab.resource);
@@ -1614,6 +1615,86 @@ export default function App(): JSX.Element {
           </div>
         )}
         <div className="content-panels">
+          {configuring && (
+            <RunConfiguration
+              key={replay?.origin.id}
+              workspacePath={workspace?.root ?? ''}
+              replaySource={replay?.origin.name}
+              isolationRef={isolationRef}
+              isolationWarning={exclusiveRun ? (hasDrafts ? t.evidence.unsaved : gitWarning) : undefined}
+              openChanges={openChanges}
+              onRun={startRun}
+              runDisabled={!workspace || disconnected || startingRun || reviewRuns || checkingOut || loadingSelection}
+              evidenceConfig={
+                workspace
+                  ? {
+                      enabled: exclusiveRun,
+                      setEnabled: setExclusiveRun,
+                      pending: startingRun,
+                      labels: t.evidence,
+                    }
+                  : undefined
+              }
+              runtime={runtime}
+              onRuntimeChange={setRuntime}
+              runLabel={runLabel}
+              onRunLabelChange={setRunLabel}
+              runProgramPath={runProgramPath}
+              defaultProgramPath={defaultProgramPath}
+              onRunProgramPathChange={setRunProgramPath}
+              graphVariables={graphVariables}
+              onGraphVariablesChange={setGraphVariables}
+              graphOptions={graphOptions}
+              onGraphOptionsChange={changeGraphOptions}
+              maxParallel={maxParallel}
+              onMaxParallelChange={setMaxParallel}
+              runPrompt={runPrompt}
+              onRunPromptChange={setRunPrompt}
+              sessionPrompt={sessionPrompt}
+              onSessionPromptChange={setSessionPrompt}
+              sessionRuntime={sessionRuntime}
+              onSessionRuntimeChange={changeSessionRuntime}
+              sessionModel={selectedModel?.model ?? ''}
+              sessionModels={sessionModelOptions}
+              sessionModelPlaceholder={sessionModelPlaceholder}
+              onSessionModelChange={
+                runtime === 'workflow'
+                  ? model => setGraphModel(sessionModelOptions.find(option => option.model === model))
+                  : setSessionModel
+              }
+              sessionSystemPrompt={sessionSystemPrompt}
+              onSessionSystemPromptChange={setSessionSystemPrompt}
+              sessionMaxIterations={sessionMaxIterations}
+              onSessionMaxIterationsChange={setSessionMaxIterations}
+              sessionReviewerEnabled={sessionReviewerEnabled}
+              onSessionReviewerEnabledChange={setSessionReviewerEnabled}
+              sessionOptions={sessionOptions}
+              onSessionOptionsChange={setSessionOptions}
+              reviewerModels={reviewerModels}
+              reviewerModel={reviewerModel}
+              reviewerThinkingMode={reviewerThinkingMode}
+              messages={t}
+            >
+              {replay && (
+                <div className="replay-notice">
+                  <strong>
+                    {english ? 'Based on' : '来源实验'} · {replay.origin.name}
+                  </strong>
+                  <p>{replay.commit?.slice(0, 12) ?? (english ? 'Current version' : '当前版本')}</p>
+                  {replay.missing && (
+                    <p>
+                      {english
+                        ? 'Check runtime and model. Re-enter prompts and variables.'
+                        : '请核对运行时和模型，补填缺失的提示词、变量与高级参数。'}
+                    </p>
+                  )}
+                  <button type="button" className="secondary-button" onClick={() => setReplay(undefined)}>
+                    {english ? 'Detach source' : '解除来源关联'}
+                  </button>
+                </div>
+              )}
+            </RunConfiguration>
+          )}
           {contentTabs.some(tab => tab.kind === 'catalog') && (
             <section
               role="tabpanel"
@@ -1971,12 +2052,8 @@ export default function App(): JSX.Element {
             close={() => setAgentOpen(false)}
             openChanges={openChanges}
             openConfig={() => {
-              setInsightFromRail(false);
-              setLayout(previous => ({ ...previous, sidebarVisible: true }));
               setRuntime('workflow');
-              setExperimentsFullWidth(false);
-              setActiveNavigation('runs');
-              requestConfig(n => n + 1);
+              openConfig();
             }}
             openRun={openAgentRun}
             openRuns={() => {
@@ -2056,7 +2133,11 @@ export default function App(): JSX.Element {
         error={workbenchError}
         defaultTitle={t.errorDialogTitle}
         closeLabel={t.errorDialogClose}
-        onClose={dismissError}
+        onClose={() => {
+          if (workbenchError?.action?.run === openChanges && workbenchError.title === t.evidence.isolationBlocked)
+            isolationRef.current?.focus();
+          dismissError();
+        }}
       />
       {settingsOpen && (
         <SettingsModal

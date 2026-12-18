@@ -200,7 +200,13 @@ export interface Messages {
   settings: string;
   workspace: string;
   save: string;
-  runWorkflow: string;
+  reviewRun: string;
+  confirmRun: string;
+  openGit: string;
+  runSource: string;
+  runLocation: string;
+  currentWorkspace: string;
+  chooseProgram: string;
   runStartFailed: string;
   errorDialogTitle: string;
   errorDialogClose: string;
@@ -296,6 +302,7 @@ export interface Messages {
   reviewerModelsEmpty: string;
   reviewerThinkingAdaptive: string;
   reviewerThinkingOmitted: string;
+  reviewerSelectionUnavailable: string;
   reviewerThinkingBudgetInvalid: string;
   evaluator: string;
   reviewerModel: string;
@@ -705,6 +712,7 @@ export const messages: Record<LocaleId, Messages> = {
     reviewerModelsEmpty: '没有可用的 Reviewer 模型',
     reviewerThinkingAdaptive: '自适应',
     reviewerThinkingOmitted: '省略',
+    reviewerSelectionUnavailable: '所选 Reviewer 模型或思考模式已不可用。请在高级设置中重新选择，或关闭 Reviewer。',
     reviewerThinkingBudgetInvalid: 'Reviewer 思考预算必须是至少 1024 的整数。',
     evaluator: '评估器',
     reviewerModel: 'Reviewer 模型',
@@ -855,7 +863,13 @@ export const messages: Record<LocaleId, Messages> = {
     settings: '设置',
     workspace: '工作区',
     save: '保存',
-    runWorkflow: '运行工作流',
+    reviewRun: '核对运行配置',
+    confirmRun: '确认启动',
+    openGit: '前往 Git',
+    runSource: '重跑来源',
+    runLocation: '执行位置',
+    currentWorkspace: '当前工作区',
+    chooseProgram: '未选择运行文件',
     runStartFailed: '无法启动运行',
     errorDialogTitle: '操作失败',
     errorDialogClose: '关闭',
@@ -1231,6 +1245,7 @@ export const messages: Record<LocaleId, Messages> = {
     reviewerModelsEmpty: 'No reviewer models available',
     reviewerThinkingAdaptive: 'Adaptive',
     reviewerThinkingOmitted: 'Omitted',
+    reviewerSelectionUnavailable: 'Reviewer model or mode unavailable. Choose again in Advanced or disable Reviewer.',
     reviewerThinkingBudgetInvalid: 'Reviewer thinking budget must be an integer of at least 1024.',
     evaluator: 'Evaluator',
     reviewerModel: 'Reviewer model',
@@ -1381,7 +1396,13 @@ export const messages: Record<LocaleId, Messages> = {
     settings: 'Settings',
     workspace: 'Workspace',
     save: 'Save',
-    runWorkflow: 'Run workflow',
+    reviewRun: 'Review configuration',
+    confirmRun: 'Confirm start',
+    openGit: 'Open Git',
+    runSource: 'Based on',
+    runLocation: 'Run location',
+    currentWorkspace: 'Current workspace',
+    chooseProgram: 'No program selected',
     runStartFailed: 'Could not start run',
     errorDialogTitle: 'Operation failed',
     errorDialogClose: 'Close',

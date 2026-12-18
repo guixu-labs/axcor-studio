@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import http from 'node:http';
 import net, { type AddressInfo } from 'node:net';
 import path from 'node:path';
-import { launchWorkbench, workbenchPage } from './launch';
+import { confirmRun, launchWorkbench, workbenchPage } from './launch';
 
 test('opens an SSH workspace, saves and runs remotely, then reconnects with its draft and log cursor', async () => {
   test.setTimeout(90_000);
@@ -608,11 +608,11 @@ net.createServer(socket => {
     await expect(page.getByRole('tab', { name: 'workflow.yaml' })).toBeVisible();
     await page.getByRole('button', { name: '运行', exact: true }).click();
     const configuration = page.getByRole('button', { name: '运行配置', exact: true });
-    if ((await configuration.getAttribute('aria-expanded')) === 'false') await configuration.click();
+    await expect(configuration).toHaveAttribute('aria-expanded', 'true');
     const isolation = page.getByRole('checkbox', { name: '隔离工作区运行' });
     await isolation.check();
     await expect(page.getByRole('textbox', { name: /验收测试命令/ })).toHaveCount(0);
-    await page.getByRole('button', { name: '运行工作流' }).click();
+    await confirmRun(page);
     await expect(page.getByText('实验快照已保存', { exact: true })).toBeVisible();
     expect(isolated.program_ref).toBe(path.join(isolated.work_dir, 'workflow.yaml'));
     await expect.poll(() => workspaceGit('worktree', 'list')).not.toContain(isolated.work_dir);
@@ -624,9 +624,8 @@ net.createServer(socket => {
     });
     expect(record.test).toBeUndefined();
     expect(workspaceGit('show', record.snapshotTree + ':generated.txt')).toBe('generated');
-    if (!(await isolation.isVisible())) await configuration.click();
-    await isolation.uncheck();
     await configuration.click();
+    await isolation.uncheck();
     await page.getByRole('tab', { name: 'workflow.yaml' }).click();
     await workbench.click();
     await folder.click();
@@ -673,7 +672,7 @@ net.createServer(socket => {
     };
     await edit('name: saved before graph');
     await page.getByRole('button', { name: '运行', exact: true }).click();
-    await page.getByRole('button', { name: '运行工作流' }).click();
+    await confirmRun(page);
     await expect.poll(() => posts[0]).toMatchObject({ program_path: file, work_dir: workspace });
     expect(await readFile(file, 'utf8')).toBe('name: saved before graph');
     await expect(page.locator('.run-log-panel:visible')).toContainText('server-log');
@@ -683,7 +682,8 @@ net.createServer(socket => {
     await edit('name: unsaved draft');
     await writeFile(file, 'name: external edit');
     await notifyFileChange(['workflow.yaml'], false);
-    await page.getByRole('button', { name: '运行工作流' }).click();
+    await configuration.click();
+    await confirmRun(page);
     const startError = page.getByRole('dialog', { name: '无法启动运行' });
     await expect(startError).toHaveAccessibleDescription(/File changed on the server/);
     await startError.getByRole('button', { name: '关闭', exact: true }).click();
@@ -716,7 +716,7 @@ net.createServer(socket => {
     const disconnected = page.getByRole('dialog', { name: 'SSH 已断开', exact: true });
     await expect(disconnected).toHaveAccessibleDescription(/重新连接/);
     await disconnected.getByRole('button', { name: '关闭', exact: true }).click();
-    await expect(page.getByRole('button', { name: '运行工作流' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: '核对运行配置', exact: true })).toBeDisabled();
     await experiments.click();
     await expect(synced).toHaveText(syncTime!);
     await expect(page.getByText(/离线，仅显示/)).toBeVisible();
@@ -782,7 +782,7 @@ net.createServer(socket => {
     await page.getByLabel('运行时', { exact: true }).selectOption('session');
     await page.getByLabel('提示词', { exact: true }).fill('Run on the server');
     await page.getByLabel('模型', { exact: true }).selectOption('fixture-model');
-    await page.getByRole('button', { name: '运行工作流' }).click();
+    await confirmRun(page);
     await expect.poll(() => posts[1]).toMatchObject({ project_dir: workspace, prompt: 'Run on the server' });
     await expect(page.getByRole('tab', { name: 'Remote session' })).toBeVisible();
     await page.getByRole('button', { name: '保存实验', exact: true }).click();

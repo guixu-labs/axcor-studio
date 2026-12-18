@@ -52,7 +52,7 @@ test.describe('monaco editor', () => {
     await expect(window.locator('.view-lines', { hasText: 'New workflow' })).toBeVisible();
   });
 
-  test('keeps the editor visible while toggling sidebars', async () => {
+  test('preserves the editor draft while toggling the sidebar and run configuration', async () => {
     const tabs = window.locator('.app-content').getByRole('tablist', { name: '已打开的标签页' });
     await expect(tabs.getByRole('tab', { name: 'workflow.md' })).toHaveAttribute('aria-selected', 'true');
     await window.locator('.monaco-editor').click();
@@ -80,7 +80,9 @@ test.describe('monaco editor', () => {
     await expect(runsPanel).toBeHidden();
     await runs.click();
     await expect(runsPanel).toBeVisible();
-    await expect(tabs.getByRole('tab')).toHaveCount(1);
+    await expect(tabs.getByRole('tab')).toHaveCount(2);
+    await expect(tabs.getByRole('tab', { name: '运行配置' })).toHaveAttribute('aria-selected', 'true');
+    await tabs.getByRole('tab', { name: 'workflow.md' }).click();
     await expect(window.locator('.view-lines', { hasText: '# Preserved edit' })).toBeVisible();
     await window.getByRole('button', { name: '工作台', exact: true }).click();
     await expect(tabs.getByRole('tab', { name: 'workflow.md' })).toHaveAttribute('aria-selected', 'true');
