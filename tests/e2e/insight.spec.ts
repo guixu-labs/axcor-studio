@@ -465,6 +465,9 @@ exit 1
     page = await app.firstWindow();
     await expect(page.getByRole('button', { name: '连接远程工作区' })).toBeVisible();
     await expect(page.locator('.startup-services')).toHaveCount(0);
+    await expect
+      .poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()))
+      .toBe(true);
     const chooserHeight = await app.evaluate(
       ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentBounds().height,
     );
