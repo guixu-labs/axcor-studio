@@ -1,3 +1,4 @@
+import { MagnifyingGlass } from '@phosphor-icons/react';
 import { Children, useEffect, useState, useRef, useMemo, type ReactNode } from 'react';
 import type { Messages } from '../i18n';
 import type { Workspace } from '../../shared/workspace';
@@ -55,6 +56,7 @@ interface Props {
   workspace: Workspace;
   controls: ReactNode;
   refresh: ReactNode;
+  empty: ReactNode;
   onDeleted: (id: string) => void;
   open: (entry: CatalogEntry) => void;
   onCompare: (entries: CatalogEntry[]) => void;
@@ -167,6 +169,7 @@ export function ExperimentFilters({
   onCompare,
   controls,
   refresh,
+  empty,
   onDeleted,
 }: Props) {
   const report = useReportError();
@@ -400,6 +403,8 @@ export function ExperimentFilters({
     groups.set(row.groupKey, list);
   }
   const items = [...groups.values()];
+  const archivedOnly = !items.length && !!rows.length && rows.every(row => prefs.archived.includes(row.key));
+  const searchBox = useRef<HTMLInputElement>(null);
   const facets = (
     <div className="directory-facets">
       {Object.entries({
@@ -601,6 +606,7 @@ export function ExperimentFilters({
       <header className="directory-toolbar">
         <h2>{m.experiments}</h2>
         <input
+          ref={searchBox}
           type="search"
           aria-label={l.search}
           placeholder={l.search}
@@ -610,6 +616,7 @@ export function ExperimentFilters({
         {refresh}
         <button
           className="secondary-button"
+          disabled={!rows.length}
           aria-label={l.group}
           title={l.group}
           aria-pressed={group}
@@ -617,7 +624,12 @@ export function ExperimentFilters({
         >
           {t('分组', 'Group')}
         </button>
-        <button className="secondary-button" aria-pressed={trends} onClick={() => setTrends(!trends)}>
+        <button
+          className="secondary-button"
+          disabled={!rows.length}
+          aria-pressed={trends && !!rows.length}
+          onClick={() => setTrends(!trends)}
+        >
           {t('效果趋势', 'Trends')}
         </button>
         <details ref={columnSettings} className="directory-columns">
@@ -704,8 +716,29 @@ export function ExperimentFilters({
       )}
       <div className="directory-split">
         <div className="directory-table-area">
-          {!items.length ? (
-            <p className="sidebar-notice">{rows.length ? l.noMatch : l.empty}</p>
+          {!rows.length ? (
+            empty
+          ) : !items.length ? (
+            <div className="directory-empty">
+              <MagnifyingGlass size={30} aria-hidden />
+              <strong>
+                {archivedOnly && !search && !active.length
+                  ? t('所有实验均已归档', 'All experiments are archived')
+                  : l.noMatch}
+              </strong>
+              <button
+                className="secondary-button"
+                onClick={() => {
+                  setConditions({});
+                  setFilters({ ...filters, query: '', subset: archivedOnly ? 'archived' : 'active' });
+                  searchBox.current?.focus();
+                }}
+              >
+                {archivedOnly && !search && !active.length
+                  ? t('查看已归档实验', 'Show archived experiments')
+                  : t('清除条件', 'Clear all filters')}
+              </button>
+            </div>
           ) : (
             <div className="directory-scroll">
               <table aria-label={m.experiments}>
@@ -903,7 +936,7 @@ export function ExperimentFilters({
             </div>
           )}
         </div>
-        {trends && (
+        {trends && !!rows.length && (
           <ExperimentTrendDock
             storage={storage + ':trend-height'}
             close={() => setTrends(false)}
