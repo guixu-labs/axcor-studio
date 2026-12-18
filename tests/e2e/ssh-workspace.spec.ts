@@ -68,7 +68,10 @@ const { spawn } = require('node:child_process');
 const args = process.argv.slice(2);
 const state = readFileSync(${JSON.stringify(dockerState)}, 'utf8');
 if (state === 'missing') { console.error('docker: command not found'); process.exit(127); }
-if (state === 'denied') { console.error('permission denied connecting to the Docker daemon'); process.exit(1); }
+if (state === 'denied') {
+  console.error('permission denied connecting to the Docker daemon ' + '/var/run/docker.sock'.repeat(42));
+  process.exit(1);
+}
 if (args[0] === 'ps') {
   if (!args.includes('--no-trunc') || !args.includes('status=running')) process.exit(2);
   const otherHost = process.env.FIXTURE_HOST === 'lab';
@@ -420,6 +423,7 @@ net.createServer(socket => {
     app = await launch();
     const startup = await app.firstWindow();
     const remoteWindow = app.waitForEvent('window');
+    await expect(startup.getByText('连接 SSH 主机或 Docker 容器')).toBeVisible();
     await startup.getByRole('button', { name: '打开远程工作区' }).click();
     const form = await remoteWindow;
     await expect(form.getByRole('main', { name: '打开远程工作区' })).toBeVisible();
@@ -452,7 +456,12 @@ net.createServer(socket => {
     await expect(form.getByRole('button', { name: '连接', exact: true })).toBeInViewport();
     const configuredHosts = form.getByLabel('SSH 配置中的主机');
     await expect(configuredHosts.locator('option')).toHaveText(['选择已配置的主机', 'fixture']);
-    const hostInput = form.getByLabel('SSH 主机');
+    const manual = form.getByRole('button', { name: '手动输入' });
+    const preset = form.getByRole('button', { name: '已有配置' });
+    await expect(preset).toHaveAttribute('aria-pressed', 'true');
+    await manual.click();
+    await expect(configuredHosts).toHaveCount(0);
+    const hostInput = form.locator('input#remote-host');
     await hostInput.click();
     await expect(hostInput).toBeFocused();
     await form.keyboard.type('ubuntu@lab.example');
@@ -467,9 +476,15 @@ net.createServer(socket => {
     expect(updatedConfig).toContain('Host lab\n  HostName lab.example\n  User ubuntu\n  Port 2222');
     expect(updatedConfig.endsWith(originalSshConfig)).toBe(true);
     await configuredHosts.selectOption('fixture');
-    await expect(form.getByLabel('SSH 主机')).toHaveValue('fixture');
+    await expect(hostInput).toHaveCount(0);
+    await expect(form.locator('.remote-route')).toContainText('fixture');
     if (docker) {
-      await form.getByLabel('连接类型').selectOption('docker');
+      await form.getByRole('button', { name: 'Docker 容器', exact: true }).click();
+      await manual.click();
+      await form.getByLabel('SSH 宿主机').fill('ubuntu@server.example');
+      await expect(form.locator('.remote-route')).toContainText('ubuntu@server.example');
+      await preset.click();
+      await expect(configuredHosts).toHaveValue('fixture');
       await form.getByLabel('认证方式').selectOption('password');
       const passwordField = form.getByLabel('SSH 密码', { exact: true });
       const load = form.getByRole('button', { name: '加载容器', exact: true });
@@ -489,7 +504,13 @@ net.createServer(socket => {
       await expect(form.getByRole('alert')).toContainText('docker: command not found');
       await writeFile(dockerState, 'denied');
       await load.click();
-      await expect(form.getByRole('alert')).toContainText('permission denied');
+      const longError = form.getByRole('alert');
+      await expect(longError).toContainText('permission denied');
+      await expect(longError).not.toContainText(password);
+      expect(await longError.evaluate(e => e.scrollHeight > e.clientHeight && e.scrollWidth <= e.clientWidth)).toBe(
+        true,
+      );
+      await expect(load).toBeEnabled();
       await writeFile(dockerState, 'running');
       await load.click();
       await expect(container.locator('option').last()).toHaveText('dev-container · axcor/test:latest · aaaaaaaaaaaa');
@@ -507,9 +528,31 @@ net.createServer(socket => {
       await container.selectOption(containerId);
       await expect.poll(fitsWindow).toBe(true);
     }
+    if (!docker) {
+      await manual.click();
+      await hostInput.fill('fixture');
+    }
     await form.getByLabel(docker ? '容器内目录' : '远程目录').fill(docker ? workspace + '/missing' : workspace);
-    await form.getByLabel('远程 Insight 端口').fill(insightPort);
-    await form.getByLabel('Controller 端口').fill(controllerPort);
+    const advanced = form.locator('summary', { hasText: '高级设置' });
+    const controllerField = form.getByLabel('Controller 端口');
+    const insightField = form.getByLabel('远程 Insight 端口');
+    await expect(controllerField).toBeHidden();
+    await advanced.click();
+    await expect(controllerField).toHaveValue('18600');
+    await expect(insightField).toHaveValue('21025');
+    await controllerField.fill('65536');
+    await advanced.click();
+    await form.getByRole('button', { name: '连接', exact: true }).click();
+    await expect(controllerField).toBeFocused();
+    await expect(form.getByRole('alert')).toContainText('65535');
+    await controllerField.fill(controllerPort);
+    await insightField.fill(controllerPort);
+    await form.getByRole('button', { name: '连接', exact: true }).click();
+    await expect(insightField).toBeFocused();
+    await expect(form.getByRole('alert')).toContainText('不同');
+    await insightField.fill(insightPort);
+    await advanced.click();
+    await expect(advanced).toContainText('已修改服务端口');
     await submitRemoteWorkspace(form);
     const controllerRow = startup.locator('.startup-services li', { hasText: 'Workflow Controller' });
     const retry = controllerRow.getByRole('button', { name: '重试 Workflow Controller' });
@@ -818,9 +861,16 @@ net.createServer(socket => {
     const reopenedWindow = app.waitForEvent('window');
     await restart.getByRole('button', { name: '打开远程工作区' }).click();
     const reopenedForm = await reopenedWindow;
-    await expect(reopenedForm.getByLabel('SSH 主机')).toHaveValue('fixture');
+    await expect(reopenedForm.getByLabel('SSH 配置中的主机')).toHaveValue('fixture');
+    await expect(reopenedForm.getByLabel('Controller 端口')).toBeHidden();
+    await reopenedForm.locator('summary', { hasText: '高级设置' }).click();
+    await expect(reopenedForm.getByLabel('Controller 端口')).toHaveValue(controllerPort);
+    await expect(reopenedForm.getByLabel('远程 Insight 端口')).toHaveValue(insightPort);
     if (docker) {
-      await expect(reopenedForm.getByLabel('连接类型')).toHaveValue('docker');
+      await expect(reopenedForm.getByRole('button', { name: 'Docker 容器', exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
       const passwordField = reopenedForm.getByLabel('SSH 密码', { exact: true });
       await expect(passwordField).toHaveValue('');
       const saved = await reopenedForm.evaluate(() => localStorage.getItem('workbench.remoteWorkspace'));

@@ -1,3 +1,4 @@
+import { Cube, TerminalWindow } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_EXECUTION_BACKEND_PORT } from '../../shared/localServicePorts';
 import {
@@ -105,7 +106,13 @@ export function RemoteWorkspaceForm({ english, onConnect, onCancel }: Props): JS
   const [containerId, setContainerId] = useState(saved?.container?.id ?? '');
   const [loadingContainers, setLoadingContainers] = useState(false);
   const containerRequest = useRef(0);
-  const [host, setHost] = useState(saved?.host ?? '');
+  const [manual, setManual] = useState(false);
+  const [host, setHost] = useState('');
+  const [preset, setPreset] = useState('');
+  const [loadingHosts, setLoadingHosts] = useState(true);
+  const advanced = useRef<HTMLDetailsElement>(null);
+  const submitting = useRef(false);
+  const [invalid, setInvalid] = useState('');
   const [hosts, setHosts] = useState<string[]>([]);
   const [hostsError, setHostsError] = useState('');
   const [sshPort, setSshPort] = useState(saved?.sshPort?.toString() ?? '');
@@ -113,19 +120,43 @@ export function RemoteWorkspaceForm({ english, onConnect, onCancel }: Props): JS
   const [saving, setSaving] = useState(false);
   const [savedAlias, setSavedAlias] = useState('');
   const [root, setRoot] = useState(saved?.root ?? '');
-  const [port, setPort] = useState(saved?.controllerPort ?? Number(DEFAULT_EXECUTION_BACKEND_PORT));
-  const [insightPort, setInsightPort] = useState(saved?.insightPort ?? DEFAULT_REMOTE_INSIGHT_PORT);
+  const [port, setPort] = useState(saved?.controllerPort?.toString() ?? DEFAULT_EXECUTION_BACKEND_PORT);
+  const [insightPort, setInsightPort] = useState(String(saved?.insightPort ?? DEFAULT_REMOTE_INSIGHT_PORT));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const copy = remoteWorkspaceCopy(english);
-  const configuredHost = hosts.find(name => name.toLowerCase() === host.trim().toLowerCase());
-  const disabled = busy || saving;
+  const disabled = busy || saving || loadingHosts;
+  const changed = port !== DEFAULT_EXECUTION_BACKEND_PORT || insightPort !== String(DEFAULT_REMOTE_INSIGHT_PORT);
   const missingPassword = usePassword && !password;
   const selectedContainer = containers?.find(container => container.id === containerId);
   const target = {
-    host: configuredHost ?? host,
-    ...(!configuredHost && sshPort ? { sshPort: Number(sshPort) } : {}),
+    host: manual ? host.trim() : preset,
+    ...(manual && sshPort ? { sshPort: Number(sshPort) } : {}),
   };
+
+  const problem = (reason: unknown) => {
+    const message = reason instanceof Error ? reason.message : String(reason);
+    return password ? message.replaceAll(password, '••••') : message;
+  };
+
+  const checkPort = (name: string, value: string, label: string): boolean => {
+    const conflict = name === 'insight' && Number(port) === Number(insightPort);
+    if (!conflict && /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 65535) return true;
+    if (name !== 'ssh' && advanced.current) advanced.current.open = true;
+    setInvalid(name);
+    document.getElementById('remote-' + name)?.focus();
+    setError(
+      conflict
+        ? english
+          ? 'Controller and Insight require different ports.'
+          : 'Controller 和 Insight 需要使用不同的端口。'
+        : english
+          ? label + ' must be between 1 and 65535.'
+          : label + ' 请输入 1 到 65535 之间的整数。',
+    );
+    return false;
+  };
+  const validHostPort = () => !manual || !sshPort || checkPort('ssh', sshPort, copy.sshPort);
 
   const resetContainers = (clearSelection = true): void => {
     containerRequest.current += 1;
@@ -136,6 +167,7 @@ export function RemoteWorkspaceForm({ english, onConnect, onCancel }: Props): JS
   };
 
   const loadContainers = async (): Promise<void> => {
+    if (!validHostPort()) return;
     const request = ++containerRequest.current;
     setLoadingContainers(true);
     setContainers(undefined);
@@ -144,7 +176,7 @@ export function RemoteWorkspaceForm({ english, onConnect, onCancel }: Props): JS
       const result = await window.workbench.listDockerContainers(target, usePassword ? password : undefined);
       if (request === containerRequest.current) setContainers(result);
     } catch (reason) {
-      if (request === containerRequest.current) setError(reason instanceof Error ? reason.message : String(reason));
+      if (request === containerRequest.current) setError(problem(reason));
     } finally {
       if (request === containerRequest.current) setLoadingContainers(false);
     }
@@ -155,28 +187,38 @@ export function RemoteWorkspaceForm({ english, onConnect, onCancel }: Props): JS
     void window.workbench
       .listSshHosts()
       .then(result => {
-        if (active) setHosts(previous => [...new Set([...result, ...previous])]);
+        if (!active) return;
+        setHosts(result);
+        const match = !saved?.sshPort && result.find(name => name.toLowerCase() === saved?.host.toLowerCase());
+        setManual(!result.length || Boolean(saved && !match));
+        if (match) setPreset(match);
+        else setHost(saved?.host ?? '');
       })
       .catch(reason => {
-        if (active) setHostsError(reason instanceof Error ? reason.message : String(reason));
+        if (!active) return;
+        setManual(true);
+        setHost(saved?.host ?? '');
+        setHostsError(reason instanceof Error ? reason.message : String(reason));
+      })
+      .finally(() => {
+        if (active) setLoadingHosts(false);
       });
     return () => {
       active = false;
       containerRequest.current += 1;
     };
-  }, []);
+  }, [saved]);
 
-  const changeHost = (value: string): void => {
-    setHost(value);
+  const clearHostState = (): void => {
     setPassword('');
-    setSshPort('');
+    setInvalid('');
     setAlias('');
     setSavedAlias('');
     resetContainers();
   };
 
   const saveHost = async (): Promise<void> => {
-    if (disabled) return;
+    if (disabled || !validHostPort()) return;
     setSaving(true);
     setError('');
     try {
@@ -185,13 +227,17 @@ export function RemoteWorkspaceForm({ english, onConnect, onCancel }: Props): JS
         destination: host,
         ...(sshPort ? { port: Number(sshPort) } : {}),
       });
-      changeHost(name);
+      clearHostState();
+      setManual(false);
+      setPreset(name);
+      setHost('');
+      setSshPort('');
       setHosts(previous =>
         [...previous, name].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })),
       );
       setSavedAlias(name);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      setError(problem(reason));
     } finally {
       setSaving(false);
     }
@@ -200,9 +246,23 @@ export function RemoteWorkspaceForm({ english, onConnect, onCancel }: Props): JS
   return (
     <form
       className="remote-workspace-form"
+      autoComplete="off"
+      noValidate
+      onChange={() => {
+        setInvalid('');
+        setError('');
+      }}
       onSubmit={event => {
         event.preventDefault();
-        if (disabled || missingPassword || (docker && !selectedContainer)) return;
+        if (submitting.current || disabled || missingPassword || (docker && !selectedContainer)) return;
+        if (
+          !event.currentTarget.reportValidity() ||
+          !validHostPort() ||
+          !checkPort('controller', port, copy.port) ||
+          !checkPort('insight', insightPort, copy.insightPort)
+        )
+          return;
+        submitting.current = true;
         setBusy(true);
         setError('');
         void onConnect(
@@ -210,96 +270,131 @@ export function RemoteWorkspaceForm({ english, onConnect, onCancel }: Props): JS
             ...target,
             ...(usePassword ? { authentication: 'password' as const } : {}),
             root,
-            controllerPort: port,
-            insightPort,
+            controllerPort: Number(port),
+            insightPort: Number(insightPort),
             ...(docker && selectedContainer
               ? { container: { id: selectedContainer.id, name: selectedContainer.name } }
               : {}),
           },
           usePassword ? password : undefined,
         )
-          .catch(reason => setError(reason instanceof Error ? reason.message : String(reason)))
-          .finally(() => setBusy(false));
+          .catch(reason => setError(problem(reason)))
+          .finally(() => {
+            submitting.current = false;
+            setBusy(false);
+          });
       }}
     >
-      <label>
-        {copy.target}
-        <select
-          aria-label={copy.target}
-          value={docker ? 'docker' : 'ssh'}
-          disabled={disabled}
-          onChange={event => {
-            setDocker(event.currentTarget.value === 'docker');
-            resetContainers();
-          }}
-        >
-          <option value="ssh">{copy.hostTarget}</option>
-          <option value="docker">{copy.containerTarget}</option>
-        </select>
-      </label>
-      <label>
-        {copy.hosts}
-        <select
-          value={configuredHost ?? ''}
-          disabled={disabled || !hosts.length}
-          onChange={event => changeHost(event.currentTarget.value)}
-        >
-          <option value="">{hosts.length ? copy.chooseHost : copy.noHosts}</option>
-          {hosts.map(name => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="remote-types" role="group" aria-label={copy.target}>
+        {[false, true].map(container => (
+          <button
+            key={String(container)}
+            type="button"
+            aria-pressed={docker === container}
+            disabled={disabled}
+            onClick={() => {
+              if (docker === container) return;
+              setDocker(container);
+              resetContainers();
+            }}
+          >
+            {container ? <Cube /> : <TerminalWindow />}
+            {container ? copy.containerTarget : copy.hostTarget}
+          </button>
+        ))}
+      </div>
+      <div className="remote-host">
+        <div className="remote-source">
+          <label htmlFor="remote-host">{docker ? (english ? 'SSH server' : 'SSH 宿主机') : copy.host}</label>
+          <div role="group" aria-label={english ? 'Host source' : '主机来源'}>
+            {[false, true].map(input => (
+              <button
+                key={String(input)}
+                type="button"
+                aria-pressed={manual === input}
+                disabled={disabled || (!input && !hosts.length)}
+                onClick={() => {
+                  if (manual === input) return;
+                  setManual(input);
+                  clearHostState();
+                }}
+              >
+                {input ? (english ? 'Manual' : '手动输入') : english ? 'SSH config' : '已有配置'}
+              </button>
+            ))}
+          </div>
+        </div>
+        {manual ? (
+          <div className="remote-address">
+            <input
+              id="remote-host"
+              required
+              value={host}
+              placeholder="user@server.example"
+              spellCheck={false}
+              disabled={disabled}
+              onChange={event => {
+                setHost(event.currentTarget.value);
+                clearHostState();
+              }}
+            />
+            <input
+              aria-label={copy.sshPort}
+              id="remote-ssh"
+              aria-invalid={invalid === 'ssh'}
+              inputMode="numeric"
+              value={sshPort}
+              title={copy.sshPortDefault}
+              placeholder={copy.sshPort}
+              disabled={disabled}
+              onChange={event => {
+                setSshPort(event.currentTarget.value);
+                setPassword('');
+                resetContainers();
+              }}
+            />
+          </div>
+        ) : (
+          <select
+            aria-label={copy.hosts}
+            id="remote-host"
+            required
+            value={preset}
+            disabled={disabled || !hosts.length}
+            onChange={event => {
+              setPreset(event.currentTarget.value);
+              clearHostState();
+            }}
+          >
+            <option value="">{loadingHosts ? copy.loadingContainers : copy.chooseHost}</option>
+            {hosts.map(name => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
       {hostsError && (
         <p role="status">
           {copy.readHostsFailed} · {hostsError}
         </p>
       )}
-      <label>
-        {copy.host}
-        <input
-          required
-          value={host}
-          placeholder="user@server.example"
-          disabled={disabled}
-          onChange={event => changeHost(event.currentTarget.value)}
-        />
-      </label>
-      {!configuredHost && (
-        <label>
-          {copy.sshPort}
-          <input
-            type="number"
-            min="1"
-            max="65535"
-            value={sshPort}
-            placeholder={copy.sshPortDefault}
-            disabled={disabled}
-            onChange={event => {
-              setSshPort(event.currentTarget.value);
-              setPassword('');
-              resetContainers();
-            }}
-          />
-        </label>
-      )}
-      {!configuredHost && host.trim() && (
+      {manual && host.trim() && (
         <details className="ssh-save-host">
           <summary>{copy.saveHost}</summary>
-          <label>
-            {copy.alias}
+          <div className="remote-container-select">
             <input
+              aria-label={copy.alias}
               value={alias}
-              placeholder="dev-server"
+              placeholder={copy.alias}
               disabled={disabled}
               onChange={event => setAlias(event.currentTarget.value)}
             />
-          </label>
-          <button type="button" disabled={disabled || !alias.trim()} onClick={() => void saveHost()}>
-            {copy.saveHost}
-          </button>
+            <button type="button" disabled={disabled || !alias.trim()} onClick={() => void saveHost()}>
+              {copy.saveHost}
+            </button>
+          </div>
         </details>
       )}
       {savedAlias && (
@@ -381,38 +476,59 @@ export function RemoteWorkspaceForm({ english, onConnect, onCancel }: Props): JS
           onChange={event => setRoot(event.currentTarget.value)}
         />
       </label>
-      <div className="remote-service-ports">
-        <label>
-          {copy.port}
-          <input
-            required
-            type="number"
-            min="1"
-            max="65535"
-            value={port}
-            disabled={disabled}
-            onChange={event => setPort(Number(event.currentTarget.value))}
-          />
-        </label>
-        <label>
-          {copy.insightPort}
-          <input
-            required
-            type="number"
-            min="1"
-            max="65535"
-            value={insightPort}
-            disabled={disabled}
-            onChange={event => setInsightPort(Number(event.currentTarget.value))}
-          />
-        </label>
+      <details className="remote-advanced" ref={advanced}>
+        <summary>
+          {english ? 'Advanced' : '高级设置'}{' '}
+          <small>
+            {changed ? (english ? 'Custom service ports' : '已修改服务端口') : english ? 'Service ports' : '服务端口'}
+          </small>
+        </summary>
+        <div className="remote-service-ports">
+          <label>
+            {copy.port}
+            <input
+              id="remote-controller"
+              inputMode="numeric"
+              value={port}
+              disabled={disabled}
+              aria-invalid={invalid === 'controller'}
+              onChange={event => setPort(event.currentTarget.value)}
+            />
+          </label>
+          <label>
+            {copy.insightPort}
+            <input
+              id="remote-insight"
+              inputMode="numeric"
+              value={insightPort}
+              disabled={disabled}
+              aria-invalid={invalid === 'insight'}
+              onChange={event => setInsightPort(event.currentTarget.value)}
+            />
+          </label>
+        </div>
+      </details>
+      {error && (
+        <p role="alert" tabIndex={0}>
+          {error}
+        </p>
+      )}
+      <div className="remote-route" aria-label={english ? 'Connection target' : '连接目标'}>
+        {docker ? <Cube /> : <TerminalWindow />}
+        <span>
+          {target.host || (english ? 'Choose a host' : '等待选择主机')}
+          {manual && sshPort && ':' + sshPort}
+          {docker && ' / ' + (selectedContainer?.name || copy.chooseContainer)}
+        </span>
       </div>
-      {error && <p role="alert">{error}</p>}
       <div className="workbench-dialog-actions">
         <button type="button" disabled={disabled} onClick={onCancel}>
           {copy.cancel}
         </button>
-        <button type="submit" disabled={disabled || missingPassword || (docker && !selectedContainer)}>
+        <button
+          type="submit"
+          disabled={disabled || !target.host || missingPassword || (docker && !selectedContainer)}
+        >
           {busy ? copy.connecting : copy.connect}
         </button>
       </div>
