@@ -1326,6 +1326,9 @@ export default function App(): JSX.Element {
   const sidebarEntry = navigationSchema.find(entry => entry.id === activeNavigation);
   const showPanel = showSidebar && activeNavigation !== 'runs';
   const project = workspace?.root.split(/[\\/]/).filter(Boolean).at(-1) ?? t.workspace;
+  const yamlFiles = tree
+    .filter(entry => entry.type === 'file' && /\.ya?ml$/i.test(entry.path))
+    .map(entry => entry.path);
   const showFiles = (onlyWorkflows: boolean) => {
     setHome(false);
     setWorkflows(onlyWorkflows);
@@ -1699,6 +1702,17 @@ export default function App(): JSX.Element {
             <RunConfiguration
               key={replay?.origin.id}
               workspacePath={workspace?.root ?? ''}
+              workflowFiles={yamlFiles}
+              english={english}
+              onBack={
+                contentTabs.some(tab => tabKey(tab) === activeTab.returnTo)
+                  ? () => closeContentTab(activeTab)
+                  : undefined
+              }
+              onOpenFile={path => {
+                const root = (workspace?.root ?? '') + '/';
+                void selectFile(path.startsWith(root) ? path.slice(root.length) : path);
+              }}
               replaySource={replay?.origin.name}
               isolationRef={isolationRef}
               isolationWarning={exclusiveRun ? (hasDrafts ? t.evidence.unsaved : gitWarning) : undefined}

@@ -448,7 +448,8 @@ test.describe('run configuration', () => {
     await label.fill('draft-check');
     await expect(window.locator('.runs-panel').getByRole('listbox')).toBeVisible();
     await expect(target.locator('strong')).toHaveText('workflow.yaml');
-    await expect(target).toContainText(file);
+    await expect(target).toHaveAttribute('title', file);
+    await expect(setup.locator('.cfg-path')).toContainText(file);
     // macOS CI can clamp native window sizes to the display's available work area.
     for (const [width, height] of [
       [1280, 800],
@@ -1217,7 +1218,7 @@ test.describe('run configuration', () => {
     test(`saves ordinary ${runtime} only on demand and reopens without a file snapshot`, async () => {
       await window.getByRole('button', { name: '运行配置', exact: true }).click();
       if (runtime === 'session') {
-        await window.getByLabel('运行时', { exact: true }).selectOption('session');
+        await window.getByRole('tab', { name: 'Workflow Controller Session', exact: true }).click();
         await window.getByLabel('提示词', { exact: true }).fill('普通调试');
         await window.getByLabel('模型', { exact: true }).selectOption('claude-sonnet-4-6');
       } else {
@@ -1301,8 +1302,8 @@ test.describe('run configuration', () => {
       'placeholder',
       path.join(workspaceDir, 'workflow.yaml'),
     );
-    await expect(window.getByLabel('运行时', { exact: true }).locator('option:checked')).toHaveText('Graph');
     await window.getByLabel('运行名称').fill('release-check');
+    await window.getByText('工作流参数', { exact: true }).click();
     await window.getByRole('button', { name: '添加变量' }).click();
     const rows = window.locator('.run-param-row');
     await rows.first().getByPlaceholder('键').fill('dataset');
@@ -1312,9 +1313,10 @@ test.describe('run configuration', () => {
     await window.getByLabel('Agent 运行时', { exact: true }).selectOption('opencode');
     await window.getByLabel('模型', { exact: true }).selectOption('glm-4.7');
     await window.getByLabel('系统提示词').fill('保持输出简洁');
+    await window.getByText('执行策略', { exact: true }).click();
     await window.getByLabel('最大迭代').fill('3');
+    await window.locator('.cfg-groups summary').filter({ hasText: 'Reviewer' }).click();
     await window.getByLabel('Reviewer', { exact: true }).selectOption('false');
-    await window.getByText('高级参数', { exact: true }).click();
     await window.getByLabel('评估器', { exact: true }).fill('max_iteration');
     await confirmRun(window);
     await expect(window.getByRole('option', { name: /release-check/ })).toBeVisible();
@@ -1507,7 +1509,7 @@ test.describe('run configuration', () => {
     const nativeWindow = await app.browserWindow(window);
     await nativeWindow.evaluate(current => current.setSize(1024, 640));
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
-    await window.getByLabel('运行时', { exact: true }).selectOption('session');
+    await window.getByRole('tab', { name: 'Workflow Controller Session', exact: true }).click();
     await window.getByLabel('提示词', { exact: true }).fill('采集两轮会话的最终证据');
     await window.getByLabel('模型', { exact: true }).selectOption('claude-sonnet-4-6');
     await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
@@ -1554,7 +1556,7 @@ test.describe('run configuration', () => {
   test('starts a session with cpx and advanced agent options in a compact window', async () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 640));
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
-    await window.getByLabel('运行时', { exact: true }).selectOption('session');
+    await window.getByRole('tab', { name: 'Workflow Controller Session', exact: true }).click();
     await window.getByLabel('提示词', { exact: true }).fill('整理当前项目结构');
     const agentRuntime = window.getByLabel('Agent 运行时');
     const model = window.getByLabel('模型', { exact: true });
@@ -1572,8 +1574,10 @@ test.describe('run configuration', () => {
     await expect(model).toHaveValue('');
     await expect(run).toBeDisabled();
     await model.selectOption('glm-4.7');
+    await window.getByText('高级选项', { exact: true }).click();
     await window.getByLabel('通过 cpx 捕获').selectOption('cpx');
-    await window.getByText('高级设置', { exact: true }).click();
+    await window.getByText('执行策略', { exact: true }).click();
+    await window.locator('.cfg-groups summary').filter({ hasText: 'Reviewer' }).click();
     await window.getByLabel('系统提示词').fill('保持简洁');
     await window.getByLabel('评估器').selectOption('max_iteration');
     await window.getByLabel('最大迭代').fill('20');
@@ -1589,7 +1593,7 @@ test.describe('run configuration', () => {
     await thinkingMode.selectOption('enabled');
     await budget.fill('4096');
     await window.getByLabel('Reviewer 目标').fill('校验输出结构');
-    await window.getByText('高级设置', { exact: true }).click();
+    await window.locator('.cfg-groups summary').filter({ hasText: 'Reviewer' }).click();
     await expect(budget).toBeHidden();
     const reopen = async () => {
       await window.getByRole('button', { name: '关闭 运行配置' }).click();

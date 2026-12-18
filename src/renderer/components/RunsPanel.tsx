@@ -4,60 +4,27 @@ import type { GraphRunParams, ReviewerThinkingMode, RuntimeId, SessionStartOptio
 import { RUNTIMES } from '../../shared/protocol';
 import type { Messages } from '../i18n';
 
-export interface RunsPanelMessages {
-  runs: string;
-  reviewRun: string;
-  confirmRun: string;
-  openGit: string;
-  runSource: string;
-  runLocation: string;
-  currentWorkspace: string;
-  chooseProgram: string;
-  cancel: string;
-  workspace: string;
-  noRuns: string;
-  runToSeeEvents: string;
-  runConfig: string;
-  runtime: string;
-  runLabel: string;
-  runLabelPlaceholder: string;
-  runProgramPath: string;
-  graphDefault: string;
-  graphReviewer: string;
-  enabled: string;
-  disabled: string;
-  graphAdvanced: string;
-  cliWrapper: string;
-  cpxCapture: string;
-  sessionAdvanced: string;
-  sessionDefault: string;
-  reviewerModelsEmpty: string;
-  sessionModelsLoading: string;
-  sessionModelsUnavailable: string;
-  reviewerThinkingAdaptive: string;
-  reviewerThinkingOmitted: string;
-  evaluator: string;
-  reviewerModel: string;
-  reviewerProviderIndex: string;
-  reviewerTaskGoal: string;
-  reviewerThinking: string;
-  reviewerThinkingBudget: string;
-  modelPinned: string;
-  graphVariables: string;
-  addGraphVariable: string;
-  paramKeyPlaceholder: string;
-  paramValuePlaceholder: string;
-  maxParallel: string;
-  removeGraphVariable: string;
-  agentRuntime: string;
-  sessionPrompt: string;
-  sessionModel: string;
-  sessionSystemPrompt: string;
-  sessionMaxIterations: string;
-  sessionReviewerEnabled: string;
-  prompt: string;
-  promptPlaceholder: string;
-}
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  BracketsCurly,
+  CaretDown,
+  CaretRight,
+  Checks,
+  FolderOpen,
+  GitBranch,
+  Info,
+  PencilSimple,
+  Play,
+  Plus,
+  SlidersHorizontal,
+  TerminalWindow,
+  Trash,
+  TreeStructure,
+  X,
+  type Icon,
+} from '@phosphor-icons/react';
+import './run-configuration.css';
 
 export interface GraphVariableRow {
   key: string;
@@ -124,11 +91,50 @@ interface RunConfigurationProps {
   reviewerModels: SessionModelOption[] | 'loading' | 'unavailable';
   reviewerModel?: SessionModelOption;
   reviewerThinkingMode?: ReviewerThinkingMode;
-  messages: RunsPanelMessages;
+  messages: Messages;
+  onProviders?: () => void;
+  onBack?: () => void;
+  onOpenFile?: (path: string) => void;
+  workflowFiles?: string[];
+  english?: boolean;
+}
+
+function Group({
+  icon: Mark,
+  title,
+  hint,
+  children,
+}: {
+  icon: Icon;
+  title: string;
+  hint: string;
+  children: ReactNode;
+}) {
+  return (
+    <details
+      onToggle={event => {
+        const el = event.currentTarget;
+        if (el.open && el.matches(':focus-within')) el.scrollIntoView({ block: 'nearest' });
+      }}
+    >
+      <summary>
+        <CaretRight className="angle" />
+        <Mark />
+        <span>{title}</span>
+        <small title={hint}>{hint}</small>
+      </summary>
+      <div className="cfg-grid">{children}</div>
+    </details>
+  );
 }
 
 export function RunConfiguration({
   workspacePath,
+  onProviders,
+  onBack,
+  onOpenFile,
+  workflowFiles = [],
+  english = false,
   isolationWarning,
   isolationRef,
   openChanges,
@@ -189,14 +195,68 @@ export function RunConfiguration({
   };
   const graph = runtime === 'workflow';
   const programPath = runProgramPath.trim() || defaultProgramPath;
-  const agent = AGENT_RUNTIME_OPTIONS.find(item => item.id === sessionRuntime)?.label ?? sessionRuntime;
-  const target = graph ? programPath.split(/[\\/]/).pop() || messages.chooseProgram : agent;
+
+  const target = graph ? programPath.split(/[\\/]/).pop() || messages.chooseProgram : 'Controller Session';
   const fullPath =
     !workspacePath || !programPath || /^(?:[a-z]:)?[\\/]/i.test(programPath)
       ? programPath
       : workspacePath.replace(/[\\/]$/, '') + '/' + programPath;
   const detail = graph ? fullPath : sessionModel || sessionModelPlaceholder;
 
+  const pathField = useRef<HTMLInputElement>(null);
+  const filesId = useId();
+  const modeId = useId();
+  const hintId = useId();
+  const project = workspacePath.split(/[\\/]/).filter(Boolean).at(-1) || messages.workspace;
+  const inherited = graph ? messages.graphDefault : messages.sessionDefault;
+  const agentRuntime = graph ? graphOptions.runtime : sessionRuntime;
+  const agent = AGENT_RUNTIME_OPTIONS.find(item => item.id === agentRuntime)?.label ?? agentRuntime ?? inherited;
+  const variableCount = graphVariables.filter(row => row.key.trim()).length;
+  const variableSummary = variableCount
+    ? variableCount + (english ? ' variables' : ' 个变量')
+    : english
+      ? 'No variables'
+      : '未添加变量';
+  const parallelSummary = maxParallel
+    ? messages.maxParallel + ' ' + maxParallel
+    : english
+      ? 'Default parallelism'
+      : '默认并行数';
+  const reviewer = graph ? graphOptions.reviewer_enabled : sessionReviewerEnabled;
+  const reviewerHint =
+    reviewer === undefined
+      ? inherited
+      : reviewer
+        ? (graph ? graphOptions.reviewer_model : reviewerModel?.model) || messages.enabled
+        : messages.disabled;
+  const iterations = graph ? graphOptions.max_iterations : sessionMaxIterations;
+  const evaluator = graph ? graphOptions.evaluator : sessionOptions.evaluator;
+  const wrapper = graph ? graphOptions.cli_wrapper : sessionOptions.cli_wrapper;
+  const setGraph = (values: GraphRunParams) => onGraphOptionsChange({ ...graphOptions, ...values });
+  const graphText = (label: string, key: 'reviewer_model' | 'reviewer_task_goal' | 'evaluator' | 'cli_wrapper') => (
+    <label>
+      {label}
+      <input
+        value={graphOptions[key] ?? ''}
+        placeholder={inherited}
+        onChange={event => setGraph({ [key]: event.target.value || undefined })}
+      />
+    </label>
+  );
+  const graphToggle = (label: string, key: 'reviewer_enabled' | 'reviewer_thinking_enabled' | 'model_pinned') => (
+    <label>
+      {label}
+      <select
+        aria-label={label}
+        value={String(graphOptions[key] ?? '')}
+        onChange={event => setGraph({ [key]: event.target.value ? event.target.value === 'true' : undefined })}
+      >
+        <option value="">{inherited}</option>
+        <option value="true">{messages.enabled}</option>
+        <option value="false">{messages.disabled}</option>
+      </select>
+    </label>
+  );
   return (
     <section
       className="run-setup"
@@ -208,391 +268,291 @@ export function RunConfiguration({
         if (!event.repeat && !confirmDialog.current?.open && !isolationHelpDialog.current?.open) review();
       }}
     >
-      <div className="run-setup-scroll">
-        <div className="run-setup-inner">
-          <h2>{messages.runConfig}</h2>
+      <div className="cfg-scroll" key={runtime}>
+        <div className="cfg-inner">
+          <div className="cfg-header">
+            <h2>{messages.runConfig}</h2>
+            {onBack && (
+              <button type="button" onClick={onBack}>
+                <ArrowLeft />
+                {english ? 'Back' : '返回'}
+              </button>
+            )}
+          </div>
           {children}
-          <div className="run-config">
-            <label className="run-config-field">
-              <span className="run-config-title">{messages.runtime}</span>
-              <select
-                className="run-config-select"
-                autoFocus
-                value={runtime}
-                aria-label={messages.runtime}
-                onChange={event => onRuntimeChange(event.target.value as RuntimeId)}
+          <div className="cfg-modes" role="tablist" aria-label={messages.runtime}>
+            {RUNTIMES.map(({ id, label }) => (
+              <button
+                type="button"
+                key={id}
+                role="tab"
+                aria-selected={runtime === id}
+                tabIndex={runtime === id ? 0 : -1}
+                aria-controls={modeId}
+                id={modeId + id}
+                onClick={() => onRuntimeChange(id)}
+                onKeyDown={event => {
+                  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+                  event.preventDefault();
+                  const first = event.key === 'Home' || (event.key !== 'End' && !graph);
+                  const next = first ? 'workflow' : 'session';
+                  onRuntimeChange(next);
+                  requestAnimationFrame(() => document.getElementById(modeId + next)?.focus());
+                }}
               >
-                {RUNTIMES.map(item => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {runtime === 'workflow' && (
+                {id === 'workflow' ? <TreeStructure /> : <TerminalWindow />}
+                {label}
+              </button>
+            ))}
+          </div>
+          <div role="tabpanel" id={modeId} aria-labelledby={modeId + runtime}>
+            {graph ? (
               <>
-                <label className="run-config-field">
-                  <span className="run-config-title">{messages.runProgramPath}</span>
-                  <input
-                    className="run-config-input"
-                    type="text"
-                    value={runProgramPath}
-                    placeholder={defaultProgramPath}
-                    aria-label={messages.runProgramPath}
-                    onChange={event => onRunProgramPathChange(event.target.value)}
-                    onKeyDown={event => {
-                      if (event.key === 'Tab' && !event.shiftKey && !event.currentTarget.value && defaultProgramPath)
-                        onRunProgramPathChange(defaultProgramPath);
+                <div className="cfg-grid">
+                  <label>
+                    {english ? 'Workflow file' : '工作流文件'}
+                    <div className="cfg-filename">
+                      <input
+                        ref={pathField}
+                        type="text"
+                        list={filesId}
+                        value={runProgramPath}
+                        placeholder={defaultProgramPath}
+                        title={fullPath}
+                        aria-label={messages.runProgramPath}
+                        onChange={event => onRunProgramPathChange(event.target.value)}
+                        onKeyDown={event => {
+                          if (
+                            event.key === 'Tab' &&
+                            !event.shiftKey &&
+                            !event.currentTarget.value &&
+                            defaultProgramPath
+                          )
+                            onRunProgramPathChange(defaultProgramPath);
+                        }}
+                      />
+                      <span aria-hidden="true">
+                        {programPath ? target : english ? 'Select YAML file' : '选择 YAML 文件'}
+                      </span>
+                      {!!workflowFiles.length && <CaretDown aria-hidden="true" />}
+                      <datalist id={filesId}>
+                        {workflowFiles.map(path => (
+                          <option key={path} value={path} />
+                        ))}
+                      </datalist>
+                    </div>
+                  </label>
+                  <label>
+                    {messages.runLabel}
+                    <input
+                      value={runLabel}
+                      placeholder={programPath ? target : messages.runLabelPlaceholder}
+                      onChange={event => onRunLabelChange(event.target.value)}
+                    />
+                  </label>
+                </div>
+                <div className="cfg-path">
+                  <button
+                    type="button"
+                    title={fullPath}
+                    onClick={() => {
+                      pathField.current?.focus();
+                      pathField.current?.select();
                     }}
-                  />
-                </label>
-                <label className="run-config-field">
-                  <span className="run-config-title">{messages.runLabel}</span>
-                  <input
-                    className="run-config-input"
-                    type="text"
-                    value={runLabel}
-                    placeholder={messages.runLabelPlaceholder}
-                    aria-label={messages.runLabel}
-                    onChange={event => onRunLabelChange(event.target.value)}
-                  />
-                </label>
-                <label className="run-config-field">
-                  <span className="run-config-title">{messages.maxParallel}</span>
-                  <input
-                    className="run-config-input"
-                    type="number"
-                    min={1}
-                    value={maxParallel}
-                    aria-label={messages.maxParallel}
-                    onChange={event => onMaxParallelChange(event.target.value)}
-                  />
-                </label>
-                <div className="run-config-field">
-                  <div className="run-params-heading">
-                    <span className="run-config-title">{messages.graphVariables}</span>
-                    <button
-                      className="icon-button run-param-add"
-                      type="button"
-                      aria-label={messages.addGraphVariable}
-                      title={messages.addGraphVariable}
-                      onClick={() => onGraphVariablesChange([...graphVariables, { key: '', value: '' }])}
-                    >
-                      +
+                  >
+                    <span>{fullPath || (english ? 'Enter a path' : '输入工作流路径')}</span>
+                    <PencilSimple />
+                  </button>
+                  {onOpenFile && (
+                    <button type="button" disabled={!programPath} onClick={() => onOpenFile(programPath)}>
+                      {english ? 'Open file' : '打开文件'}
                     </button>
-                  </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <p>
+                {english
+                  ? 'Start a standalone session with a workspace provider.'
+                  : '启动独立会话，使用当前工作区的 Controller 模型供应商。'}
+              </p>
+            )}
+            <div className="cfg-grid">
+              <label>
+                {messages.agentRuntime}
+                <select
+                  value={agentRuntime ?? ''}
+                  aria-label={messages.agentRuntime}
+                  onChange={event =>
+                    graph
+                      ? setGraph({ runtime: event.target.value || undefined })
+                      : onSessionRuntimeChange(event.target.value)
+                  }
+                >
+                  {graph && <option value="">{inherited}</option>}
+                  {AGENT_RUNTIME_OPTIONS.map(item => (
+                    <option key={item.id} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div>
+                <div className="cfg-model">
+                  <label htmlFor={modeId + 'model'}>{messages.sessionModel}</label>
+                  {onProviders && (
+                    <button type="button" onClick={onProviders}>
+                      {english ? 'Providers' : '模型供应商'}
+                      <ArrowUpRight />
+                    </button>
+                  )}
+                </div>
+                <select
+                  id={modeId + 'model'}
+                  value={sessionModel}
+                  disabled={!agentRuntime || (!graph && !sessionModels.length)}
+                  onChange={event => onSessionModelChange(event.target.value)}
+                >
+                  <option value="" disabled={!graph} hidden={!graph && !!sessionModels.length}>
+                    {graph ? inherited : sessionModelPlaceholder}
+                  </option>
+                  {sessionModels.map(option => (
+                    <option key={option.model} value={option.model}>
+                      {option.model}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="cfg-grid cfg-prompts">
+              <label>
+                {graph ? (english ? 'Prompt (optional)' : '提示词（可选）') : messages.sessionPrompt}
+                <textarea
+                  aria-label={graph ? messages.prompt : messages.sessionPrompt}
+                  placeholder={
+                    graph
+                      ? english
+                        ? 'Extra instructions…'
+                        : '补充本次运行要求…'
+                      : english
+                        ? 'Describe your task'
+                        : '描述本次会话的任务'
+                  }
+                  value={graph ? runPrompt : sessionPrompt}
+                  onChange={event =>
+                    graph ? onRunPromptChange(event.target.value) : onSessionPromptChange(event.target.value)
+                  }
+                />
+              </label>
+              <label>
+                {messages.sessionSystemPrompt}
+                <textarea
+                  value={graph ? (graphOptions.system_prompt ?? '') : sessionSystemPrompt}
+                  placeholder={inherited}
+                  onChange={event =>
+                    graph
+                      ? setGraph({ system_prompt: event.target.value || undefined })
+                      : onSessionSystemPromptChange(event.target.value)
+                  }
+                />
+              </label>
+            </div>
+            <div className="cfg-groups">
+              {graph && (
+                <Group
+                  title={english ? 'Workflow parameters' : '工作流参数'}
+                  icon={BracketsCurly}
+                  hint={variableSummary + ' · ' + parallelSummary}
+                >
                   {graphVariables.map((row, index) => (
                     <div className="run-param-row" key={index}>
-                      <input
-                        className="run-config-input"
-                        type="text"
-                        value={row.key}
-                        placeholder={messages.paramKeyPlaceholder}
-                        aria-label={messages.paramKeyPlaceholder}
-                        onChange={event =>
-                          onGraphVariablesChange(
-                            graphVariables.map((item, itemIndex) =>
-                              itemIndex === index ? { ...item, key: event.target.value } : item,
-                            ),
-                          )
-                        }
-                      />
-                      <input
-                        className="run-config-input"
-                        type="text"
-                        value={row.value}
-                        placeholder={messages.paramValuePlaceholder}
-                        aria-label={messages.paramValuePlaceholder}
-                        onChange={event =>
-                          onGraphVariablesChange(
-                            graphVariables.map((item, itemIndex) =>
-                              itemIndex === index ? { ...item, value: event.target.value } : item,
-                            ),
-                          )
-                        }
-                      />
+                      {(['key', 'value'] as const).map(field => (
+                        <label key={field}>
+                          {field === 'key' ? (english ? 'Variable' : '变量名') : english ? 'Value' : '变量值'}
+                          <input
+                            value={row[field]}
+                            placeholder={
+                              field === 'key' ? messages.paramKeyPlaceholder : messages.paramValuePlaceholder
+                            }
+                            onChange={event =>
+                              onGraphVariablesChange(
+                                graphVariables.map((item, i) =>
+                                  i === index ? { ...item, [field]: event.target.value } : item,
+                                ),
+                              )
+                            }
+                          />
+                        </label>
+                      ))}
                       <button
-                        className="run-param-remove"
                         type="button"
                         aria-label={messages.removeGraphVariable}
-                        onClick={() =>
-                          onGraphVariablesChange(graphVariables.filter((_item, itemIndex) => itemIndex !== index))
-                        }
+                        onClick={() => onGraphVariablesChange(graphVariables.filter((_, i) => i !== index))}
                       >
-                        ×
+                        <Trash />
                       </button>
                     </div>
                   ))}
-                </div>
-                <label className="run-config-field">
-                  <span className="run-config-title">{messages.prompt}</span>
-                  <textarea
-                    className="run-config-input run-config-textarea"
-                    rows={3}
-                    value={runPrompt}
-                    placeholder={messages.promptPlaceholder}
-                    aria-label={messages.prompt}
-                    onChange={event => onRunPromptChange(event.target.value)}
-                  />
-                </label>
-                <label className="run-config-field">
-                  <span className="run-config-title">{messages.agentRuntime}</span>
-                  <select
-                    className="run-config-select"
-                    aria-label={messages.agentRuntime}
-                    value={graphOptions.runtime ?? ''}
-                    onChange={event =>
-                      onGraphOptionsChange({ ...graphOptions, runtime: event.target.value || undefined })
-                    }
+                  <button
+                    type="button"
+                    onClick={() => onGraphVariablesChange([...graphVariables, { key: '', value: '' }])}
                   >
-                    <option value="">{messages.graphDefault}</option>
-                    {AGENT_RUNTIME_OPTIONS.map(item => (
-                      <option key={item.id} value={item.id}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {graphOptions.runtime && (
-                  <label className="run-config-field">
-                    <span className="run-config-title">{messages.sessionModel}</span>
-                    <select
-                      className="run-config-select"
-                      aria-label={messages.sessionModel}
-                      value={sessionModel}
-                      onChange={event => onSessionModelChange(event.target.value)}
-                    >
-                      <option value="">{messages.graphDefault}</option>
-                      {sessionModels.map(option => (
-                        <option key={option.model} value={option.model}>
-                          {option.model}
-                        </option>
-                      ))}
-                    </select>
+                    <Plus />
+                    {messages.addGraphVariable}
+                  </button>
+                  <label>
+                    {messages.maxParallel}
+                    <input
+                      type="number"
+                      min="1"
+                      value={maxParallel}
+                      placeholder={inherited}
+                      onChange={event => onMaxParallelChange(event.target.value)}
+                    />
                   </label>
-                )}
-                <label className="run-config-field">
-                  <span className="run-config-title">{messages.sessionSystemPrompt}</span>
-                  <textarea
-                    className="run-config-input run-config-textarea"
-                    rows={3}
-                    value={graphOptions.system_prompt ?? ''}
-                    onChange={event =>
-                      onGraphOptionsChange({ ...graphOptions, system_prompt: event.target.value || undefined })
-                    }
-                  />
-                </label>
-                <label className="run-config-field">
-                  <span className="run-config-title">{messages.sessionMaxIterations}</span>
-                  <input
-                    className="run-config-input"
-                    type="number"
-                    min={1}
-                    value={graphOptions.max_iterations ?? ''}
-                    onChange={event =>
-                      onGraphOptionsChange({
-                        ...graphOptions,
-                        max_iterations: event.target.valueAsNumber || undefined,
-                      })
-                    }
-                  />
-                </label>
-                <label className="run-config-field">
-                  <span className="run-config-title">{messages.graphReviewer}</span>
-                  <select
-                    className="run-config-select"
-                    aria-label={messages.graphReviewer}
-                    value={graphOptions.reviewer_enabled === undefined ? '' : String(graphOptions.reviewer_enabled)}
-                    onChange={event => {
-                      const value = event.target.value;
-                      onGraphOptionsChange({
-                        ...graphOptions,
-                        reviewer_enabled: value === '' ? undefined : value === 'true',
-                      });
-                    }}
-                  >
-                    <option value="">{messages.graphDefault}</option>
-                    <option value="true">{messages.enabled}</option>
-                    <option value="false">{messages.disabled}</option>
-                  </select>
-                </label>
-                <details>
-                  <summary className="run-config-title">{messages.graphAdvanced}</summary>
-                  <div className="run-advanced-fields">
-                    {(
-                      [
-                        ['cli_wrapper', messages.cliWrapper],
-                        ['evaluator', messages.evaluator],
-                        ['reviewer_model', messages.reviewerModel],
-                        ['reviewer_task_goal', messages.reviewerTaskGoal],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <label className="run-config-field" key={key}>
-                        <span className="run-config-title">{label}</span>
-                        <input
-                          className="run-config-input"
-                          type="text"
-                          value={graphOptions[key] ?? ''}
-                          onChange={event =>
-                            onGraphOptionsChange({ ...graphOptions, [key]: event.target.value || undefined })
-                          }
-                        />
-                      </label>
-                    ))}
+                </Group>
+              )}
+              <Group title="Reviewer" icon={Checks} hint={reviewerHint}>
+                {graph ? (
+                  <>
+                    {graphToggle(messages.graphReviewer, 'reviewer_enabled')}
+                    {graphText(messages.reviewerModel, 'reviewer_model')}
+                    {graphText(messages.reviewerTaskGoal, 'reviewer_task_goal')}
+                    {graphToggle(messages.reviewerThinking, 'reviewer_thinking_enabled')}
                     {(
                       [
                         ['reviewer_provider_index', messages.reviewerProviderIndex],
                         ['reviewer_thinking_budget_tokens', messages.reviewerThinkingBudget],
                       ] as const
                     ).map(([key, label]) => (
-                      <label className="run-config-field" key={key}>
-                        <span className="run-config-title">{label}</span>
+                      <label key={key}>
+                        {label}
                         <input
-                          className="run-config-input"
                           type="number"
                           min={0}
+                          placeholder={inherited}
                           value={graphOptions[key] ?? ''}
-                          onChange={event => {
-                            const value = event.target.valueAsNumber;
-                            onGraphOptionsChange({ ...graphOptions, [key]: Number.isNaN(value) ? undefined : value });
-                          }}
+                          onChange={event =>
+                            setGraph({ [key]: event.target.value === '' ? undefined : event.target.valueAsNumber })
+                          }
                         />
                       </label>
                     ))}
-                    {(
-                      [
-                        ['reviewer_thinking_enabled', messages.reviewerThinking],
-                        ['model_pinned', messages.modelPinned],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <label className="run-config-field" key={key}>
-                        <span className="run-config-title">{label}</span>
-                        <select
-                          className="run-config-select"
-                          aria-label={label}
-                          value={String(graphOptions[key] ?? '')}
-                          onChange={event => {
-                            const value = event.target.value;
-                            onGraphOptionsChange({
-                              ...graphOptions,
-                              [key]: value === '' ? undefined : value === 'true',
-                            });
-                          }}
-                        >
-                          <option value="">{messages.graphDefault}</option>
-                          <option value="true">{messages.enabled}</option>
-                          <option value="false">{messages.disabled}</option>
-                        </select>
-                      </label>
-                    ))}
-                  </div>
-                </details>
-              </>
-            )}
-            {runtime === 'session' && (
-              <>
-                <label className="run-config-field">
-                  <span className="run-config-title">{messages.sessionPrompt}</span>
-                  <textarea
-                    className="run-config-input run-config-textarea"
-                    rows={4}
-                    value={sessionPrompt}
-                    aria-label={messages.sessionPrompt}
-                    onChange={event => onSessionPromptChange(event.target.value)}
-                  />
-                </label>
-                <label className="run-config-field">
-                  <span className="run-config-title">{messages.agentRuntime}</span>
-                  <select
-                    className="run-config-select"
-                    value={sessionRuntime}
-                    aria-label={messages.agentRuntime}
-                    onChange={event => onSessionRuntimeChange(event.target.value)}
-                  >
-                    {AGENT_RUNTIME_OPTIONS.map(item => (
-                      <option key={item.id} value={item.id}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="run-config-field">
-                  <span className="run-config-title">{messages.sessionModel}</span>
-                  <select
-                    className="run-config-select"
-                    value={sessionModel}
-                    aria-label={messages.sessionModel}
-                    disabled={!sessionModels.length}
-                    onChange={event => onSessionModelChange(event.target.value)}
-                  >
-                    <option value="" disabled hidden={sessionModels.length > 0}>
-                      {sessionModelPlaceholder}
-                    </option>
-                    {sessionModels.map(option => (
-                      <option key={option.model} value={option.model}>
-                        {option.model}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {supportsCpx(sessionRuntime) && (
-                  <label className="run-config-field">
-                    <span className="run-config-title">{messages.cpxCapture}</span>
-                    <select
-                      className="run-config-select"
-                      aria-label={messages.cpxCapture}
-                      value={sessionOptions.cli_wrapper ?? 'default'}
-                      onChange={event => {
-                        const value = event.target.value;
-                        onSessionOptionsChange({
-                          ...sessionOptions,
-                          cli_wrapper: value === 'default' ? undefined : value === 'cpx' ? 'cpx' : '',
-                        });
-                      }}
-                    >
-                      <option value="default">{messages.sessionDefault}</option>
-                      <option value="cpx">{messages.enabled}</option>
-                      <option value="">{messages.disabled}</option>
-                    </select>
-                  </label>
-                )}
-                <details>
-                  <summary className="run-config-title">{messages.sessionAdvanced}</summary>
-                  <div className="run-advanced-fields">
-                    <label className="run-config-field">
-                      <span className="run-config-title">{messages.sessionSystemPrompt}</span>
-                      <textarea
-                        className="run-config-input run-config-textarea"
-                        rows={3}
-                        value={sessionSystemPrompt}
-                        aria-label={messages.sessionSystemPrompt}
-                        onChange={event => onSessionSystemPromptChange(event.target.value)}
-                      />
-                    </label>
-                    <label className="run-config-field">
-                      <span className="run-config-title">{messages.sessionMaxIterations}</span>
-                      <input
-                        className="run-config-input"
-                        type="number"
-                        min={1}
-                        value={sessionMaxIterations}
-                        aria-label={messages.sessionMaxIterations}
-                        onChange={event => onSessionMaxIterationsChange(event.target.value)}
-                      />
-                    </label>
-                    <label className="run-config-field run-config-check">
+                  </>
+                ) : (
+                  <>
+                    <label className="cfg-check">
                       <input
                         type="checkbox"
                         checked={sessionReviewerEnabled}
                         aria-label={messages.sessionReviewerEnabled}
                         onChange={event => onSessionReviewerEnabledChange(event.target.checked)}
                       />
-                      <span className="run-config-title">{messages.sessionReviewerEnabled}</span>
+                      <span>{messages.sessionReviewerEnabled}</span>
                     </label>
-                    <label className="run-config-field">
-                      <span className="run-config-title">{messages.reviewerModel}</span>
+                    <label>
+                      <span>{messages.reviewerModel}</span>
                       <select
-                        className="run-config-select"
                         aria-label={messages.reviewerModel}
                         disabled={!sessionReviewerEnabled || !Array.isArray(reviewerModels) || !reviewerModels.length}
                         value={reviewerModel?.providerIndex ?? ''}
@@ -621,10 +581,9 @@ export function RunConfiguration({
                           ))}
                       </select>
                     </label>
-                    <label className="run-config-field">
-                      <span className="run-config-title">{messages.reviewerThinking}</span>
+                    <label>
+                      <span>{messages.reviewerThinking}</span>
                       <select
-                        className="run-config-select"
                         aria-label={messages.reviewerThinking}
                         disabled={!sessionReviewerEnabled || !thinkingModes.length}
                         value={reviewerThinkingMode ?? ''}
@@ -643,10 +602,9 @@ export function RunConfiguration({
                         ))}
                       </select>
                     </label>
-                    <label className="run-config-field">
-                      <span className="run-config-title">{messages.reviewerThinkingBudget}</span>
+                    <label>
+                      <span>{messages.reviewerThinkingBudget}</span>
                       <input
-                        className="run-config-input"
                         type="number"
                         min={1024}
                         placeholder={messages.sessionDefault}
@@ -661,28 +619,9 @@ export function RunConfiguration({
                         }
                       />
                     </label>
-                    <label className="run-config-field">
-                      <span className="run-config-title">{messages.evaluator}</span>
-                      <select
-                        className="run-config-select"
-                        aria-label={messages.evaluator}
-                        value={sessionOptions.evaluator ?? ''}
-                        onChange={event =>
-                          onSessionOptionsChange({ ...sessionOptions, evaluator: event.target.value || undefined })
-                        }
-                      >
-                        <option value="">{messages.sessionDefault}</option>
-                        {['passthrough', 'always_complete', 'feedback', 'max_iteration'].map(evaluator => (
-                          <option key={evaluator} value={evaluator}>
-                            {evaluator}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="run-config-field">
-                      <span className="run-config-title">{messages.reviewerTaskGoal}</span>
+                    <label>
+                      <span>{messages.reviewerTaskGoal}</span>
                       <textarea
-                        className="run-config-input run-config-textarea"
                         rows={3}
                         disabled={!sessionReviewerEnabled}
                         value={sessionOptions.reviewer_task_goal ?? ''}
@@ -691,100 +630,224 @@ export function RunConfiguration({
                         }
                       />
                     </label>
-                  </div>
-                </details>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-      {isolationWarning && (
-        <div className="run-isolation-warning" role="status">
-          <span>{isolationWarning}</span>
-          {isolationWarning !== evidenceConfig?.labels.unsaved && (
-            <button className="secondary-button" type="button" onClick={openChanges}>
-              {messages.openGit}
-            </button>
-          )}
-        </div>
-      )}
-      <div className="run-dock">
-        <div className="run-target" title={detail}>
-          <strong>{target}</strong>
-          <span>{detail}</span>
-        </div>
-        {evidenceConfig && (
-          <div className="run-config run-evidence-config">
-            <div className="run-evidence-option">
-              <label className="run-config-field run-config-check">
-                <input
-                  type="checkbox"
-                  ref={isolationRef}
-                  checked={evidenceConfig.enabled}
-                  disabled={evidenceConfig.pending}
-                  onChange={event => evidenceConfig.setEnabled(event.target.checked)}
-                />
-                <span className="run-config-title">{evidenceConfig.labels.isolatedRun}</span>
-              </label>
-              <button
-                className="secondary-button run-evidence-help-button"
-                type="button"
-                aria-label={evidenceConfig.labels.isolationHelp}
-                aria-haspopup="dialog"
-                onClick={() => isolationHelpDialog.current?.showModal()}
+                  </>
+                )}
+              </Group>
+              <Group
+                title={english ? 'Execution strategy' : '执行策略'}
+                icon={SlidersHorizontal}
+                hint={
+                  [
+                    evaluator,
+                    iterations && messages.sessionMaxIterations + ' ' + iterations,
+                    graph && graphOptions.model_pinned !== undefined && messages.modelPinned,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || inherited
+                }
               >
-                ?
-              </button>
+                {graph ? (
+                  graphText(messages.evaluator, 'evaluator')
+                ) : (
+                  <label>
+                    <span>{messages.evaluator}</span>
+                    <select
+                      aria-label={messages.evaluator}
+                      value={sessionOptions.evaluator ?? ''}
+                      onChange={event =>
+                        onSessionOptionsChange({ ...sessionOptions, evaluator: event.target.value || undefined })
+                      }
+                    >
+                      <option value="">{messages.sessionDefault}</option>
+                      {['passthrough', 'always_complete', 'feedback', 'max_iteration'].map(evaluator => (
+                        <option key={evaluator} value={evaluator}>
+                          {evaluator}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <label>
+                  {messages.sessionMaxIterations}
+                  <input
+                    type="number"
+                    min={1}
+                    placeholder={inherited}
+                    value={iterations ?? ''}
+                    onChange={event =>
+                      graph
+                        ? setGraph({ max_iterations: event.target.valueAsNumber || undefined })
+                        : onSessionMaxIterationsChange(event.target.value)
+                    }
+                  />
+                </label>
+                {graph && graphToggle(messages.modelPinned, 'model_pinned')}
+              </Group>
+              {(graph || supportsCpx(sessionRuntime)) && (
+                <Group
+                  title={english ? 'Advanced' : '高级选项'}
+                  icon={TerminalWindow}
+                  hint={
+                    (graph ? messages.cliWrapper : messages.cpxCapture) +
+                    ' · ' +
+                    (wrapper === undefined
+                      ? inherited
+                      : graph
+                        ? english
+                          ? 'Configured'
+                          : '已填写'
+                        : wrapper
+                          ? messages.enabled
+                          : messages.disabled)
+                  }
+                >
+                  {graph ? (
+                    graphText(messages.cliWrapper, 'cli_wrapper')
+                  ) : (
+                    <label>
+                      <span>{messages.cpxCapture}</span>
+                      <select
+                        aria-label={messages.cpxCapture}
+                        value={sessionOptions.cli_wrapper ?? 'default'}
+                        onChange={event => {
+                          const value = event.target.value;
+                          onSessionOptionsChange({
+                            ...sessionOptions,
+                            cli_wrapper: value === 'default' ? undefined : value === 'cpx' ? 'cpx' : '',
+                          });
+                        }}
+                      >
+                        <option value="default">{messages.sessionDefault}</option>
+                        <option value="cpx">{messages.enabled}</option>
+                        <option value="">{messages.disabled}</option>
+                      </select>
+                    </label>
+                  )}
+                </Group>
+              )}
             </div>
-            <dialog className="workbench-dialog" ref={isolationHelpDialog} aria-labelledby={isolationHelpId}>
-              <h2 id={isolationHelpId}>{evidenceConfig.labels.isolationHelp}</h2>
-              <ul className="run-evidence-help">
-                <li>{evidenceConfig.labels.isolationDirectory}</li>
-                <li>{evidenceConfig.labels.isolationPaths}</li>
-                <li>{evidenceConfig.labels.isolationSource}</li>
-                <li>{evidenceConfig.labels.isolationLimit}</li>
-                {runtime === 'workflow' && <li>{evidenceConfig.labels.isolationGraph}</li>}
-                <li>{evidenceConfig.labels.isolationOutput}</li>
-              </ul>
-              <form className="workbench-dialog-actions" method="dialog">
-                <button className="secondary-button" type="submit">
-                  {evidenceConfig.labels.isolationHelpClose}
-                </button>
-              </form>
-            </dialog>
           </div>
-        )}
-        <button
-          className="run-action"
-          type="button"
-          disabled={disabled}
-          aria-label={messages.reviewRun}
-          aria-haspopup="dialog"
-          aria-keyshortcuts="Control+Enter Meta+Enter"
-          onClick={review}
-        >
-          <span>{messages.reviewRun}</span>
-          <b aria-hidden="true">{navigator.platform.startsWith('Mac') ? '⌘ ↵' : 'Ctrl ↵'}</b>
-        </button>
+        </div>
       </div>
-      <dialog className="workbench-dialog run-confirm" ref={confirmDialog} aria-label={messages.confirmRun}>
-        <h2>{messages.confirmRun}</h2>
-        <dl>
-          <dt>{messages.runtime}</dt>
-          <dd>{RUNTIMES.find(item => item.id === runtime)?.label}</dd>
-          <dt>{graph ? messages.runProgramPath : messages.agentRuntime}</dt>
-          <dd>{graph ? fullPath : agent + ' · ' + sessionModel}</dd>
-          <dt>{messages.workspace}</dt>
-          <dd>{workspacePath}</dd>
-          <dt>{messages.runLocation}</dt>
-          <dd>{evidenceConfig?.enabled ? evidenceConfig.labels.isolatedRun : messages.currentWorkspace}</dd>
-          {replaySource && (
+      <div className="run-dock">
+        <div className="cfg-inner">
+          {evidenceConfig && (
             <>
-              <dt>{messages.runSource}</dt>
-              <dd>{replaySource}</dd>
+              <div className="cfg-isolation">
+                <label className="cfg-check">
+                  <input
+                    type="checkbox"
+                    ref={isolationRef}
+                    checked={evidenceConfig.enabled}
+                    aria-describedby={hintId}
+                    disabled={evidenceConfig.pending}
+                    onChange={event => evidenceConfig.setEnabled(event.target.checked)}
+                  />
+                  {evidenceConfig.labels.isolatedRun}
+                </label>
+                <button
+                  type="button"
+                  aria-label={evidenceConfig.labels.isolationHelp}
+                  aria-haspopup="dialog"
+                  onClick={() => isolationHelpDialog.current?.showModal()}
+                >
+                  <Info />
+                </button>
+              </div>
+              <p id={hintId} role="status" className={isolationWarning ? 'cfg-warning' : undefined}>
+                {isolationWarning ||
+                  (evidenceConfig.enabled
+                    ? english
+                      ? 'Use a clean checkout and save an experiment automatically.'
+                      : '从已提交版本创建独立工作树，结束后自动保存实验。'
+                    : english
+                      ? 'Use the current workspace and save an experiment manually.'
+                      : '使用当前工作区已保存的文件，结束后可手动保存实验。')}
+                {isolationWarning && isolationWarning !== evidenceConfig.labels.unsaved && (
+                  <button type="button" onClick={openChanges}>
+                    {messages.openGit}
+                  </button>
+                )}
+              </p>
+              <dialog className="workbench-dialog" ref={isolationHelpDialog} aria-labelledby={isolationHelpId}>
+                <h2 id={isolationHelpId}>{evidenceConfig.labels.isolationHelp}</h2>
+                <ul className="run-evidence-help">
+                  <li>{evidenceConfig.labels.isolationDirectory}</li>
+                  <li>{evidenceConfig.labels.isolationPaths}</li>
+                  <li>{evidenceConfig.labels.isolationSource}</li>
+                  <li>{evidenceConfig.labels.isolationLimit}</li>
+                  {runtime === 'workflow' && <li>{evidenceConfig.labels.isolationGraph}</li>}
+                  <li>{evidenceConfig.labels.isolationOutput}</li>
+                </ul>
+                <form className="workbench-dialog-actions" method="dialog">
+                  <button className="secondary-button" type="submit">
+                    {evidenceConfig.labels.isolationHelpClose}
+                  </button>
+                </form>
+              </dialog>
             </>
           )}
-        </dl>
+          <div className="cfg-end">
+            <div className="run-target" title={detail}>
+              {evidenceConfig?.enabled ? <GitBranch /> : <FolderOpen />}
+              <div>
+                <strong>{target}</strong>
+                <span>
+                  {graph ? project : agent + ' · ' + detail} ·{' '}
+                  {evidenceConfig?.enabled ? 'HEAD' : messages.currentWorkspace}
+                </span>
+              </div>
+            </div>
+            <button
+              className="run-action"
+              type="button"
+              disabled={disabled}
+              aria-label={messages.reviewRun}
+              aria-haspopup="dialog"
+              aria-keyshortcuts="Control+Enter Meta+Enter"
+              title="⌘ / Ctrl + Enter"
+              onClick={review}
+            >
+              <Play weight="fill" />
+              {messages.reviewRun}
+            </button>
+          </div>
+        </div>
+      </div>
+      <dialog className="workbench-dialog run-confirm" ref={confirmDialog} aria-label={messages.confirmRun}>
+        <div className="cfg-header">
+          <h2>{messages.confirmRun}</h2>
+          <button type="button" aria-label={messages.errorDialogClose} onClick={() => confirmDialog.current?.close()}>
+            <X />
+          </button>
+        </div>
+        <p>{graph ? fullPath : RUNTIMES.find(item => item.id === runtime)?.label}</p>
+        <div className="cfg-summary">
+          {replaySource && (
+            <div>
+              {messages.runSource} · {replaySource}
+            </div>
+          )}
+          <div>
+            {messages.workspace} · {workspacePath}
+          </div>
+          <div>
+            {messages.runLocation} ·{' '}
+            {evidenceConfig?.enabled ? evidenceConfig.labels.isolatedRun : messages.currentWorkspace}
+          </div>
+          <div>
+            {agent}
+            {sessionModel && ' · ' + sessionModel}
+          </div>
+          <div>Reviewer · {reviewerHint}</div>
+        </div>
+        {graph && !evidenceConfig?.enabled && (
+          <p>
+            {english
+              ? 'Unsaved edits to this workflow will be saved before launch.'
+              : '若工作流文件有未保存的修改，启动前会先保存该文件。'}
+          </p>
+        )}
         <div className="workbench-dialog-actions">
           <button className="secondary-button" type="button" onClick={() => confirmDialog.current?.close()}>
             {messages.cancel}
