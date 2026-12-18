@@ -217,10 +217,6 @@
 }
 .nav-foot .icon-button {
   flex: none;
-  opacity: 0;
-}
-.navigation-rail:is(:hover, :focus-within) .nav-foot .icon-button {
-  opacity: 1;
 }
 .app-shell:not([data-wide-nav='true']) .navigation-rail {
   padding-inline: 9px;
@@ -235,9 +231,6 @@
 .app-shell:not([data-wide-nav='true']) .nav-foot {
   flex-direction: column;
   gap: 0;
-}
-.app-shell:not([data-wide-nav='true']) .nav-foot .icon-button {
-  opacity: 1;
 }
 .runs-panel {
   margin-top: 1.2vh;
