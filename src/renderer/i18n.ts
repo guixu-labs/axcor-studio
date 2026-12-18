@@ -270,6 +270,7 @@ export interface Messages {
     current: string;
     summary: string;
     total: string;
+    memberMean: string;
     rule: string;
     review: string;
     none: string;
@@ -948,6 +949,7 @@ export const messages: Record<LocaleId, Messages> = {
       current: '查看当前评分卡',
       summary: '评分摘要',
       total: '总分',
+      memberMean: '成员均分',
       rule: '规则评分',
       review: '模型评审',
       none: '未发起',
@@ -1496,6 +1498,7 @@ export const messages: Record<LocaleId, Messages> = {
       current: 'Open current scorecard',
       summary: 'Score summary',
       total: 'Total',
+      memberMean: 'Member mean',
       rule: 'Rule score',
       review: 'Model review',
       none: 'Not requested',

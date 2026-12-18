@@ -10,6 +10,8 @@ export interface WorkflowScore {
   vetoed?: boolean;
   totalTokens?: number;
   config: {
+    /** Present only for equal-weight means of legacy Insight member cards. */
+    memberCount?: number;
     insightVersion: string;
     scorerVersion: string;
     ruleItemVersion?: number;

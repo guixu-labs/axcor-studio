@@ -105,6 +105,9 @@ function publicScore(value: ScoreSnapshot, runId: string, runCreatedAt: string):
     requireReport(typeof item.status === 'string' && /^[a-z-]{1,40}$/.test(item.status));
     return { id: item.id, score: item.score, status: item.status };
   });
+  requireReport(
+    config?.memberCount === undefined || (Number.isSafeInteger(config.memberCount) && config.memberCount > 0),
+  );
   requireReport(config && label(config.insightVersion) && label(config.scorerVersion));
   const { insightVersion, scorerVersion, ruleItemVersion, profile, weights, definitionsHash, promptVersion } = config;
   for (const hash of [inputHash, definitionsHash]) {
@@ -129,6 +132,7 @@ function publicScore(value: ScoreSnapshot, runId: string, runCreatedAt: string):
     inputHash,
     models,
     config: {
+      memberCount: config.memberCount,
       insightVersion,
       scorerVersion,
       ruleItemVersion,

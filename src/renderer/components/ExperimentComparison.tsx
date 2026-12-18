@@ -54,6 +54,10 @@ export function ExperimentComparison({
   if (swapped) sides.reverse();
   const { comparison: c, workflowScore: s, catalog: l, evidence: e } = messages;
   const scores = sides.map(side => side.data.scoreSnapshot);
+  const totalLabel = scores
+    .map(score => (score?.config.memberCount ? s.memberMean : s.total))
+    .filter((v, i, a) => a.indexOf(v) === i)
+    .join(' / ');
   const delta = scoreDifference(scores[0], scores[1]);
   const environments = entries.map(entry =>
     'local' in entry
@@ -162,7 +166,7 @@ export function ExperimentComparison({
     });
   add(
     metrics,
-    s.total,
+    totalLabel,
     scores.map(score => score?.total),
     level === 'incompatible' ? 'uncertain' : undefined,
     level === 'incompatible' ? (zh ? '不可比' : 'Not comparable') : undefined,
@@ -245,6 +249,7 @@ export function ExperimentComparison({
     s.settings,
     zh ? '评审提示词版本' : 'Prompt version',
     zh ? '维度定义' : 'Definitions',
+    zh ? '均分成员数' : 'Members in mean',
   ];
   ruleLabels.forEach((label, index) => {
     const values = settings.map(setting => setting?.rules[index]);
@@ -431,8 +436,8 @@ export function ExperimentComparison({
                         </td>
                       ))}
                       <td
-                        title={group === metrics && label === s.total ? totalHint : undefined}
-                        aria-description={group === metrics && label === s.total ? totalHint : undefined}
+                        title={group === metrics && label === totalLabel ? totalHint : undefined}
+                        aria-description={group === metrics && label === totalLabel ? totalHint : undefined}
                       >
                         <span>{note}</span>
                       </td>

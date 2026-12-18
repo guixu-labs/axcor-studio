@@ -46,3 +46,13 @@ test('only verified inputs, models and environment allow directional conclusions
   assert.equal(comparability(a, { ...a, models: ['a'] }, 'local', 'local'), 'reference');
   assert.equal(comparability(a, undefined), 'incompatible');
 });
+
+test('member means give reference differences only for matching legacy rules and counts', () => {
+  const config = { ...score.config, memberCount: 2, ruleItemVersion: undefined };
+  const left = { ...score, config };
+  const right = { ...left, total: 82 };
+  assert.equal(scoreDifference(left, right), 4);
+  assert.equal(scoreDifference(left, score), undefined);
+  assert.equal(scoreDifference(left, { ...right, config: { ...config, memberCount: 3 } }), undefined);
+  assert.equal(scoreDifference(left, { ...right, config: { ...config, weights: {} } }), undefined);
+});

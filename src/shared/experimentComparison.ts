@@ -11,6 +11,7 @@ export function scoreSettings(snapshot: ScoreSnapshot) {
       config.profile?.name,
       config.promptVersion,
       config.definitionsHash,
+      config.memberCount,
     ],
     weights: Object.entries(config.weights).sort(([a], [b]) => a.localeCompare(b)),
     review: [review, reviewer],
@@ -24,7 +25,7 @@ export function scoreDifference(left?: ScoreSnapshot, right?: ScoreSnapshot) {
     !config.insightVersion ||
     !config.scorerVersion ||
     !config.definitionsHash ||
-    config.ruleItemVersion == null ||
+    (config.ruleItemVersion == null && !config.memberCount) ||
     !Object.keys(config.weights).length ||
     review === 'partial' ||
     (review === 'completed' && (!reviewer || !config.promptVersion))
@@ -42,6 +43,7 @@ export function comparability(
 ) {
   if (scoreDifference(left, right) === undefined) return 'incompatible';
   if (
+    left?.config.memberCount ||
     !leftEnvironment ||
     leftEnvironment !== rightEnvironment ||
     !left?.inputHash ||

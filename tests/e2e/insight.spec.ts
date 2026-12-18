@@ -49,6 +49,7 @@ function startFixtureBackend(
     exportFailure?: boolean;
     expired?: boolean;
     reviewError?: boolean;
+    legacy?: boolean;
   },
 ): Promise<{ url: string; close: () => void }> {
   const record = graph
@@ -159,6 +160,27 @@ with zipfile.ZipFile(sys.stdout.buffer,'w') as z:
             scorecardError: 'empty card',
           });
         const card = sample.scorecard;
+        if (graph.legacy)
+          return send({
+            schema: 'insight-score-export@1',
+            version: 1,
+            source: { insightVersion: '1.0.9', scorerVersion: 'v2.0', scorecardSchema: 'workflow-scorecard@2' },
+            dimensions: sample.dimensions,
+            run: { runId: 'run-a', kind: 'workflow', memberCount: 2 },
+            members: activeMembers.map((m, i) => ({
+              taskId: m.sessionId,
+              sessionId: 'row' + i,
+              scorecard: {
+                schemaVersion: 'workflow-scorecard@2',
+                sessionId: 'row' + i,
+                computedAt: card.computedAt,
+                status: 'completed',
+                framework: { ...card.framework, totalScore: i ? 0.6 : 0.8 },
+                dimensions: card.dimensions,
+                meta: { semanticUsed: false, scorerVersion: 'v2.0' },
+              },
+            })),
+          });
         return send({
           ...sample,
           run: { ...sample.run, runId: 'run-a' },
@@ -688,7 +710,7 @@ test('imports both Graph members and opens the full Insight run', async () => {
 test('experiment keeps 78 after review until a successful explicit update', async () => {
   const workspace = test.info().outputPath('workspace');
   await mkdir(workspace, { recursive: true });
-  const graph = { workspace, reviewed: false, reviewError: false };
+  const graph = { workspace, reviewed: false, reviewError: false, legacy: false };
   const backend = await startFixtureBackend(undefined, undefined, graph);
   const app = await launchWorkbench({
     workspace,
@@ -743,6 +765,12 @@ test('experiment keeps 78 after review until a successful explicit update', asyn
     await filter.getByRole('checkbox', { name: '模型评审 · 已完成' }).check();
     await button('应用').click();
     await expect(row).toContainText('总分 84');
+    graph.legacy = true;
+    await row.click();
+    await button('更新评分快照').click();
+    await expect(report).toContainText('成员均分 70');
+    await page.getByRole('tab', { name: '实验列表' }).click();
+    await expect(row).toContainText('成员均分 70');
   } finally {
     await app.close();
     backend.close();

@@ -7,7 +7,11 @@ import { messages as locales, type Messages } from '../i18n';
 export function scoreLabel(snapshot: ScoreSnapshot | undefined, messages: Messages) {
   if (!snapshot) return messages.catalog.scoreMissing;
   const copy = messages.workflowScore;
-  return (snapshot.review === 'none' ? copy.rule : copy.total) + ' ' + snapshot.total;
+  return (
+    (snapshot.config.memberCount ? copy.memberMean : snapshot.review === 'none' ? copy.rule : copy.total) +
+    ' ' +
+    snapshot.total
+  );
 }
 
 export function ExperimentScore({
@@ -27,7 +31,8 @@ export function ExperimentScore({
       <div className="score-overview">
         <div className="score-value">
           <strong>
-            {snapshot.review === 'none' ? copy.rule : copy.total} <b>{snapshot.total}</b>
+            {snapshot.config.memberCount ? copy.memberMean : snapshot.review === 'none' ? copy.rule : copy.total}{' '}
+            <b>{snapshot.total}</b>
           </strong>
           {!compact && (
             <>
