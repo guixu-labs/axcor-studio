@@ -416,6 +416,7 @@ export async function listWorkspaceVersions(root: string): Promise<WorkspaceVers
     commit,
     ...(branch && { branch }),
     ...(remotes.length && { remotes }),
+    ...(prefix && { workspacePrefix: prefix }),
     changes: status
       .split('\0')
       .filter(Boolean)

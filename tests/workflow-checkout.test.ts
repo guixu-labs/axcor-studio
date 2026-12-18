@@ -119,6 +119,7 @@ test('initializes a plain workspace and reuses its repository when opened from a
     { path: 'flows/workflow.yaml', staged: false, unstaged: true, inWorkspace: true },
   ]);
   await initWorkspaceGit(workspace);
+  assert.equal((await listWorkspaceVersions(workspace))?.workspacePrefix, 'flows/');
   assert.deepEqual(await readdir(workspace), ['workflow.yaml']);
 });
 

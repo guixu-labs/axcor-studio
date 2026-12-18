@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   Workspace,
   WorkspaceCommitResult,
@@ -22,8 +22,13 @@ export interface VersionSummary {
   subject?: string;
 }
 
+export type VersionSection = 'history' | 'experiments' | 'changes';
+
 interface Props {
+  section: VersionSection;
+  setSection: (section: VersionSection) => void;
   initialized: () => Promise<void>;
+  openFile: (path: string) => void;
   changesRequest?: number;
   workspace?: Workspace;
   checkout: (kind: WorkspaceVersionKind, name: string, remote?: string, expectedCommit?: string) => Promise<void>;
@@ -37,7 +42,10 @@ interface Props {
 }
 
 export function WorkspaceVersionsPanel({
+  section,
+  setSection,
   initialized,
+  openFile,
   changesRequest,
   workspace,
   checkout,
@@ -51,12 +59,9 @@ export function WorkspaceVersionsPanel({
 }: Props): JSX.Element {
   const [versions, setVersions] = useState<WorkspaceVersions | null>();
   const [refresh, setRefresh] = useState(0);
-  const [section, setSection] = useState<'history' | 'experiments' | 'changes'>('history');
+  const saveDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    if (changesRequest) {
-      setSection('changes');
-      setRefresh(n => n + 1);
-    }
+    if (changesRequest) setRefresh(n => n + 1);
   }, [changesRequest]);
   const reportError = useReportError();
   const [loading, setLoading] = useState(false);
@@ -203,6 +208,7 @@ export function WorkspaceVersionsPanel({
     try {
       const result = await operation();
       if (committing) {
+        saveDialog.current?.close();
         setCommitMessage('');
         setCommitBranch('');
         setCreateTag(false);
@@ -256,7 +262,12 @@ export function WorkspaceVersionsPanel({
     else setRefresh(value => value + 1);
   };
   return (
-    <div className="versions-content" aria-busy={loading || pending || Boolean(syncOperation)}>
+    <div
+      className="versions-content"
+
+      aria-busy={loading || pending || Boolean(syncOperation)}
+    >
+      {activeSection === 'changes' && <h1>Git</h1>}
       {loading && !versions && (
         <p className="sidebar-notice" role="status">
           {messages.refreshing}
@@ -295,26 +306,34 @@ export function WorkspaceVersionsPanel({
       {versions && (
         <>
           <div className="version-toolbar">
-            <dl className="sidebar-notice version-current">
-              <div>
-                <dt>{messages.versionBranch}</dt>
-                <dd>
-                  <strong>{versions.branch ?? messages.detachedHead}</strong>
-                </dd>
-              </div>
-              {versions.commit && (
+            {activeSection === 'changes' ? (
+              <p className="git-head" title={versions.commit ?? undefined}>
+                {versions.branch ?? messages.detachedHead}
+                {versions.commit && <> · HEAD {versions.commit.slice(0, SHORT_COMMIT_LENGTH)}</>}
+                {currentTags && <> · {currentTags}</>}
+              </p>
+            ) : (
+              <dl className="sidebar-notice version-current">
                 <div>
-                  <dt>{messages.currentVersion}</dt>
-                  <dd title={versions.commit}>
-                    {currentTags ? (
-                      <strong>{currentTags}</strong>
-                    ) : (
-                      <code>{versions.commit.slice(0, SHORT_COMMIT_LENGTH)}</code>
-                    )}
+                  <dt>{messages.versionBranch}</dt>
+                  <dd>
+                    <strong>{versions.branch ?? messages.detachedHead}</strong>
                   </dd>
                 </div>
-              )}
-            </dl>
+                {versions.commit && (
+                  <div>
+                    <dt>{messages.currentVersion}</dt>
+                    <dd title={versions.commit}>
+                      {currentTags ? (
+                        <strong>{currentTags}</strong>
+                      ) : (
+                        <code>{versions.commit.slice(0, SHORT_COMMIT_LENGTH)}</code>
+                      )}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            )}
             {!versions.commit && (
               <p className="sidebar-notice" role="status">
                 {messages.noCurrentCommit}
@@ -380,39 +399,77 @@ export function WorkspaceVersionsPanel({
             (versions.changes.length === 0 ? (
               <p className="sidebar-notice">{messages.noChanges}</p>
             ) : (
-              <form
-                className="version-changes"
-                noValidate
-                onSubmit={event => {
-                  event.preventDefault();
-                  if (!canSubmit) return;
-                  const field = (['message', 'branch', 'tag'] as const).find(key => missingFields[key]);
-                  setRequiredField(field);
-                  if (field) {
-                    const input = event.currentTarget.elements.namedItem(field);
-                    if (input instanceof HTMLElement) input.focus();
-                    const requiredMessage = {
-                      message: messages.commitMessageRequired,
-                      branch: messages.commitBranchRequired,
-                      tag: messages.tagNameRequired,
-                    };
-                    reportError(requiredMessage[field]);
-                    return;
-                  }
-                  void writeGit(
-                    () =>
-                      commit(
-                        commitMessage,
-                        versions.branch ? undefined : commitBranch.trim(),
-                        createTag ? tagName.trim() : undefined,
-                      ),
-                    true,
-                  );
-                }}
-              >
-                <SidebarSection title={messages.commitVersion}>
-                  {versions.changes.length ? (
-                    <>
+              <div className="version-changes">
+                <ul className="sidebar-list git-files">
+                  {versions.changes.map(change => (
+                    <li key={change.path}>
+                      <button
+                        type="button"
+                        className="sidebar-row"
+                        disabled={!change.inWorkspace || disabled}
+                        onClick={() => openFile(change.path.slice(versions.workspacePrefix?.length ?? 0))}
+                      >
+                        <span className="workspace-glyph" aria-hidden="true">
+                          {'\uea7b'}
+                        </span>
+                        <code className="sidebar-row-label" title={change.path}>
+                          {change.path}
+                        </code>
+                        <small>
+                          {[change.staged && messages.staged, change.unstaged && messages.modified]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </small>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <button
+                  type="button"
+                  className="primary-button"
+                  disabled={disabled}
+                  onClick={() => saveDialog.current?.showModal()}
+                >
+                  {messages.saveVersion}
+                </button>
+                <dialog
+                  ref={saveDialog}
+                  className="workbench-dialog git-save"
+                  aria-label={messages.saveVersion}
+                  onCancel={event => {
+                    if (pending) event.preventDefault();
+                  }}
+                >
+                  <form
+                    noValidate
+                    onSubmit={event => {
+                      event.preventDefault();
+                      if (!canSubmit) return;
+                      const field = (['message', 'branch', 'tag'] as const).find(key => missingFields[key]);
+                      setRequiredField(field);
+                      if (field) {
+                        const input = event.currentTarget.elements.namedItem(field);
+                        if (input instanceof HTMLElement) input.focus();
+                        const requiredMessage = {
+                          message: messages.commitMessageRequired,
+                          branch: messages.commitBranchRequired,
+                          tag: messages.tagNameRequired,
+                        };
+                        reportError(requiredMessage[field]);
+                        return;
+                      }
+                      void writeGit(
+                        () =>
+                          commit(
+                            commitMessage,
+                            versions.branch ? undefined : commitBranch.trim(),
+                            createTag ? tagName.trim() : undefined,
+                          ),
+                        true,
+                      );
+                    }}
+                  >
+                    <SidebarSection title={messages.saveVersion}>
                       <p className="sidebar-notice">{messages.commitScope}</p>
                       <ul className="sidebar-list version-change-list">
                         {versions.changes.map(change => (
@@ -428,76 +485,82 @@ export function WorkspaceVersionsPanel({
                           </li>
                         ))}
                       </ul>
-                    </>
-                  ) : (
-                    <p className="sidebar-notice">{messages.noChanges}</p>
-                  )}
-                  <button
-                    className="secondary-button sidebar-button version-stage-button"
-                    type="button"
-                    disabled={disabled || !hasUnstaged}
-                    onClick={() => void writeGit(stage)}
-                  >
-                    <span aria-hidden="true">+</span>
-                    {messages.stageWorkspace}
-                  </button>
-                  {!versions.branch && (
-                    <label className="sidebar-field">
-                      <span className="sidebar-field-title">{messages.commitBranch}</span>
-                      <input
-                        className="sidebar-input"
-                        name="branch"
-                        required
-                        aria-invalid={showRequiredError('branch') || undefined}
-                        value={commitBranch}
-                        disabled={disabled}
-                        onChange={event => setCommitBranch(event.target.value)}
-                      />
-                    </label>
-                  )}
-                  <label className="sidebar-field">
-                    <span className="sidebar-field-title">{messages.commitMessage}</span>
-                    <textarea
-                      className="sidebar-input"
-                      name="message"
-                      required
-                      aria-invalid={showRequiredError('message') || undefined}
-                      rows={2}
-                      maxLength={4096}
-                      value={commitMessage}
-                      disabled={disabled}
-                      onChange={event => setCommitMessage(event.target.value)}
-                    />
-                  </label>
-                  <label className="sidebar-field run-config-check">
-                    <input
-                      type="checkbox"
-                      checked={createTag}
-                      disabled={disabled}
-                      onChange={event => setCreateTag(event.target.checked)}
-                    />
-                    <span className="sidebar-field-title">{messages.createTag}</span>
-                  </label>
-                  {createTag && (
-                    <label className="sidebar-field">
-                      <span className="sidebar-field-title">{messages.tagName}</span>
-                      <input
-                        className="sidebar-input"
-                        name="tag"
-                        required
-                        aria-invalid={showRequiredError('tag') || undefined}
-                        placeholder="v1.0.0"
-                        value={tagName}
-                        disabled={disabled}
-                        onChange={event => setTagName(event.target.value)}
-                      />
-                    </label>
-                  )}
-                  <button className="primary-button sidebar-button" type="submit" disabled={!canSubmit}>
-                    {messages.commitVersion}
-                  </button>
-                </SidebarSection>
-              </form>
+                      <button
+                        className="secondary-button sidebar-button version-stage-button"
+                        type="button"
+                        disabled={disabled || !hasUnstaged}
+                        onClick={() => void writeGit(stage)}
+                      >
+                        <span aria-hidden="true">+</span>
+                        {messages.stageWorkspace}
+                      </button>
+                      {!versions.branch && (
+                        <label className="sidebar-field">
+                          <span className="sidebar-field-title">{messages.commitBranch}</span>
+                          <input
+                            className="sidebar-input"
+                            name="branch"
+                            required
+                            aria-invalid={showRequiredError('branch') || undefined}
+                            value={commitBranch}
+                            disabled={disabled}
+                            onChange={event => setCommitBranch(event.target.value)}
+                          />
+                        </label>
+                      )}
+                      <label className="sidebar-field">
+                        <span className="sidebar-field-title">{messages.commitMessage}</span>
+                        <textarea
+                          className="sidebar-input"
+                          name="message"
+                          required
+                          aria-invalid={showRequiredError('message') || undefined}
+                          rows={2}
+                          maxLength={4096}
+                          value={commitMessage}
+                          disabled={disabled}
+                          onChange={event => setCommitMessage(event.target.value)}
+                        />
+                      </label>
+                      <label className="sidebar-field run-config-check">
+                        <input
+                          type="checkbox"
+                          checked={createTag}
+                          disabled={disabled}
+                          onChange={event => setCreateTag(event.target.checked)}
+                        />
+                        <span className="sidebar-field-title">{messages.createTag}</span>
+                      </label>
+                      {createTag && (
+                        <label className="sidebar-field">
+                          <span className="sidebar-field-title">{messages.tagName}</span>
+                          <input
+                            className="sidebar-input"
+                            name="tag"
+                            required
+                            aria-invalid={showRequiredError('tag') || undefined}
+                            placeholder="v1.0.0"
+                            value={tagName}
+                            disabled={disabled}
+                            onChange={event => setTagName(event.target.value)}
+                          />
+                        </label>
+                      )}
+                      <button className="primary-button sidebar-button" type="submit" disabled={!canSubmit}>
+                        {messages.confirmSave}
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary-button sidebar-button"
+                        disabled={pending}
+                        onClick={() => saveDialog.current?.close()}
+                      >
+                        {experimentMessages.cancel}
+                      </button>
+                    </SidebarSection>
+                  </form>
+                </dialog>
+              </div>
             ))}
           {activeSection === 'history' &&
             (rows.some(row => row.items.length) || (workspace?.kind === 'local' && remote)) && (

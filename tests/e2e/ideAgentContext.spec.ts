@@ -56,6 +56,7 @@ test('Agent scopes active files, pending turns and follow-ups to the selected Gi
     }
     async function checkout(name: string) {
       await button('Git').click();
+      await button('版本历史').click();
       await page.getByRole('radio', { name, exact: true }).check();
       await button('检出到编辑区').click();
       await expect(button('文件')).toHaveAttribute('aria-current', 'page');

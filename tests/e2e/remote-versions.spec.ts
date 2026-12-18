@@ -45,6 +45,7 @@ test('publishes versions in one Studio clone and fetches and reopens them in ano
     const page = await workbenchPage(authorApp);
     await authorApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 640));
     await versions(page).click();
+    await page.getByRole('button', { name: '版本历史', exact: true }).click();
     await page.getByText('更多操作', { exact: true }).click();
     const push = page.getByRole('button', { name: '推送所选版本' });
     await expect(push).toBeDisabled();
@@ -103,6 +104,7 @@ test('publishes versions in one Studio clone and fetches and reopens them in ano
   try {
     const page = await workbenchPage(reviewerApp);
     await versions(page).click();
+    await page.getByRole('button', { name: '版本历史', exact: true }).click();
     await page.getByRole('button', { name: '获取远端更新' }).click();
     await expect(page.getByText('已获取远端更新。')).toBeVisible();
     expect(git(reviewer, 'rev-parse', 'refs/tags/v2')).toBe(git(reviewer, 'rev-parse', 'HEAD'));
@@ -128,6 +130,7 @@ test('publishes versions in one Studio clone and fetches and reopens them in ano
     await page.keyboard.insertText('workflow: unsaved');
     await expect(page.locator('.view-lines')).toContainText('workflow: unsaved');
     await versions(page).click();
+    await page.getByRole('button', { name: '版本历史', exact: true }).click();
     const editor = page.getByRole('tab', { name: 'workflow.yaml', exact: true });
     await pickVersion(page, 'origin/candidate').check();
     await expect(editor).toHaveAttribute('aria-selected', 'true');
@@ -151,15 +154,19 @@ test('publishes versions in one Studio clone and fetches and reopens them in ano
     await page.getByRole('button', { name: '关闭 workflow.yaml', exact: true }).click();
     await page.getByRole('button', { name: '不保存', exact: true }).click();
     await versions(page).click();
+    await page.getByRole('button', { name: '版本历史', exact: true }).click();
     const branchRoot = await checkout('origin/candidate');
     expect(branchRoot).not.toBe(await fs.realpath(reviewer));
     expect(git(branchRoot, 'rev-parse', 'HEAD')).toBe(commit);
     expect(await fs.readFile(path.join(branchRoot, 'workflow.yaml'), 'utf8')).toBe('workflow: candidate\n');
     await versions(page).click();
+    await page.getByRole('button', { name: '版本历史', exact: true }).click();
     expect(await checkout('origin/v2')).toBe(branchRoot);
     await versions(page).click();
+    await page.getByRole('button', { name: '版本历史', exact: true }).click();
     expect(await checkout(commit.slice(0, 12) + ' Candidate workflow')).toBe(branchRoot);
     await versions(page).click();
+    await page.getByRole('button', { name: '版本历史', exact: true }).click();
     await page.getByText('更多操作', { exact: true }).click();
     const sha = page.getByRole('textbox', { name: '所选远端的完整提交 SHA' });
     const checkoutBySha = page.getByRole('button', { name: '按 SHA 检出' });
