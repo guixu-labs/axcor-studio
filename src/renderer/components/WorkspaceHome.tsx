@@ -36,7 +36,6 @@ export interface HomeProps extends HomeComposerProps {
   messages: Messages;
   edit: (path: string) => void;
   inspect: (run: Run) => void;
-  session: () => void;
   library: () => void;
   history: () => void;
   experiments: () => void;
@@ -92,7 +91,7 @@ function RecentExperiments({ workspace, english, openExperiment, experiments }: 
   );
 }
 function Activity(props: HomeProps) {
-  const { english, items, runs, library, history, experiments, edit, inspect, session, show, messages } = props;
+  const { english, items, runs, library, history, experiments, edit, inspect, show, messages } = props;
   const { tab, setTab, lastRun } = props;
   const labels = english
     ? ['Recent workflows', 'Active tasks', 'Recent experiments']
@@ -178,18 +177,14 @@ function Activity(props: HomeProps) {
             </button>
           ))
         ) : (
-          <button className="home-row" onClick={session}>
-            {english ? 'No active tasks' : '当前没有进行中的任务'}
-            <small>{english ? 'Start a session' : '发起独立会话'}</small>
-            <ArrowRight />
-          </button>
+          <div className="home-row">{english ? 'No active tasks' : '当前没有进行中的任务'}</div>
         ))}
       {tab === 2 && <RecentExperiments {...props} />}
     </div>
   );
 }
 export function WorkspaceHome(props: HomeProps) {
-  const { english, items, runs, style, chat, show, openAgent, agentOpen, session } = props;
+  const { english, items, runs, style, chat, show, openAgent, agentOpen } = props;
   return (
     <div className="home-wrap">
       <HomeArt style={style} />
@@ -204,11 +199,6 @@ export function WorkspaceHome(props: HomeProps) {
         <button onClick={() => show({ kind: 'open' })}>
           <FolderOpen />
           {english ? 'Open workflow' : '打开工作流'}
-        </button>
-        <i />
-        <button onClick={session}>
-          <TerminalWindow />
-          {english ? 'Start a session' : '发起独立会话'}
         </button>
       </div>
       {props.notice && !items.length && !runs.length ? (

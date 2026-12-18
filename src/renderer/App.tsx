@@ -1767,7 +1767,6 @@ export default function App(): JSX.Element {
               history={showHistory}
               experiments={() => openContentTab(catalogTab)}
               openExperiment={openLocalExperiment}
-              session={() => configure('session')}
               configure={path => configure('workflow', path)}
               create={createWorkflow}
               edit={path => {
