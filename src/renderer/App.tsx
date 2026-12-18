@@ -10,6 +10,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import './studio.css';
+import { WorkspaceStart } from './components/WorkspaceStart';
 import { RunHistory, type RunReadState } from './components/RunHistory';
 import { MagicBar } from './components/MagicBar';
 import { AgentSidebar, useAgentChat } from './components/AgentSidebar';
@@ -277,7 +278,6 @@ export default function App(): JSX.Element {
   }, [activeTabKey]);
   const [agentWidth, setAgentWidth] = useState(380);
   const [providerSettings, setProviderSettings] = useState(false);
-  const [workflows, setWorkflows] = useState(false);
 
   const [agentSettings, setAgentSettings] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -708,11 +708,6 @@ export default function App(): JSX.Element {
   };
   const navigate = (item: NavigationEntry): void => {
     commands.register('workbench.navigate', () => {
-      if (item.id !== 'settings') setLanding('home');
-      if (item.id === 'workbench' && workflows) {
-        showFiles(false);
-        return;
-      }
       if (item.kind !== 'sidebar') {
         const openDestination: Record<Exclude<NavigationId, SidebarId>, () => void> = {
           experiments: () => {
@@ -1358,9 +1353,8 @@ export default function App(): JSX.Element {
   const yamlFiles = tree
     .filter(entry => entry.type === 'file' && /\.ya?ml$/i.test(entry.path))
     .map(entry => entry.path);
-  const showFiles = (onlyWorkflows: boolean) => {
+  const showFiles = () => {
     setLanding('home');
-    setWorkflows(onlyWorkflows);
     setActiveNavigation('workbench');
     setExperimentsFullWidth(false);
     setInsightFromRail(false);
@@ -1368,7 +1362,6 @@ export default function App(): JSX.Element {
   };
   const visit = (page: Landing) => {
     setLanding(page);
-    setWorkflows(false);
     setActiveTabKey(undefined);
     setExperimentsFullWidth(false);
     setInsightFromRail(false);
@@ -1488,7 +1481,7 @@ export default function App(): JSX.Element {
           key={workspace?.id}
           hasWorkspace={Boolean(workspace)}
           workspacePath={remote ? undefined : workspace?.root}
-          tree={workflows ? tree.filter(node => node.type === 'dir' || /\.ya?ml$/i.test(node.path)) : tree}
+          tree={tree}
           activeFile={file}
           onSelect={selectFile}
           messages={t}
@@ -1561,7 +1554,7 @@ export default function App(): JSX.Element {
         <div className="topbar-navigation">
           <img src={new URL('./axcor.png', import.meta.url).href} alt="" />
           <strong>Axcor Studio</strong>
-          <button type="button" title={workspace?.root} onClick={() => showFiles(false)}>
+          <button type="button" title={workspace?.root} onClick={showFiles}>
             <span>{project}</span>
             <CaretDown />
           </button>
@@ -1624,11 +1617,11 @@ export default function App(): JSX.Element {
           english={english}
           configuring={configuring}
           home={currentPage === 'home' && activeNavigation === 'runs'}
-          workflows={workflows && activeRail === 'workbench'}
+          workflows={currentPage === 'library'}
           historyOpen={currentPage === 'history'}
           readState={runRead}
           openHome={() => visit('home')}
-          openWorkflows={() => showFiles(true)}
+          openWorkflows={() => visit('library')}
           showAll={showHistory}
           runs={runs}
           selectedRunId={activeTab?.kind === 'run' ? activeTab.resource : undefined}
@@ -1644,13 +1637,7 @@ export default function App(): JSX.Element {
 
         {showPanel && sidebarEntry?.kind === 'sidebar' && sidebarEntry.id !== 'runs' && (
           <SidebarFrame
-            title={
-              sidebarEntry.id === 'workbench' && workflows
-                ? english
-                  ? 'Workflows'
-                  : '工作流'
-                : t[sidebarEntry.title]
-            }
+            title={t[sidebarEntry.title]}
             actions={sidebarViews[sidebarEntry.id].actions}
             layout={'layout' in sidebarEntry ? sidebarEntry.layout : undefined}
           >
@@ -1739,6 +1726,26 @@ export default function App(): JSX.Element {
           </div>
         )}
         <div className="content-panels">
+          {workspace && (
+            <WorkspaceStart
+              key={'start:' + workspace.id}
+              workspace={workspace}
+              english={english}
+              page={currentPage === 'history' ? undefined : currentPage}
+              focused={activeTab?.kind === 'file' ? file : undefined}
+              openAgent={() => setAgentOpen(true)}
+              isDirty={isFileDirty}
+              chat={chat}
+              library={() => visit('library')}
+              configure={path => configure('workflow', path)}
+              edit={path => {
+                showFiles();
+                void selectFile(path);
+              }}
+              runs={runs}
+              inspect={inspect}
+            />
+          )}
           <RunHistory
             key={'history:' + workspace?.id}
             workspaceId={workspace?.id}
@@ -2173,36 +2180,10 @@ export default function App(): JSX.Element {
               )}
             </section>
           )}
-          {(currentPage === 'home' ||
-            (activeTab?.kind === 'run' && !runs.some(run => run.id === activeTab.resource))) && (
-            <section className={activeNavigation === 'runs' ? 'single-panel' : 'workspace-grid'}>
+          {activeTab?.kind === 'run' && !runs.some(run => run.id === activeTab.resource) && (
+            <section className="single-panel">
               <div className="empty-panel">
-                {currentPage === 'home' && activeNavigation === 'runs' && (
-                  <div className="project-home">
-                    <img src={new URL('./axcor.png', import.meta.url).href} alt="" />
-                    <h1>{project}</h1>
-                    <div>
-                      <button onClick={() => showFiles(true)}>{english ? 'Workflows' : '工作流'}</button>
-                      <button onClick={() => showFiles(false)}>{english ? 'Files' : '文件'}</button>
-                      <button onClick={() => setAgentOpen(true)}>{english ? 'Ask Agent' : '询问 Agent'}</button>
-                    </div>
-                  </div>
-                )}
-                {activeTab?.kind === 'run' && (
-                  <div className="empty-state">
-                    <span className="empty-icon">▶</span>
-                    <strong>{t.selectRun}</strong>
-                    <p>{t.selectRunHint}</p>
-                  </div>
-                )}
-                {activeNavigation === 'workbench' && showSidebar && tree.length > 0 && !backgroundImage && (
-                  <div className="workspace-empty-hint">
-                    <span className="workspace-glyph" aria-hidden="true">
-                      &#xea7b;
-                    </span>
-                    <p>{t.openFileHint}</p>
-                  </div>
-                )}
+                <button onClick={showHistory}>{english ? 'Back to run history' : '返回运行记录'}</button>
               </div>
             </section>
           )}
