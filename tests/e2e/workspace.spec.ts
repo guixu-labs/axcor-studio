@@ -122,6 +122,24 @@ test.describe('workspace tree', () => {
     await expect(window.locator('.monaco-editor .view-lines')).toContainText('draft');
   });
 
+  test('updates workspace typography', async () => {
+    await window.getByRole('button', { name: '文件', exact: true }).click();
+    const heading = window.locator('.home-wrap h1');
+    const file = window.locator('.tree-name', { hasText: 'workflow.md' });
+    const headingSize = () => heading.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+    const initialSize = await headingSize();
+    await window.locator('.rail-settings').click();
+    await window.getByLabel('界面字体').click();
+    await window.getByRole('option', { name: 'JetBrains Mono' }).click();
+    await window.getByLabel('界面字号').selectOption('18');
+    await window.keyboard.press('Escape');
+    for (const label of [heading, file, window.locator('.explorer-workspace-path')]) {
+      await expect(label).toHaveCSS('font-family', /JetBrains Mono/);
+    }
+    await expect(file).toHaveCSS('font-size', '18px');
+    expect(await headingSize()).toBeCloseTo(initialSize * 1.5, 1);
+  });
+
   test('applies font settings to both editor panes without replacing the open file', async () => {
     await window.evaluate(() => {
       localStorage.removeItem('workbench.typography');
