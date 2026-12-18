@@ -268,7 +268,7 @@ test('organizes experiments and keeps the selected baseline after a new score', 
     await expect(trends).toContainText('数值仅供参考');
     await button('关闭 实验列表').click();
     await expect(sidebar).toHaveAttribute('data-sidebar-open', 'true');
-    await button('切换侧边栏').click();
+    await button('文件').click();
     await button('实验').click();
     await button('关闭 实验列表').click();
     await expect(sidebar).toHaveAttribute('data-sidebar-open', 'false');

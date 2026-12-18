@@ -272,6 +272,7 @@ export default function App(): JSX.Element {
     }
     closeContentTab(tab);
   };
+  const [wideNav, setWideNav] = useState(true);
   const [explorerWidth, setExplorerWidth] = useState(220);
   const [layout, setLayout] = useState(() => loadWorkbenchState('workbench.layout', createWorkbenchLayout()));
   const [changesRequest, requestChanges] = useState(0);
@@ -1732,7 +1733,7 @@ export default function App(): JSX.Element {
     <main
       className="app-shell"
       data-theme={selectedTheme.id}
-      data-wide-nav={activeNavigation === 'runs' && showSidebar}
+      data-wide-nav={wideNav}
       data-agent={agentOpen}
       style={{ '--ui-ratio': typography.interfaceSize / 12 } as React.CSSProperties}
       onKeyDownCapture={event => {
@@ -1828,13 +1829,9 @@ export default function App(): JSX.Element {
           runs={runs}
           selectedRunId={activeTab?.kind === 'run' ? activeTab.resource : undefined}
           selectRun={id => openContentTab({ kind: 'run', resource: id })}
-          showRecent={showSidebar && activeNavigation === 'runs'}
-          toggle={() => {
-            setExperimentsFullWidth(false);
-            setLayout(previous =>
-              experimentView ? { ...previous, sidebarVisible: true } : toggleWorkbenchPart(previous, 'sidebar'),
-            );
-          }}
+          expanded={wideNav}
+          showRecent={wideNav && showSidebar && activeNavigation === 'runs'}
+          toggle={() => setWideNav(previous => !previous)}
         />
 
         {showPanel && sidebarEntry?.kind === 'sidebar' && sidebarEntry.id !== 'runs' && (
