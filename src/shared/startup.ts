@@ -16,6 +16,9 @@ export type RecentWorkspace =
 export interface StartupBridge {
   supportsSshPassword: boolean;
   close(): void;
+  previousLocal(): Promise<string | undefined>;
+  switchWorkspace(destination: 'local' | 'startup' | 'previous'): Promise<void>;
+  initialLocal(): Promise<string | undefined>;
   recentWorkspaces(): Promise<RecentWorkspace[]>;
   chooseLocal(recentRoot?: string): Promise<string | undefined>;
   chooseRemote(english: boolean): Promise<RemoteWorkspaceConfig | undefined>;

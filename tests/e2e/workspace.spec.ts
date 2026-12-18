@@ -47,6 +47,81 @@ test.describe('workspace tree', () => {
     if (app) await app.close();
   });
 
+  test('switches folders and returns to the startup chooser from the top bar', async () => {
+    const menu = window.locator('.topbar-navigation button');
+    await menu.click();
+    await expect(window.locator('#workspace-menu')).toContainText(workspaceDir);
+    await app.evaluate(({ dialog }) => {
+      dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+    });
+    await window.getByText('切换文件夹…').click();
+    await expect(menu).toHaveAttribute('title', workspaceDir);
+    const next = path.join(workspaceDir, 'src');
+    await app.evaluate(({ dialog }, root) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [root] });
+    }, next);
+    await menu.click();
+    const closed = window.waitForEvent('close');
+    await window.getByText('切换文件夹…').click();
+    await closed;
+    window = await workbenchPage(app, false);
+    await expect(window.locator('.topbar-navigation button')).toHaveAttribute('title', next);
+    await window.getByRole('button', { name: '文件', exact: true }).click();
+    await expect(window.locator('.file-entry', { hasText: 'main.ts' })).toBeVisible();
+    await window.locator('.topbar-navigation button').click();
+    const opened = app.waitForEvent('window');
+    await window.getByText('返回启动页').click();
+    const startup = await opened;
+    await expect(startup.getByRole('heading', { name: '打开工作区' })).toBeVisible();
+    await expect(startup.locator('.startup-recent')).toContainText('src');
+    await startup.getByTitle(workspaceDir, { exact: true }).click();
+    window = await workbenchPage(app, false);
+    await expect(window.locator('.topbar-navigation button')).toHaveAttribute('title', workspaceDir);
+    await window.getByRole('button', { name: '文件', exact: true }).click();
+    await expect(window.locator('.file-entry', { hasText: 'workflow.md' })).toBeVisible();
+  });
+
+  test('returns from a manually selected experiment folder via menu and picker', async () => {
+    const experiment = await fs.mkdtemp(path.join(os.tmpdir(), 'experiment-'));
+    const switchTo = async (root: string, back = false) => {
+      if (!back) {
+        await app.evaluate(({ dialog }, selected) => {
+          dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] });
+        }, root);
+      }
+      await window.locator('.topbar-navigation button').click();
+      const action = back ? '返回工作区 · ' + path.basename(root) : '切换文件夹…';
+      const closed = window.waitForEvent('close');
+      await window.getByRole('button', { name: action, exact: true }).click();
+      await closed;
+      window = await workbenchPage(app, false);
+      await expect(window.locator('.topbar-navigation button')).toHaveAttribute('title', root);
+      await window.getByRole('button', { name: '文件', exact: true }).click();
+      const file = root === experiment ? 'snapshot.md' : 'workflow.md';
+      await expect(window.locator('.file-entry', { hasText: file })).toBeVisible();
+    };
+    try {
+      await fs.writeFile(path.join(experiment, 'snapshot.md'), 'snapshot');
+      await switchTo(experiment);
+      await switchTo(workspaceDir, true);
+      await switchTo(experiment);
+      await switchTo(workspaceDir);
+    } finally {
+      await fs.rm(experiment, { recursive: true, force: true });
+    }
+  });
+
+  test('keeps unsaved edits when returning to startup is blocked', async () => {
+    await window.getByRole('button', { name: '文件', exact: true }).click();
+    await window.locator('.file-entry', { hasText: 'workflow.md' }).click();
+    await window.locator('.monaco-editor').click();
+    await window.keyboard.insertText('draft');
+    await window.locator('.topbar-navigation button').click();
+    await window.getByText('返回启动页').click();
+    await expect(window.getByText('请先保存或放弃文件修改，再切换工作区。')).toBeVisible();
+    await expect(window.locator('.monaco-editor .view-lines')).toContainText('draft');
+  });
+
   test('applies font settings to both editor panes without replacing the open file', async () => {
     await window.evaluate(() => {
       localStorage.removeItem('workbench.typography');

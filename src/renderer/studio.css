@@ -428,3 +428,40 @@
     padding-inline: 0.5em;
   }
 }
+
+.topbar-navigation button[popovertarget] {
+  anchor-name: --workspace-trigger;
+}
+#workspace-menu {
+  position-anchor: --workspace-trigger;
+  inset: calc(anchor(bottom) + 0.7em) auto auto anchor(left);
+  margin: 0;
+  width: 22em;
+  padding: 0.85em;
+  color: var(--ink);
+  background: var(--pop);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px #0003;
+}
+#workspace-menu p {
+  overflow-wrap: anywhere;
+  max-height: 8em;
+  overflow: auto;
+  margin: 0.4em 0 0.7em;
+  color: var(--muted);
+}
+#workspace-menu button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+  width: 100%;
+  padding: 0.5em;
+  text-align: left;
+  background: transparent;
+  border: 0;
+}
+#workspace-menu button:hover {
+  background: var(--hover);
+}
