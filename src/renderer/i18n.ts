@@ -590,7 +590,7 @@ export const messages: Record<LocaleId, Messages> = {
       endSessionTitle: '结束会话并生成报告？',
       endSessionMessage: '结束后无法继续回复。应用会记录独立工作树的最终变更。',
       snapshotRange: '快照时间',
-      collecting: '等待运行结束或正在采集运行产物。',
+      collecting: '正在采集运行产物…',
       incomplete: '运行产物采集未完成。',
       files: '文件变更',
       commitExperiment: '提交实验记录',
@@ -1134,7 +1134,7 @@ export const messages: Record<LocaleId, Messages> = {
       endSessionMessage:
         'Ending the session closes it to replies and captures the final changes in its exclusive workspace.',
       snapshotRange: 'Snapshot interval',
-      collecting: 'Waiting for the run to finish or collecting run artifacts.',
+      collecting: 'Collecting run artifacts…',
       incomplete: 'Run artifact collection is incomplete.',
       files: 'File changes',
       commitExperiment: 'Commit experiment',
