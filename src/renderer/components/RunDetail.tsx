@@ -392,7 +392,7 @@ export function RunDetail({
             {score && (
               <>
                 <strong>
-                  {copy.total} {score.total ?? copy.unavailable}
+                  {score.config.memberCount ? copy.memberMean : copy.total} {score.total ?? copy.unavailable}
                 </strong>
                 <span>
                   {copy.rule} {rule ?? copy.unavailable}

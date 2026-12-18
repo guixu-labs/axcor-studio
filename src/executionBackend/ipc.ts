@@ -379,7 +379,12 @@ export function registerExecutionBackendIpc(
     const binding = await task;
     if (!binding.complete || !(await stillImported(binding, target.url, signal)))
       throw new Error('评测证据不完整，请重新导入。');
-    const score = await readWorkflowScore(target.url, id, binding.members.length, signal);
+    const score = await readWorkflowScore(
+      target.url,
+      id,
+      binding.members.map(m => m.sessionId),
+      signal,
+    );
     const snapshot = snapshotWorkflowScore(score, binding.run);
     signal.throwIfAborted();
     if (snapshot) {

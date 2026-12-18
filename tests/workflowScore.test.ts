@@ -100,3 +100,50 @@ test('reconciles rounded v3 weights with coverage without inventing missing evid
     assert.equal(explainScore({ ...saved, ...override }), undefined);
   }
 });
+
+test('Insight @1 binds task and row identities and averages complete member cards', () => {
+  const tasks = ['native-a', 'native-b'];
+  const members = tasks.map((taskId, i) => ({
+    taskId,
+    sessionId: 'row' + i,
+    scorecard: {
+      sessionId: 'row' + i,
+      schemaVersion: 'workflow-scorecard@2',
+      status: 'completed',
+      computedAt: sample.scorecard.computedAt,
+      framework: { weightsUsed: { D2: 1 }, totalScore: i ? 0.8 : 0.6 },
+      dimensions: [{ dimensionId: 'D2', score: i ? null : 0.7 }],
+      meta: { semanticUsed: false, scorerVersion: 'v2.0' },
+      context: { totalTokens: 10, models: ['model'] },
+    },
+  }));
+  const file = {
+    schema: 'insight-score-export@1',
+    version: 1,
+    run: { kind: 'workflow', runId: 'one', memberCount: 2 },
+    source: { insightVersion: '1.0.9', scorecardSchema: 'workflow-scorecard@2', scorerVersion: 'v2.0' },
+    dimensions: sample.dimensions,
+    members,
+  };
+  const read = () => parseWorkflowScore(file, 'one', [...tasks].reverse());
+  const result = read();
+  assert.equal(result.total, 70);
+  assert.equal(result.config.memberCount, 2);
+  assert.equal(result.dimensions[0].score, null);
+  assert.equal(result.dimensions[1].score, 70);
+  assert.equal(result.totalTokens, 20);
+  assert.throws(() => parseWorkflowScore(file, 'two', tasks), /ID/);
+  assert.throws(() => parseWorkflowScore(file, 'one', ['other', 'native-b']), /成员评分/);
+  members[1].scorecard.framework.weightsUsed.D2 = 0.8;
+  assert.deepEqual(read().config.weights, {});
+  for (const bad of [
+    { taskId: tasks[0] },
+    { sessionId: 'wrong' },
+    { scorecard: null },
+    { scorecard: { ...members[0].scorecard, framework: { weightsUsed: { D2: 1 }, totalScore: null } } },
+  ])
+    assert.throws(
+      () => parseWorkflowScore({ ...file, members: [members[0], { ...members[1], ...bad }] }, 'one', tasks),
+      /成员评分/,
+    );
+});

@@ -46,15 +46,115 @@ function percent(value: number | null) {
   return Math.round(value * 10000) / 100;
 }
 
-export function parseWorkflowScore(data: unknown, runId: string, count: number): WorkflowScore {
-  const file = data as ExportFile;
+interface MemberExport {
+  run: { runId: string; kind: string; memberCount: number };
+  source: ExportFile['source'];
+  dimensions: unknown[];
+  members: {
+    taskId: string;
+    sessionId: string;
+    scorecard: Omit<ExportFile['scorecard'], 'subject' | 'meta'> & {
+      sessionId: string;
+      meta: { scorerVersion: string; semanticUsed: boolean };
+    };
+  }[];
+}
+
+function memberMean(file: MemberExport, runId: string, tasks: (string | null)[]): WorkflowScore {
+  const { members, source } = file;
+  const expected = new Set(tasks);
   if (
-    file?.schema !== 'insight-score-export@2' ||
-    file.version !== 2 ||
-    file.run?.kind !== 'workflow' ||
-    file.run.runId !== runId
+    !tasks.length ||
+    expected.size !== tasks.length ||
+    file.run.memberCount !== tasks.length ||
+    !Array.isArray(members) ||
+    members.length !== tasks.length ||
+    source?.scorecardSchema !== 'workflow-scorecard@2' ||
+    !source.insightVersion ||
+    !source.scorerVersion ||
+    !Array.isArray(file.dimensions)
   )
-    throw new Error('Insight 评分导出版本或运行身份不匹配');
+    throw new Error('Insight 旧版评分导出不完整或成员数量不匹配');
+  const sessions = new Set<string>();
+  const cards = members.map(member => {
+    const card = member?.scorecard;
+    if (
+      !member?.taskId ||
+      !expected.delete(member.taskId) ||
+      !member.sessionId ||
+      sessions.has(member.sessionId) ||
+      !card ||
+      card.sessionId !== member.sessionId ||
+      card.schemaVersion !== source.scorecardSchema ||
+      card.status !== 'completed' ||
+      !Number.isFinite(Date.parse(card.computedAt)) ||
+      card.meta?.scorerVersion !== source.scorerVersion ||
+      typeof card.meta.semanticUsed !== 'boolean' ||
+      !Array.isArray(card.dimensions) ||
+      !card.dimensions.length ||
+      !card.framework?.weightsUsed ||
+      typeof card.framework.weightsUsed !== 'object' ||
+      Array.isArray(card.framework.weightsUsed) ||
+      Object.values(card.framework.weightsUsed).some(w => !Number.isFinite(w) || w < 0) ||
+      percent(card.framework.totalScore) === null
+    )
+      throw new Error('Insight 成员评分缺失或与本次运行不匹配，请检查每个会话的评分卡');
+    sessions.add(member.sessionId);
+    return card;
+  });
+  const first = cards[0];
+  const settings = (card: typeof first) => digest(card.framework.profile ?? null);
+  if (cards.some(card => settings(card) !== settings(first)))
+    throw new Error('Insight 成员评分配置不同，无法计算均分');
+  const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
+  const reviewed = cards.filter(c => c.review || c.meta.semanticUsed);
+  const reviewers = new Set(reviewed.map(c => c.review?.tool ?? c.review?.reviewer));
+  return {
+    runId,
+    computedAt: new Date(Math.max(...cards.map(c => Date.parse(c.computedAt)))).toISOString(),
+    total: percent(mean(cards.map(c => c.framework.totalScore!))),
+    dimensions: Array.from({ length: 6 }, (_, i) => {
+      const id = 'D' + (i + 1);
+      const values = cards
+        .map(c => c.dimensions.find(d => d.dimensionId === id)?.score)
+        .filter((n): n is number => n != null);
+      values.forEach(percent);
+      return {
+        id,
+        status: values.length ? 'scored' : 'missing',
+        score: values.length ? percent(mean(values)) : null,
+      };
+    }),
+    review: !reviewed.length ? 'none' : reviewed.length === cards.length ? 'completed' : 'partial',
+    reviewer: reviewers.size === 1 ? (reviewed[0]?.review?.tool ?? reviewed[0]?.review?.reviewer) : undefined,
+    totalTokens: cards.every(c => Number.isSafeInteger(c.context?.totalTokens) && c.context!.totalTokens >= 0)
+      ? cards.reduce((sum, c) => sum + c.context!.totalTokens, 0)
+      : undefined,
+    models: [...new Set(cards.flatMap(c => c.context?.models ?? []))],
+    config: {
+      memberCount: cards.length,
+      insightVersion: source.insightVersion,
+      scorerVersion: source.scorerVersion,
+      profile: first.framework.profile,
+      weights: cards.every(c => digest(c.framework.weightsUsed) === digest(first.framework.weightsUsed))
+        ? first.framework.weightsUsed
+        : {},
+      definitions: file.dimensions,
+    },
+  };
+}
+
+export function parseWorkflowScore(data: unknown, runId: string, members: number | (string | null)[]): WorkflowScore {
+  const file = data as ExportFile;
+  const legacy = file?.schema === 'insight-score-export@1' && file.version === 1;
+  if (!legacy && (file?.schema !== 'insight-score-export@2' || file.version !== 2))
+    throw new Error('Insight 评分导出版本不支持，请使用 @1 或 @2');
+  if (file.run?.kind !== 'workflow' || file.run.runId !== runId) throw new Error('Insight 评分运行类型或 ID 不匹配');
+  if (legacy) {
+    if (!Array.isArray(members)) throw new Error('Insight 成员评分需要核对会话清单');
+    return memberMean(data as MemberExport, runId, members);
+  }
+  const count = typeof members === 'number' ? members : members.length;
   const card = file.scorecard;
   if (!card) throw new Error('Insight 未生成评分卡 · ' + (file.scorecardError || 'unknown'));
   if (
@@ -122,7 +222,12 @@ export function parseWorkflowScore(data: unknown, runId: string, count: number):
   };
 }
 
-export async function readWorkflowScore(url: string, id: string, count: number, workspace: AbortSignal) {
+export async function readWorkflowScore(
+  url: string,
+  id: string,
+  members: number | (string | null)[],
+  workspace: AbortSignal,
+) {
   const signal = AbortSignal.any([workspace, AbortSignal.timeout(120000)]);
   const response = await fetch(url + '/api/observe/run/' + encodeURIComponent(id) + '/score-export', {
     signal,
@@ -131,7 +236,7 @@ export async function readWorkflowScore(url: string, id: string, count: number, 
   if (!response.ok) throw new Error('读取 Insight 评分失败 HTTP ' + response.status);
   const payload = await response.json();
   signal.throwIfAborted();
-  return parseWorkflowScore(payload, id, count);
+  return parseWorkflowScore(payload, id, members);
 }
 
 function digest(data: unknown) {
@@ -170,6 +275,7 @@ export function snapshotWorkflowScore(
     durationMs: elapsed >= 0 ? elapsed : undefined,
     inputHash: run.params ? digest(run.params) : undefined,
     config: {
+      memberCount: score.config.memberCount,
       insightVersion,
       scorerVersion,
       ruleItemVersion,
