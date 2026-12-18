@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, type ReactNode, type Ref } from 'react';
 import type { SessionModelOption } from '../../shared/executionBackendIpc';
 import type {
   GraphRunParams,
@@ -12,7 +12,15 @@ import type { Messages } from '../i18n';
 
 export interface RunsPanelMessages {
   runs: string;
-  runWorkflow: string;
+  reviewRun: string;
+  confirmRun: string;
+  openGit: string;
+  runSource: string;
+  runLocation: string;
+  currentWorkspace: string;
+  chooseProgram: string;
+  cancel: string;
+  workspace: string;
   noRuns: string;
   runToSeeEvents: string;
   runConfig: string;
@@ -75,11 +83,21 @@ export function supportsCpx(runtime: string): boolean {
 
 interface RunsListProps {
   runs: Run[];
-  monitoring: boolean;
-  configRequest?: number;
+  configuring: boolean;
+  openConfig: () => void;
   selectedRunId?: string;
   onSelectRun: (runId: string) => void;
-  onRun: () => void;
+  messages: Pick<RunsPanelMessages, 'runs' | 'runConfig' | 'noRuns' | 'runToSeeEvents'>;
+}
+
+interface RunConfigurationProps {
+  workspacePath: string;
+  isolationWarning?: string;
+  isolationRef?: Ref<HTMLInputElement>;
+  openChanges: () => void;
+  replaySource?: string;
+  children?: ReactNode;
+  onRun: (showReview?: () => void) => void;
   runDisabled?: boolean;
   evidenceConfig?: {
     enabled: boolean;
@@ -125,11 +143,52 @@ interface RunsListProps {
 }
 
 export function RunsList({
-  configRequest,
-  monitoring,
+  configuring,
+  openConfig,
   runs,
   selectedRunId,
   onSelectRun,
+  messages,
+}: RunsListProps): JSX.Element {
+  return (
+    <div className="runs-panel">
+      <div className="run-list" role="listbox" aria-label={messages.runs}>
+        {runs.length ? (
+          runs.map(run => (
+            <button
+              className={'run-entry' + (run.id === selectedRunId ? ' active' : '')}
+              role="option"
+              aria-selected={run.id === selectedRunId}
+              key={run.id}
+              type="button"
+              onClick={() => onSelectRun(run.id)}
+            >
+              <i className={'run-dot ' + run.status} aria-hidden="true" />
+              <span className="run-entry-title">{run.workflowId}</span>
+              <small>{new Date(run.createdAt).toLocaleTimeString()}</small>
+            </button>
+          ))
+        ) : (
+          <div className="run-list-empty">
+            <strong>{messages.noRuns}</strong>
+            <p>{messages.runToSeeEvents}</p>
+          </div>
+        )}
+      </div>
+      <button className="run-config-toggle" type="button" aria-expanded={configuring} onClick={openConfig}>
+        {messages.runConfig}
+      </button>
+    </div>
+  );
+}
+
+export function RunConfiguration({
+  workspacePath,
+  isolationWarning,
+  isolationRef,
+  openChanges,
+  replaySource,
+  children,
   onRun,
   runDisabled,
   evidenceConfig,
@@ -168,11 +227,7 @@ export function RunsList({
   reviewerModel,
   reviewerThinkingMode,
   messages,
-}: RunsListProps): JSX.Element {
-  const [configOpen, setConfigOpen] = useState(!monitoring);
-  useEffect(() => {
-    if (configRequest) setConfigOpen(true);
-  }, [configRequest]);
+}: RunConfigurationProps): JSX.Element {
   const isolationHelpDialog = useRef<HTMLDialogElement>(null);
   const isolationHelpId = useId();
   const thinkingModes = reviewerModel?.thinkingModes ?? [];
@@ -182,49 +237,42 @@ export function RunsList({
     adaptive: messages.reviewerThinkingAdaptive,
     omitted: messages.reviewerThinkingOmitted,
   };
+  const confirmDialog = useRef<HTMLDialogElement>(null);
+  const disabled = runDisabled || (runtime === 'session' && !sessionModel);
+  const review = () => {
+    if (!disabled) onRun(() => confirmDialog.current?.showModal());
+  };
+  const graph = runtime === 'workflow';
+  const programPath = runProgramPath.trim() || defaultProgramPath;
+  const agent = AGENT_RUNTIME_OPTIONS.find(item => item.id === sessionRuntime)?.label ?? sessionRuntime;
+  const target = graph ? programPath.split(/[\\/]/).pop() || messages.chooseProgram : agent;
+  const fullPath =
+    !workspacePath || !programPath || /^(?:[a-z]:)?[\\/]/i.test(programPath)
+      ? programPath
+      : workspacePath.replace(/[\\/]$/, '') + '/' + programPath;
+  const detail = graph ? fullPath : sessionModel || sessionModelPlaceholder;
+
   return (
-    <div className="runs-panel">
-      <div className="run-list" role="listbox" aria-label={messages.runs}>
-        {runs.length ? (
-          runs.map(run => (
-            <button
-              className={'run-entry' + (run.id === selectedRunId ? ' active' : '')}
-              role="option"
-              aria-selected={run.id === selectedRunId}
-              key={run.id}
-              type="button"
-              onClick={() => onSelectRun(run.id)}
-            >
-              <i className={'run-dot ' + run.status} aria-hidden="true" />
-              <span className="run-entry-title">{run.workflowId}</span>
-              <small>{new Date(run.createdAt).toLocaleTimeString()}</small>
-            </button>
-          ))
-        ) : (
-          <div className="run-list-empty">
-            <strong>{messages.noRuns}</strong>
-            <p>{messages.runToSeeEvents}</p>
-          </div>
-        )}
-      </div>
-      <div className="run-config">
-        <button
-          className="run-config-toggle"
-          type="button"
-          aria-expanded={configOpen}
-          onClick={() => setConfigOpen(open => !open)}
-        >
-          <span className="run-config-arrow" aria-hidden="true">
-            {configOpen ? '▾' : '▸'}
-          </span>
-          {messages.runConfig}
-        </button>
-        {configOpen && (
-          <>
+    <section
+      className="run-setup"
+      role="tabpanel"
+      aria-label={messages.runConfig}
+      onKeyDown={event => {
+        if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        if (!event.repeat && !confirmDialog.current?.open && !isolationHelpDialog.current?.open) review();
+      }}
+    >
+      <div className="run-setup-scroll">
+        <div className="run-setup-inner">
+          <h2>{messages.runConfig}</h2>
+          {children}
+          <div className="run-config">
             <label className="run-config-field">
               <span className="run-config-title">{messages.runtime}</span>
               <select
                 className="run-config-select"
+                autoFocus
                 value={runtime}
                 aria-label={messages.runtime}
                 onChange={event => onRuntimeChange(event.target.value as RuntimeId)}
@@ -262,6 +310,17 @@ export function RunsList({
                     placeholder={messages.runLabelPlaceholder}
                     aria-label={messages.runLabel}
                     onChange={event => onRunLabelChange(event.target.value)}
+                  />
+                </label>
+                <label className="run-config-field">
+                  <span className="run-config-title">{messages.maxParallel}</span>
+                  <input
+                    className="run-config-input"
+                    type="number"
+                    min={1}
+                    value={maxParallel}
+                    aria-label={messages.maxParallel}
+                    onChange={event => onMaxParallelChange(event.target.value)}
                   />
                 </label>
                 <div className="run-config-field">
@@ -320,17 +379,6 @@ export function RunsList({
                     </div>
                   ))}
                 </div>
-                <label className="run-config-field">
-                  <span className="run-config-title">{messages.maxParallel}</span>
-                  <input
-                    className="run-config-input"
-                    type="number"
-                    min={1}
-                    value={maxParallel}
-                    aria-label={messages.maxParallel}
-                    onChange={event => onMaxParallelChange(event.target.value)}
-                  />
-                </label>
                 <label className="run-config-field">
                   <span className="run-config-title">{messages.prompt}</span>
                   <textarea
@@ -702,58 +750,113 @@ export function RunsList({
                 </details>
               </>
             )}
-          </>
-        )}
-      </div>
-      {evidenceConfig && configOpen && (
-        <div className="run-config run-evidence-config">
-          <div className="run-evidence-option">
-            <label className="run-config-field run-config-check">
-              <input
-                type="checkbox"
-                checked={evidenceConfig.enabled}
-                disabled={evidenceConfig.pending}
-                onChange={event => evidenceConfig.setEnabled(event.target.checked)}
-              />
-              <span className="run-config-title">{evidenceConfig.labels.isolatedRun}</span>
-            </label>
-            <button
-              className="secondary-button run-evidence-help-button"
-              type="button"
-              aria-label={evidenceConfig.labels.isolationHelp}
-              aria-haspopup="dialog"
-              onClick={() => isolationHelpDialog.current?.showModal()}
-            >
-              ?
-            </button>
           </div>
-          <dialog className="workbench-dialog" ref={isolationHelpDialog} aria-labelledby={isolationHelpId}>
-            <h2 id={isolationHelpId}>{evidenceConfig.labels.isolationHelp}</h2>
-            <ul className="run-evidence-help">
-              <li>{evidenceConfig.labels.isolationDirectory}</li>
-              <li>{evidenceConfig.labels.isolationPaths}</li>
-              <li>{evidenceConfig.labels.isolationSource}</li>
-              <li>{evidenceConfig.labels.isolationLimit}</li>
-              {runtime === 'workflow' && <li>{evidenceConfig.labels.isolationGraph}</li>}
-              <li>{evidenceConfig.labels.isolationOutput}</li>
-            </ul>
-            <form className="workbench-dialog-actions" method="dialog">
-              <button className="secondary-button" type="submit">
-                {evidenceConfig.labels.isolationHelpClose}
-              </button>
-            </form>
-          </dialog>
+        </div>
+      </div>
+      {isolationWarning && (
+        <div className="run-isolation-warning" role="status">
+          <span>{isolationWarning}</span>
+          {isolationWarning !== evidenceConfig?.labels.unsaved && (
+            <button className="secondary-button" type="button" onClick={openChanges}>
+              {messages.openGit}
+            </button>
+          )}
         </div>
       )}
-      <button
-        className="run-action"
-        type="button"
-        disabled={runDisabled || (runtime === 'session' && !sessionModel)}
-        onClick={onRun}
-      >
-        <span>{messages.runWorkflow}</span>
-        <b>⌘ ↵</b>
-      </button>
-    </div>
+      <div className="run-dock">
+        <div className="run-target" title={detail}>
+          <strong>{target}</strong>
+          <span>{detail}</span>
+        </div>
+        {evidenceConfig && (
+          <div className="run-config run-evidence-config">
+            <div className="run-evidence-option">
+              <label className="run-config-field run-config-check">
+                <input
+                  type="checkbox"
+                  ref={isolationRef}
+                  checked={evidenceConfig.enabled}
+                  disabled={evidenceConfig.pending}
+                  onChange={event => evidenceConfig.setEnabled(event.target.checked)}
+                />
+                <span className="run-config-title">{evidenceConfig.labels.isolatedRun}</span>
+              </label>
+              <button
+                className="secondary-button run-evidence-help-button"
+                type="button"
+                aria-label={evidenceConfig.labels.isolationHelp}
+                aria-haspopup="dialog"
+                onClick={() => isolationHelpDialog.current?.showModal()}
+              >
+                ?
+              </button>
+            </div>
+            <dialog className="workbench-dialog" ref={isolationHelpDialog} aria-labelledby={isolationHelpId}>
+              <h2 id={isolationHelpId}>{evidenceConfig.labels.isolationHelp}</h2>
+              <ul className="run-evidence-help">
+                <li>{evidenceConfig.labels.isolationDirectory}</li>
+                <li>{evidenceConfig.labels.isolationPaths}</li>
+                <li>{evidenceConfig.labels.isolationSource}</li>
+                <li>{evidenceConfig.labels.isolationLimit}</li>
+                {runtime === 'workflow' && <li>{evidenceConfig.labels.isolationGraph}</li>}
+                <li>{evidenceConfig.labels.isolationOutput}</li>
+              </ul>
+              <form className="workbench-dialog-actions" method="dialog">
+                <button className="secondary-button" type="submit">
+                  {evidenceConfig.labels.isolationHelpClose}
+                </button>
+              </form>
+            </dialog>
+          </div>
+        )}
+        <button
+          className="run-action"
+          type="button"
+          disabled={disabled}
+          aria-label={messages.reviewRun}
+          aria-haspopup="dialog"
+          aria-keyshortcuts="Control+Enter Meta+Enter"
+          onClick={review}
+        >
+          <span>{messages.reviewRun}</span>
+          <b aria-hidden="true">{navigator.platform.startsWith('Mac') ? '⌘ ↵' : 'Ctrl ↵'}</b>
+        </button>
+      </div>
+      <dialog className="workbench-dialog run-confirm" ref={confirmDialog} aria-label={messages.confirmRun}>
+        <h2>{messages.confirmRun}</h2>
+        <dl>
+          <dt>{messages.runtime}</dt>
+          <dd>{RUNTIMES.find(item => item.id === runtime)?.label}</dd>
+          <dt>{graph ? messages.runProgramPath : messages.agentRuntime}</dt>
+          <dd>{graph ? fullPath : agent + ' · ' + sessionModel}</dd>
+          <dt>{messages.workspace}</dt>
+          <dd>{workspacePath}</dd>
+          <dt>{messages.runLocation}</dt>
+          <dd>{evidenceConfig?.enabled ? evidenceConfig.labels.isolatedRun : messages.currentWorkspace}</dd>
+          {replaySource && (
+            <>
+              <dt>{messages.runSource}</dt>
+              <dd>{replaySource}</dd>
+            </>
+          )}
+        </dl>
+        <div className="workbench-dialog-actions">
+          <button className="secondary-button" type="button" onClick={() => confirmDialog.current?.close()}>
+            {messages.cancel}
+          </button>
+          <button
+            className="primary-button"
+            type="button"
+            disabled={disabled}
+            onClick={() => {
+              confirmDialog.current?.close();
+              onRun();
+            }}
+          >
+            {messages.confirmRun}
+          </button>
+        </div>
+      </dialog>
+    </section>
   );
 }

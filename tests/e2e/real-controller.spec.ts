@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { launchWorkbench, workbenchPage } from './launch';
+import { confirmRun, launchWorkbench, workbenchPage } from './launch';
 
 const bin = path.resolve('.runtime/controller/bin');
 const command = path.join(bin, 'workflow-controller');
@@ -111,7 +111,7 @@ test('real Controller loads Graph, survives reuse and releases both ports when t
     await expect(page.getByRole('heading', { name: 'workflow.yaml', exact: true })).toBeVisible();
     await page.locator('.rail-item', { hasText: '运行' }).click();
     await page.getByLabel('运行名称').fill('real-controller');
-    await page.getByRole('button', { name: '运行工作流' }).click();
+    await confirmRun(page);
     await expect
       .poll(() => page.evaluate(() => window.executionBackend.listRuns()), { timeout: 20000 })
       .toEqual([expect.objectContaining({ status: 'completed' })]);

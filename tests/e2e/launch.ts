@@ -93,3 +93,9 @@ export async function launchWorkbench({
     throw error;
   }
 }
+
+export async function confirmRun(page: Page): Promise<void> {
+  await page.getByRole('button', { name: '核对运行配置', exact: true }).click();
+  const review = page.getByRole('dialog', { name: '确认启动', exact: true });
+  await review.getByRole('button', { name: '确认启动', exact: true }).click();
+}

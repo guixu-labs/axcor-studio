@@ -167,6 +167,9 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     offline = false;
     await ask('change settings');
     await button('修改配置').click();
+    await expect(page.getByRole('tab', { name: '运行配置' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tabpanel', { name: '运行配置' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'a.yaml' })).toBeVisible();
     await expect(button('确认启动')).toHaveCount(0);
     await expect(page.getByLabel('询问 Agent')).toHaveValue('change settings');
     await expect(button('发送')).toBeVisible();

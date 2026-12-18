@@ -125,6 +125,7 @@ test.describe('settings', () => {
     await window.locator('.modal-close').click();
 
     await window.getByRole('button', { name: '运行', exact: true }).click();
+    await window.getByRole('button', { name: '关闭 运行配置', exact: true }).click();
     await expect(window.locator('.single-panel .empty-panel')).toBeVisible();
     await expect(emptyPanel).toHaveCSS('background-image', expectedImage);
     await expect(emptyPanel).toHaveCSS('background-size', 'contain');

@@ -416,7 +416,7 @@ exit 1
     await expect.poll(() => insightLoaded(app, insightOrigin + '/run/solo:sdk-session')).toBe(true);
     await expect(page.locator('.insight-pane')).toBeVisible();
     const tabs = page.getByRole('tablist', { name: '已打开的标签页', exact: true });
-    await expect(tabs.getByRole('tab')).toHaveCount(3);
+    await expect(tabs.getByRole('tab')).toHaveCount(4);
     await tabs.getByRole('tab', { name: 'workflow.md', exact: true }).click();
     await expect(page.getByRole('tabpanel', { name: 'workflow.md' })).toBeVisible();
     await tabs.getByRole('tab', { name: 'Second run', exact: true }).click();
@@ -429,7 +429,7 @@ exit 1
     await expect(page.getByRole('tabpanel', { name: 'Second run' })).toBeVisible();
     await expect(tabs.getByRole('tab', { name: '观测', exact: true })).toBeVisible();
     await insight.click();
-    await expect(tabs.getByRole('tab')).toHaveCount(3);
+    await expect(tabs.getByRole('tab')).toHaveCount(4);
     await expect.poll(() => insightLoaded(app, insightOrigin + '/run/solo:sdk-session')).toBe(true);
     await tabs.getByRole('button', { name: '关闭 观测', exact: true }).click();
     await expect(page.getByRole('tabpanel', { name: 'workflow.md' })).toBeVisible();
