@@ -10,10 +10,14 @@ export function initialStartupState(): StartupState {
   return { execution: { phase: 'checking' }, insight: { phase: 'checking' } };
 }
 
+export type RecentWorkspace =
+  { kind: 'local'; root: string; label: string; name: string } | { kind: 'ssh'; config: RemoteWorkspaceConfig };
+
 export interface StartupBridge {
   supportsSshPassword: boolean;
   close(): void;
-  chooseLocal(): Promise<string | undefined>;
+  recentWorkspaces(): Promise<RecentWorkspace[]>;
+  chooseLocal(recentRoot?: string): Promise<string | undefined>;
   chooseRemote(english: boolean): Promise<RemoteWorkspaceConfig | undefined>;
   submitRemote(config: RemoteWorkspaceConfig, password?: string): Promise<void>;
   resizeRemote(height: number): void;

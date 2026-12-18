@@ -1,7 +1,13 @@
+import { ArrowRight, Clock, FolderOpen, TerminalWindow } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { EXECUTION_BACKEND_NAME } from '../shared/executionBackendConfig';
-import { initialStartupState, type StartupChoice, type StartupService } from '../shared/startup';
-import { remoteWorkspaceLabel } from '../shared/workspace';
+import {
+  initialStartupState,
+  type RecentWorkspace,
+  type StartupChoice,
+  type StartupService,
+} from '../shared/startup';
+import { remoteWorkspaceLabel, type RemoteWorkspaceConfig } from '../shared/workspace';
 import { messages, type LocaleId } from './i18n';
 import { REMOTE_WORKSPACE_KEY, RemoteWorkspaceForm, remoteWorkspaceCopy } from './components/RemoteWorkspaceForm';
 import './remote-workspace.css';
@@ -12,6 +18,7 @@ import './startup.css';
 export function StartupScreen(): JSX.Element {
   const [choice, setChoice] = useState<StartupChoice>();
   const [workspaceLabel, setWorkspaceLabel] = useState('');
+  const [recent, setRecent] = useState<RecentWorkspace[]>([]);
   const [busy, setBusy] = useState(false);
   const [state, setState] = useState(initialStartupState);
   const [requestError, setRequestError] = useState('');
@@ -21,9 +28,13 @@ export function StartupScreen(): JSX.Element {
   const localLabel = messages[locale].openLocalWorkspace;
   const copy = english
     ? {
-        choose: 'Choose a workspace',
-        localHint: 'Choose a folder on this device',
-        remoteHint: 'Open an SSH host or Docker container',
+        choose: 'Open a workspace',
+        hint: 'Continue in a local folder, on an SSH host, or in a Docker container.',
+        connect: 'Connect to remote workspace',
+        recent: 'Recently opened',
+        local: 'Local',
+        empty: 'Workspaces you open will appear here.',
+        missing: 'Folder unavailable. Check the path or choose another folder.',
         title: 'Starting workbench',
         blockedTitle: 'Workbench startup blocked',
         loadingTitle: 'Loading workbench',
@@ -44,9 +55,13 @@ export function StartupScreen(): JSX.Element {
         close: 'Close startup window',
       }
     : {
-        choose: '选择工作区',
-        localHint: '选择本机文件夹',
-        remoteHint: '连接 SSH 主机或 Docker 容器',
+        choose: '打开工作区',
+        hint: '从本地目录、SSH 主机或 Docker 容器继续工作。',
+        connect: '连接远程工作区',
+        recent: '最近打开',
+        local: '本地',
+        empty: '打开过的工作区会显示在这里。',
+        missing: '无法访问此目录，请检查路径或重新选择本地工作区。',
         title: '正在启动工作台',
         blockedTitle: '工作台启动失败',
         loadingTitle: '正在加载工作台',
@@ -81,10 +96,12 @@ export function StartupScreen(): JSX.Element {
       setBusy(false);
     }
   };
-  const chooseLocal = async (): Promise<void> => {
+  const chooseLocal = async (recentRoot?: string): Promise<void> => {
     setBusy(true);
+    setRequestError('');
     try {
-      const root = await window.startup.chooseLocal();
+      const root = await window.startup.chooseLocal(recentRoot);
+      if (!root && recentRoot) setRequestError(copy.missing + ' ' + recentRoot);
       if (root) {
         setWorkspaceLabel(root);
         await run({ kind: 'local' });
@@ -95,11 +112,15 @@ export function StartupScreen(): JSX.Element {
       setBusy(false);
     }
   };
-  const chooseRemote = async (): Promise<void> => {
+  const chooseRemote = async (recentConfig?: RemoteWorkspaceConfig): Promise<void> => {
     setBusy(true);
     setRequestError('');
     try {
-      const config = await window.startup.chooseRemote(english);
+      const previous = loadWorkbenchState<RemoteWorkspaceConfig | null>(REMOTE_WORKSPACE_KEY, null);
+      if (recentConfig) saveWorkbenchState(REMOTE_WORKSPACE_KEY, recentConfig);
+      const config = await window.startup.chooseRemote(english).finally(() => {
+        if (recentConfig) saveWorkbenchState(REMOTE_WORKSPACE_KEY, previous);
+      });
       if (config) {
         setWorkspaceLabel((config.container ? 'SSH · ' : '') + remoteWorkspaceLabel(config));
         saveWorkbenchState(REMOTE_WORKSPACE_KEY, config);
@@ -113,6 +134,10 @@ export function StartupScreen(): JSX.Element {
   };
 
   useEffect(() => {
+    void window.startup
+      .recentWorkspaces()
+      .then(setRecent)
+      .catch(() => {});
     const unsubscribe = window.startup.onProgress(setState);
     const unsubscribeFailure = window.startup.onWorkbenchFailed(setRequestError);
     return () => {
@@ -142,7 +167,7 @@ export function StartupScreen(): JSX.Element {
           ×
         </button>
       </div>
-      <div className="startup-body">
+      <div className={choice ? 'startup-body' : 'startup-body startup-chooser'}>
         <div className="startup-heading">
           <h2>{title}</h2>
           {choice && (
@@ -166,46 +191,61 @@ export function StartupScreen(): JSX.Element {
           </div>
         )}
         {!choice && (
-          <div className="startup-workspace-actions">
-            <button
-              className="startup-workspace-card"
-              type="button"
-              aria-label={localLabel}
-              disabled={busy}
-              onClick={() => void chooseLocal()}
-            >
-              <span className="startup-workspace-icon" data-icon="folder" aria-hidden="true">
-                <i />
-              </span>
-              <span className="startup-workspace-copy">
-                <strong>{localLabel}</strong>
-                <small>{copy.localHint}</small>
-              </span>
-              <span className="startup-workspace-arrow" aria-hidden="true">
-                ›
-              </span>
-            </button>
-            <button
-              className="startup-workspace-card"
-              type="button"
-              aria-label={remoteCopy.open}
-              disabled={busy}
-              onClick={() => void chooseRemote()}
-            >
-              <span className="startup-workspace-icon" data-icon="terminal" aria-hidden="true">
-                <i />
-              </span>
-              <span className="startup-workspace-copy">
-                <strong>{remoteCopy.open}</strong>
-                <small>{copy.remoteHint}</small>
-              </span>
-              <span className="startup-workspace-arrow" aria-hidden="true">
-                ›
-              </span>
-            </button>
-          </div>
+          <>
+            <p className="startup-intro">{copy.hint}</p>
+            <div className="startup-workspace-actions">
+              <button type="button" disabled={busy} onClick={() => void chooseLocal()}>
+                <FolderOpen size={18} aria-hidden="true" />
+                {localLabel}
+              </button>
+              <button type="button" disabled={busy} onClick={() => void chooseRemote()}>
+                <TerminalWindow size={18} aria-hidden="true" />
+                {copy.connect}
+              </button>
+            </div>
+            {requestError && (
+              <p className="startup-error" role="alert">
+                {requestError}
+              </p>
+            )}
+            <section className="startup-recent" aria-labelledby="recent-heading">
+              <h3 id="recent-heading">{copy.recent}</h3>
+              {recent.length === 0 && <p>{copy.empty}</p>}
+              <div className="startup-recent-list">
+                {recent.map(entry => {
+                  const config = entry.kind === 'ssh' ? entry.config : undefined;
+                  const name = entry.kind === 'local' ? entry.name : entry.config.root.split('/').pop();
+                  const label =
+                    entry.kind === 'local'
+                      ? entry.label
+                      : remoteWorkspaceLabel({
+                          ...entry.config,
+                          host: entry.config.host + (entry.config.sshPort ? ':' + entry.config.sshPort : ''),
+                        });
+                  const kind = config ? (config.container ? 'Docker' : 'SSH') : copy.local;
+                  return (
+                    <button
+                      key={entry.kind === 'local' ? entry.root : JSON.stringify(entry.config)}
+                      type="button"
+                      disabled={busy}
+                      title={entry.kind === 'local' ? entry.root : label}
+                      onClick={() =>
+                        entry.kind === 'local' ? void chooseLocal(entry.root) : void chooseRemote(entry.config)
+                      }
+                    >
+                      <Clock size={17} aria-hidden="true" />
+                      <strong>{name}</strong>
+                      <span>{label}</span>
+                      <small>{kind}</small>
+                      <ArrowRight size={16} aria-hidden="true" />
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+            <OfflineExperiments messages={messages[locale]} />
+          </>
         )}
-        {!choice && <OfflineExperiments messages={messages[locale]} />}
         {choice && (
           <ul className="startup-services" aria-live="polite">
             {services.map(([service, name]) => {
@@ -242,16 +282,14 @@ export function StartupScreen(): JSX.Element {
             })}
           </ul>
         )}
-        {requestError && (
+        {choice && requestError && (
           <div className="startup-request-error">
             <p className="startup-error" role="alert">
               {requestError}
             </p>
-            {choice && (
-              <button className="startup-retry" type="button" disabled={busy} onClick={() => void run(choice)}>
-                {copy.retry}
-              </button>
-            )}
+            <button className="startup-retry" type="button" disabled={busy} onClick={() => void run(choice)}>
+              {copy.retry}
+            </button>
           </div>
         )}
       </div>

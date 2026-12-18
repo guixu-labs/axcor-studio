@@ -423,8 +423,8 @@ net.createServer(socket => {
     app = await launch();
     const startup = await app.firstWindow();
     const remoteWindow = app.waitForEvent('window');
-    await expect(startup.getByText('连接 SSH 主机或 Docker 容器')).toBeVisible();
-    await startup.getByRole('button', { name: '打开远程工作区' }).click();
+    await expect(startup.getByText(/SSH 主机或 Docker 容器/)).toBeVisible();
+    await startup.getByRole('button', { name: '连接远程工作区' }).click();
     const form = await remoteWindow;
     await expect(form.getByRole('main', { name: '打开远程工作区' })).toBeVisible();
     expect(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe('dark');
@@ -859,7 +859,12 @@ net.createServer(socket => {
     await expect(restart.getByText(/规则评分 35/)).toBeVisible();
     await expect(restart.locator('body')).not.toContainText('generated.txt');
     const reopenedWindow = app.waitForEvent('window');
-    await restart.getByRole('button', { name: '打开远程工作区' }).click();
+    const recent = restart.getByRole('region', { name: '最近打开' }).getByRole('button');
+    await expect(recent).toHaveCount(1);
+    await expect(recent).toContainText(docker ? 'Docker' : 'SSH');
+    const history = await restart.evaluate(() => window.startup.recentWorkspaces());
+    expect(JSON.stringify(history)).not.toContain(JSON.stringify(password));
+    await recent.click();
     const reopenedForm = await reopenedWindow;
     await expect(reopenedForm.getByLabel('SSH 配置中的主机')).toHaveValue('fixture');
     await expect(reopenedForm.getByLabel('Controller 端口')).toBeHidden();

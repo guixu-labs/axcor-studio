@@ -9,7 +9,8 @@ const startup: StartupBridge = {
   close: () => {
     ipcRenderer.send('startup:close');
   },
-  chooseLocal: () => ipcRenderer.invoke('startup:choose-local'),
+  recentWorkspaces: () => ipcRenderer.invoke('startup:recent'),
+  chooseLocal: recentRoot => ipcRenderer.invoke('startup:choose-local', recentRoot),
   chooseRemote: english => ipcRenderer.invoke('startup:choose-remote', english),
   submitRemote: (config, password) => ipcRenderer.invoke('startup:remote-submit', config, password),
   resizeRemote: height => {

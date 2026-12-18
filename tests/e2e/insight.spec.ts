@@ -463,7 +463,7 @@ exit 1
   test('shows progress and keeps the workbench hidden until Insight is ready', async () => {
     const readyFile = await launch(fixture.url, true);
     page = await app.firstWindow();
-    await expect(page.getByRole('button', { name: '打开远程工作区' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '连接远程工作区' })).toBeVisible();
     await expect(page.locator('.startup-services')).toHaveCount(0);
     const chooserHeight = await app.evaluate(
       ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentBounds().height,
@@ -507,6 +507,7 @@ exit 1
     try {
       await launch(backend.url);
       page = await app.firstWindow();
+      const initialHeight = await page.evaluate(() => innerHeight);
       await page.getByRole('button', { name: '打开本地工作区' }).click();
       const failedService = page.locator('.startup-services li', { hasText: 'Workflow Controller' });
       await expect(failedService).toHaveAttribute('data-phase', 'failed');
@@ -524,7 +525,7 @@ exit 1
       await expect(page.locator('input')).toHaveCount(0);
       await expect
         .poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentBounds().height))
-        .toBe(390);
+        .toBe(initialHeight);
       ready = true;
       await failedService.getByRole('button', { name: '重试 Workflow Controller' }).click();
       page = await workbenchPage(app);
