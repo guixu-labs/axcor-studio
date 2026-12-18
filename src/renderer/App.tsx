@@ -1510,6 +1510,54 @@ export default function App(): JSX.Element {
   const sidebarEntry = navigationSchema.find(entry => entry.id === activeNavigation);
   const gitPage = showSidebar && activeNavigation === 'versions' && versionSection === 'changes';
   const showPanel = showSidebar && activeNavigation !== 'runs';
+  const workspaceMenu = useRef<HTMLDivElement>(null);
+  const [previousLocal, setPreviousLocal] = useState<string>();
+  useEffect(() => {
+    let active = true;
+    setPreviousLocal(undefined);
+    if (workspace?.kind === 'local') {
+      void window.startup
+        .previousLocal()
+        .then(root => {
+          if (active) setPreviousLocal(root);
+        })
+        .catch(reportError);
+    }
+    return () => {
+      active = false;
+    };
+  }, [workspace, reportError]);
+  const switchWorkspace = async (destination: 'local' | 'startup' | 'previous') => {
+    workspaceMenu.current?.hidePopover();
+    if (hasDrafts) {
+      reportError(
+        english
+          ? 'Save or discard file changes before switching workspaces.'
+          : '请先保存或放弃文件修改，再切换工作区。',
+      );
+      return;
+    }
+    if (
+      changingWorkspace.current ||
+      savingFiles.current.size ||
+      runInFlight.current ||
+      chat.status === 'working' ||
+      chat.review
+    ) {
+      reportError(
+        english ? 'Finish the current operation before switching workspaces.' : '请先完成当前操作，再切换工作区。',
+      );
+      return;
+    }
+    changingWorkspace.current = true;
+    try {
+      await window.startup.switchWorkspace(destination);
+    } catch (error) {
+      reportError(error);
+    } finally {
+      changingWorkspace.current = false;
+    }
+  };
   const project = workspace?.root.split(/[\\/]/).filter(Boolean).at(-1) ?? t.workspace;
   const yamlFiles = tree
     .filter(entry => entry.type === 'file' && /\.ya?ml$/i.test(entry.path))
@@ -1773,9 +1821,32 @@ export default function App(): JSX.Element {
         <div className="topbar-navigation">
           <img src={new URL('./axcor.png', import.meta.url).href} alt="" />
           <strong>Axcor Studio</strong>
-          <button type="button" title={workspace?.root} onClick={showFiles}>
+          <button
+            type="button"
+            title={workspace?.root}
+            aria-controls="workspace-menu"
+            {...{ popovertarget: 'workspace-menu' }}
+          >
             <span>{project}</span>
             <CaretDown />
+          </button>
+        </div>
+        <div id="workspace-menu" ref={workspaceMenu} {...{ popover: 'auto' }}>
+          <strong>{english ? 'Current workspace' : '当前工作区'}</strong>
+          <p>
+            {workspace?.kind === 'ssh' ? remoteWorkspaceLabel(workspace.config, workspace.root) : workspace?.root}
+          </p>
+          {previousLocal && (
+            <button type="button" title={previousLocal} onClick={() => void switchWorkspace('previous')}>
+              {english ? 'Back to workspace' : '返回工作区'} ·{' '}
+              {previousLocal.split(/[\\/]/).filter(Boolean).at(-1) || previousLocal}
+            </button>
+          )}
+          <button type="button" onClick={() => void switchWorkspace('local')}>
+            {english ? 'Open another folder…' : '切换文件夹…'}
+          </button>
+          <button type="button" onClick={() => void switchWorkspace('startup')}>
+            {english ? 'Back to startup' : '返回启动页'}
           </button>
         </div>
         <MagicBar

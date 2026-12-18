@@ -1,5 +1,5 @@
 import { ArrowRight, Clock, FolderOpen, TerminalWindow } from '@phosphor-icons/react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { EXECUTION_BACKEND_NAME } from '../shared/executionBackendConfig';
 import {
   initialStartupState,
@@ -82,7 +82,7 @@ export function StartupScreen(): JSX.Element {
         close: '关闭启动窗口',
       };
 
-  const run = async (selected: StartupChoice, retry?: StartupService): Promise<void> => {
+  const run = useCallback(async (selected: StartupChoice, retry?: StartupService): Promise<void> => {
     setChoice(selected);
     setBusy(true);
     setRequestError('');
@@ -95,7 +95,7 @@ export function StartupScreen(): JSX.Element {
     } finally {
       setBusy(false);
     }
-  };
+  }, []);
   const chooseLocal = async (recentRoot?: string): Promise<void> => {
     setBusy(true);
     setRequestError('');
@@ -138,13 +138,21 @@ export function StartupScreen(): JSX.Element {
       .recentWorkspaces()
       .then(setRecent)
       .catch(() => {});
+    void window.startup
+      .initialLocal()
+      .then(root => {
+        if (!root) return;
+        setWorkspaceLabel(root);
+        return run({ kind: 'local' });
+      })
+      .catch(error => setRequestError(String(error)));
     const unsubscribe = window.startup.onProgress(setState);
     const unsubscribeFailure = window.startup.onWorkbenchFailed(setRequestError);
     return () => {
       unsubscribe();
       unsubscribeFailure();
     };
-  }, []);
+  }, [run]);
 
   const services: [StartupService, string][] = [
     ['execution', EXECUTION_BACKEND_NAME],

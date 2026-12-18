@@ -689,6 +689,14 @@ test.describe('run configuration', () => {
       const root = await window.evaluate(async () => (await globalThis.window.workbench.getWorkspace())?.root);
       expect(await fs.readFile(path.join(root!, 'notes.md'), 'utf8')).toBe('# Workflow output\n');
       expect(await fs.readFile(path.join(workspaceDir, 'notes.md'), 'utf8')).toBe('draft');
+      await window.locator('.topbar-navigation button').click();
+      const closed = window.waitForEvent('close');
+      await window.getByRole('button', { name: '返回工作区 · ' + path.basename(workspaceDir) }).click();
+      await closed;
+      window = await workbenchPage(app, false);
+      await expect(window.locator('.topbar-navigation button')).toHaveAttribute('title', workspaceDir);
+      expect(await fs.readFile(notes, 'utf8')).toBe('draft');
+      expect(await fs.readFile(path.join(root!, 'notes.md'), 'utf8')).toBe('# Workflow output\n');
     } finally {
       await fs.writeFile(notes, original);
     }

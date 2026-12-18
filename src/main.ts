@@ -1,3 +1,4 @@
+import { stat } from 'node:fs/promises';
 import { registerAgent } from './main/ideAgentIpc';
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, type WebContents } from 'electron';
 import path from 'node:path';
@@ -71,7 +72,7 @@ function loadRenderer(window: BrowserWindow, page?: 'startup' | 'remote'): Promi
   return window.loadFile(entry, page ? { query: { [page]: '1' } } : undefined);
 }
 
-function createSplash(): void {
+function createSplash(localRoot?: string): void {
   nativeTheme.themeSource = 'dark';
   const rows = Math.min(recentWorkspaces().length, 3);
   const height = SPLASH_BASE_HEIGHT + (rows ? rows * RECENT_ROW_HEIGHT : RECENT_HINT_HEIGHT);
@@ -86,6 +87,14 @@ function createSplash(): void {
     webPreferences,
   });
   splashWindow = window;
+  window.webContents.ipc.handle('startup:initial-local', async event => {
+    if (event.senderFrame !== window.webContents.mainFrame || workbenchWindow || quitting) return;
+    const root = localRoot;
+    localRoot = undefined;
+    if (!root) return;
+    if (!(await workspaces.choose(root))) throw new Error('无法访问目录 / Folder unavailable: ' + root);
+    return root;
+  });
   const failStartup = (error: unknown) => {
     if (quitting || window.isDestroyed() || window.isVisible()) return;
     clearTimeout(timeout);
@@ -148,6 +157,9 @@ function showWorkbenchFailure(window: BrowserWindow, message: string): void {
   window.destroy();
 }
 
+// Keep the actual source even if the profile cannot persist recent workspaces.
+let lastLocalRoot: string | undefined;
+
 function createWorkbench(sender: WebContents): void {
   if (quitting || sender !== splashWindow?.webContents || workbenchWindow) return;
   const window = new BrowserWindow({
@@ -161,6 +173,47 @@ function createWorkbench(sender: WebContents): void {
   });
   workbenchWindow = window;
   workspaces.lock();
+  let switching = false;
+  const initial = workspaces.workspace;
+  const source = lastLocalRoot;
+  const previous = recentWorkspaces().find(entry => entry.kind === 'local' && entry.root !== initial?.root);
+  const previousLocal = () => {
+    const current = workspaces.workspace;
+    if (current?.kind !== 'local' || initial?.kind !== 'local') return;
+    // Opening a snapshot changes the worktree inside the existing window, bypassing startup history.
+    if (current.root !== initial.root) return initial.root;
+    if (source && source !== initial.root) return source;
+    return previous?.kind === 'local' ? previous.root : undefined;
+  };
+  window.webContents.ipc.handle('startup:previous-local', event => {
+    if (event.senderFrame === window.webContents.mainFrame) return previousLocal();
+  });
+  window.webContents.ipc.handle('startup:switch', async (event, destination: unknown) => {
+    if (event.senderFrame !== window.webContents.mainFrame || quitting || switching || splashWindow) return;
+    switching = true;
+    try {
+      let root: string | undefined;
+      if (destination === 'previous') {
+        root = previousLocal();
+        if (!root) return;
+        if (!(await stat(root)).isDirectory()) throw new Error('Folder unavailable: ' + root);
+        if (quitting || window !== workbenchWindow) return;
+      } else if (destination === 'local') {
+        const result = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
+        root = result.filePaths[0];
+        if (quitting || window !== workbenchWindow || result.canceled || !root) return;
+        if (workspaces.workspace?.kind === 'local' && workspaces.workspace.root === root) return;
+      } else if (destination !== 'startup') return;
+      // Keep a window alive so window-all-closed doesn't quit the app during the handoff.
+      createSplash(root);
+      if (workspaces.workspace?.kind === 'local') lastLocalRoot = workspaces.workspace.root;
+      window.destroy();
+      stopAllExecutionPolls();
+      workspaces.release();
+    } finally {
+      switching = false;
+    }
+  });
   window.on('closed', () => {
     workbenchWindow = undefined;
   });
