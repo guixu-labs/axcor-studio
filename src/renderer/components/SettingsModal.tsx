@@ -1,3 +1,4 @@
+import './readability.css';
 import { AgentSettingsPanel } from './AgentSettingsPanel';
 import { ProvidersPanel } from './ProvidersPanel';
 import {
@@ -11,7 +12,7 @@ import {
   resolveFont,
   type Typography,
 } from '../settings';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { localeOptions, type LocaleId, type Messages } from '../i18n';
 import { useReportError } from './WorkbenchErrorDialog';
 
@@ -144,6 +145,9 @@ function CustomSelect({
     <div
       className={'custom-select' + (open ? ' open' : '')}
       ref={container}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
       onKeyDown={event => {
         if (event.key === 'Escape' && open) {
           event.preventDefault();
@@ -186,6 +190,7 @@ function CustomSelect({
               <button
                 className={'custom-select-option' + (item.id === selected ? ' selected' : '')}
                 role="option"
+                tabIndex={-1}
                 aria-selected={item.id === selected}
                 type="button"
                 onClick={() => {
@@ -258,7 +263,15 @@ export function SettingsModal({
     ideAgent: 'IDE Agent',
   };
   const categoryLabel = categoryLabels[activeCategory];
-  if (activeCategory === 'providers') {
+  const modal = useRef<HTMLDialogElement>(null);
+  const providerOpen = activeCategory === 'providers';
+  useLayoutEffect(() => {
+    const panel = modal.current;
+    if (!panel) return;
+    panel.showModal();
+    return () => panel.close();
+  }, [providerOpen]);
+  if (providerOpen) {
     return (
       <ProvidersPanel
         messages={messages}
@@ -271,14 +284,16 @@ export function SettingsModal({
     );
   }
   return (
-    <div
+    <dialog
       className="settings-backdrop"
-      role="presentation"
+      ref={modal}
+      aria-labelledby="settings-title"
+      onCancel={onClose}
       onMouseDown={event => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <section className="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <section className="settings-modal">
         <header className="settings-header">
           <div className="settings-title">
             <span className="settings-title-glyph" aria-hidden="true">
@@ -424,6 +439,6 @@ export function SettingsModal({
           </div>
         </div>
       </section>
-    </div>
+    </dialog>
   );
 }

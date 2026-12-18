@@ -60,7 +60,7 @@ test('IDE Agent saves a tested streaming model independently of the workflow ser
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach(w => w.setSize(1024, 720)));
     async function open() {
       await page.locator('.rail-settings').click();
-      await page.getByRole('button', { name: 'IDE Agent' }).click({ timeout: 4000 });
+      await page.getByRole('dialog').getByRole('button', { name: 'IDE Agent' }).click({ timeout: 4000 });
     }
     await open();
     await page.getByLabel('地址', { exact: true }).fill('http://127.0.0.1:' + address.port + '/v1');
