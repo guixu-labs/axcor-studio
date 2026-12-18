@@ -1,5 +1,5 @@
 import { AgentSettingsPanel } from './AgentSettingsPanel';
-import { DEFAULT_EXECUTION_BACKEND_URL } from '../../shared/executionBackendConfig';
+import { ProvidersPanel } from './ProvidersPanel';
 import {
   defaultFont,
   defaultTheme,
@@ -11,16 +11,15 @@ import {
   resolveFont,
   type Typography,
 } from '../settings';
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { localeOptions, type LocaleId, type Messages } from '../i18n';
-import { loadWorkbenchState, saveWorkbenchState } from '../workbench/storage';
-import type { ProviderKey } from '../../shared/executionBackendIpc';
-import { errorMessage, useReportError } from './WorkbenchErrorDialog';
+import { useReportError } from './WorkbenchErrorDialog';
 
 export type ThemeId = string;
 
 interface SettingsModalProps {
   initialAgent?: boolean;
+  initialProviders?: boolean;
   theme: ThemeId;
   typography: Typography;
   onThemeChange: (theme: ThemeId) => void;
@@ -230,435 +229,12 @@ function SelectField({
   );
 }
 
-const PROVIDER_RUNTIME_OPTIONS = [
-  { id: 'claude_sdk', label: 'Claude SDK' },
-  { id: 'claude_cli', label: 'Claude CLI' },
-  { id: 'opencode', label: 'OpenCode' },
-  { id: 'codex_cli', label: 'Codex CLI' },
-];
-
-function validationChip(validation: ProviderKey['worker_validation'], messages: Messages): JSX.Element {
-  if (!validation) return <span className="provider-chip provider-chip-untested">{messages.providerUntested}</span>;
-  // The backend reports validation either as a success boolean (test responses)
-  // or as a status string (persisted provider state).
-  if (typeof validation.success === 'boolean') {
-    return validation.success ? (
-      <span className="provider-chip provider-chip-ok">{messages.providerValidated}</span>
-    ) : (
-      <span className="provider-chip provider-chip-fail">{messages.providerFailed}</span>
-    );
-  }
-  if (typeof validation.status === 'string' && validation.status !== '') {
-    return validation.status === 'valid' ? (
-      <span className="provider-chip provider-chip-ok">{messages.providerValidated}</span>
-    ) : (
-      <span className="provider-chip provider-chip-fail" title={validation.error}>
-        {messages.providerFailed}
-      </span>
-    );
-  }
-  return <span className="provider-chip provider-chip-untested">{messages.providerUntested}</span>;
-}
-
-function providerRuntimeLabel(runtime?: string): string {
-  return PROVIDER_RUNTIME_OPTIONS.find(item => item.id === runtime)?.label ?? runtime ?? '';
-}
-
-function ProviderFeedback({ result: message }: { result?: string }): JSX.Element {
-  return (
-    <span className="provider-feedback" title={message}>
-      <span role="status">
-        {message && (
-          <>
-            <span aria-hidden="true">✓ </span>
-            {message}
-          </>
-        )}
-      </span>
-    </span>
-  );
-}
-
-function ProviderSection({
-  icon,
-  title,
-  children,
-  result,
-}: {
-  icon: string;
-  title: string;
-  children: ReactNode;
-  result?: string;
-}): JSX.Element {
-  return (
-    <section className="settings-field">
-      <span className="settings-field-icon" aria-hidden="true">
-        {icon}
-      </span>
-      <div className="settings-field-main">
-        <div className="provider-section-heading">
-          <h3 className="settings-field-title">{title}</h3>
-          <ProviderFeedback result={result} />
-        </div>
-        <div className="settings-field-control">{children}</div>
-      </div>
-    </section>
-  );
-}
-
-const providerNamesStorageKey = 'workbench.providerNames';
-
-async function providerIdentity(provider: ProviderKey): Promise<string> {
-  const config = [DEFAULT_EXECUTION_BACKEND_URL, provider.key, provider.runtime, provider.model, provider.base_url];
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(config)));
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-}
-
-function ProvidersPanel({ messages }: { messages: Messages }): JSX.Element {
-  const reportError = useReportError();
-  const [providers, setProviders] = useState<Array<ProviderKey & { identity: string }> | null>(null);
-  const [providerNames, setProviderNames] = useState(() =>
-    loadWorkbenchState<Record<string, string>>(providerNamesStorageKey, {}),
-  );
-  const [nameDraft, setNameDraft] = useState('');
-  const [listResult, setListResult] = useState<string>();
-  const [activeIndex, setActiveIndex] = useState<number>();
-  const [key, setKey] = useState('');
-  const [model, setModel] = useState('');
-  const [baseUrl, setBaseUrl] = useState('');
-  const [runtime, setRuntime] = useState('claude_sdk');
-  const [busy, setBusy] = useState(false);
-  const [testing, setTesting] = useState<string>();
-  const [candidateResult, setCandidateResult] = useState<string>();
-  const [cardResult, setCardResult] = useState<{ message: string; cardId: string }>();
-  const [expandedCard, setExpandedCard] = useState<string | null>(null);
-
-  const refresh = useCallback(async (): Promise<void> => {
-    try {
-      const rows = await window.executionBackend.listProviders();
-      setProviders(
-        await Promise.all(rows.map(async provider => ({ ...provider, identity: await providerIdentity(provider) }))),
-      );
-    } catch (refreshError) {
-      reportError(refreshError);
-    }
-  }, [reportError]);
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  const saveProviderName = (identity: string): void => {
-    const names = { ...providerNames };
-    const name = nameDraft.trim();
-    if (name) names[identity] = name;
-    else delete names[identity];
-    setNameDraft(name);
-    setProviderNames(names);
-    saveWorkbenchState(providerNamesStorageKey, names);
-  };
-
-  const run = async (
-    action: () => Promise<void>,
-    report: (result?: string) => void,
-    testId?: string,
-  ): Promise<void> => {
-    setBusy(true);
-    setTesting(testId);
-    report(undefined);
-    try {
-      await action();
-    } catch (actionError) {
-      const detail = errorMessage(actionError);
-      reportError(testId ? `${messages.providerTestFailed}：${detail}` : detail);
-    } finally {
-      setTesting(undefined);
-      setBusy(false);
-    }
-  };
-
-  const providerTestError = (result: { success?: boolean; error?: string }): string | undefined => {
-    if (result.error) return `${messages.providerTestFailed}：${result.error}`;
-    if (result.success === false) return messages.providerTestFailed;
-    return undefined;
-  };
-
-  const testCandidate = (): Promise<void> =>
-    run(
-      async () => {
-        const result = await window.executionBackend.testProviderKey(
-          key.trim(),
-          model.trim(),
-          baseUrl.trim(),
-          runtime,
-        );
-        const error = providerTestError(result);
-        if (error) reportError(error);
-        else setCandidateResult(messages.providerTestPassed);
-      },
-      setCandidateResult,
-      'candidate',
-    );
-
-  const addProvider = async (): Promise<void> => {
-    if (!key.trim()) {
-      setCandidateResult(undefined);
-      reportError(messages.providerKeyRequired);
-      return;
-    }
-    await run(async () => {
-      const rows = (providers ?? []).map(provider => ({
-        key: provider.key,
-        ...(provider.model ? { model: provider.model } : {}),
-        ...(provider.base_url ? { base_url: provider.base_url } : {}),
-        ...(provider.runtime ? { runtime: provider.runtime } : {}),
-      }));
-      rows.push({
-        key: key.trim(),
-        ...(model.trim() ? { model: model.trim() } : {}),
-        ...(baseUrl.trim() ? { base_url: baseUrl.trim() } : {}),
-        runtime,
-      });
-      const saved = await window.executionBackend.saveProviders(rows);
-      if (!saved.ok) {
-        reportError(saved.error ?? messages.providerSaveFailed);
-        return;
-      }
-      setKey('');
-      setModel('');
-      setBaseUrl('');
-      setCandidateResult(messages.providerSaved);
-      setListResult(undefined);
-      await refresh();
-    }, setCandidateResult);
-  };
-
-  return (
-    <div className="settings-fields">
-      <ProviderSection icon="＋" title={messages.addProvider}>
-        <div className="providers-form">
-          <fieldset
-            className="providers-form-grid"
-            disabled={testing === 'candidate'}
-            onChange={() => setCandidateResult(undefined)}
-          >
-            <div className="run-config-field">
-              <span className="run-config-title">{messages.providerRuntime}</span>
-              <CustomSelect
-                title={messages.providerRuntime}
-                items={PROVIDER_RUNTIME_OPTIONS}
-                selected={runtime}
-                onSelect={value => {
-                  setRuntime(value);
-                  setCandidateResult(undefined);
-                }}
-              />
-            </div>
-            <label className="run-config-field">
-              <span className="run-config-title">{messages.providerBaseUrl}</span>
-              <input
-                className="run-config-input"
-                type="text"
-                value={baseUrl}
-                aria-label={messages.providerBaseUrl}
-                onChange={event => setBaseUrl(event.target.value)}
-              />
-            </label>
-            <label className="run-config-field">
-              <span className="run-config-title">{messages.providerModel}</span>
-              <input
-                className="run-config-input"
-                type="text"
-                value={model}
-                aria-label={messages.providerModel}
-                onChange={event => setModel(event.target.value)}
-              />
-            </label>
-            <label className="run-config-field">
-              <span className="run-config-title">{messages.providerKey}</span>
-              <input
-                className="run-config-input"
-                type="password"
-                value={key}
-                aria-label={messages.providerKey}
-                onChange={event => setKey(event.target.value)}
-              />
-            </label>
-          </fieldset>
-          <div className="providers-form-actions">
-            <button
-              className="settings-image-button provider-test-button"
-              type="button"
-              disabled={busy}
-              aria-busy={testing === 'candidate'}
-              onClick={() => void testCandidate()}
-            >
-              {testing === 'candidate' ? messages.providerTesting : messages.testKey}
-            </button>
-            <button
-              className="settings-image-button"
-              type="button"
-              disabled={busy}
-              onClick={() => void addProvider()}
-            >
-              {messages.add}
-            </button>
-            <ProviderFeedback result={candidateResult} />
-          </div>
-        </div>
-      </ProviderSection>
-      <ProviderSection icon="☷" title={messages.providersExisting} result={listResult}>
-        <div className="provider-list">
-          {providers === null && <p className="providers-empty">{messages.providersDescription}</p>}
-          {providers?.length === 0 && (
-            <p className="providers-empty">
-              {messages.providerUntested} — {messages.providersDescription}
-            </p>
-          )}
-          {providers?.map(provider => {
-            const cardId = `${provider.provider_index}:${provider.identity}`;
-            const isExpanded = cardId === expandedCard;
-            const customName = providerNames[provider.identity] ?? '';
-            const defaultName =
-              [providerRuntimeLabel(provider.runtime), provider.model].filter(Boolean).join(' · ') ||
-              messages.defaultBadge;
-            const reportCardResult = (result?: string): void =>
-              setCardResult(result ? { message: result, cardId } : undefined);
-            return (
-              <div
-                className={
-                  'provider-row provider-card' +
-                  (provider.provider_index === activeIndex ? ' provider-row-active' : '')
-                }
-                key={cardId}
-              >
-                <button
-                  className="provider-card-head"
-                  type="button"
-                  aria-expanded={isExpanded}
-                  onClick={() => {
-                    setNameDraft(customName);
-                    setExpandedCard(isExpanded ? null : cardId);
-                  }}
-                >
-                  <span className="provider-name">{customName || defaultName}</span>
-                  {validationChip(provider.worker_validation, messages)}
-                  {provider.provider_index === activeIndex && (
-                    <span className="provider-chip provider-chip-active">{messages.providerActive}</span>
-                  )}
-                  <span className="provider-chevron" aria-hidden="true">
-                    {isExpanded ? '▾' : '▸'}
-                  </span>
-                </button>
-                {isExpanded && (
-                  <div className="provider-card-detail">
-                    <form
-                      className="provider-name-form"
-                      onSubmit={event => {
-                        event.preventDefault();
-                        saveProviderName(provider.identity);
-                      }}
-                    >
-                      <label className="run-config-field">
-                        <span className="run-config-title">{messages.providerName}</span>
-                        <input
-                          className="run-config-input"
-                          value={nameDraft}
-                          placeholder={defaultName}
-                          onChange={event => setNameDraft(event.target.value)}
-                        />
-                      </label>
-                      <button
-                        className="settings-image-button"
-                        type="submit"
-                        disabled={nameDraft.trim() === customName}
-                      >
-                        {messages.save}
-                      </button>
-                    </form>
-                    <div className="provider-meta">
-                      <span>
-                        {messages.providerBaseUrl}：{provider.base_url || messages.defaultBadge}
-                      </span>
-                      <span>
-                        {messages.providerKey}：{provider.masked}
-                      </span>
-                    </div>
-                    <div className="provider-actions">
-                      <button
-                        className="settings-image-button"
-                        type="button"
-                        disabled={busy}
-                        aria-busy={testing === cardId}
-                        onClick={() =>
-                          void run(
-                            async () => {
-                              const result = await window.executionBackend.testProvider(provider.provider_index);
-                              const error = providerTestError(result);
-                              if (error) {
-                                reportError(error);
-                                return;
-                              }
-                              reportCardResult(messages.providerTestPassed);
-                              setListResult(undefined);
-                              await refresh();
-                            },
-                            reportCardResult,
-                            cardId,
-                          )
-                        }
-                      >
-                        {testing === cardId ? messages.providerTesting : messages.testKey}
-                      </button>
-                      <button
-                        className="settings-image-button"
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          void run(async () => {
-                            const result = await window.executionBackend.activateProvider(provider.provider_index);
-                            if (!result.ok) {
-                              reportError(messages.providerActivateFailed);
-                              return;
-                            }
-                            setActiveIndex(result.activeIndex ?? provider.provider_index);
-                          }, reportCardResult)
-                        }
-                      >
-                        {messages.providerActive}
-                      </button>
-                      <button
-                        className="settings-image-button provider-delete"
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          void run(async () => {
-                            await window.executionBackend.deleteProvider(provider.provider_index);
-                            setExpandedCard(null);
-                            setListResult(messages.providerDeleted);
-                            await refresh();
-                          }, setListResult)
-                        }
-                      >
-                        {messages.deleteProvider}
-                      </button>
-                      <ProviderFeedback result={cardResult?.cardId === cardId ? cardResult.message : undefined} />
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </ProviderSection>
-    </div>
-  );
-}
-
 const categories = ['general', 'appearance', 'providers', 'ideAgent'] as const;
 const themeOptions = ['dark', 'light'].flatMap(group => themes.filter(theme => theme.group === group));
 
 export function SettingsModal({
   initialAgent,
+  initialProviders,
   theme,
   typography,
   locale,
@@ -673,7 +249,7 @@ export function SettingsModal({
   messages,
 }: SettingsModalProps): JSX.Element {
   const [activeCategory, setActiveCategory] = useState<(typeof categories)[number]>(
-    initialAgent ? 'ideAgent' : 'appearance',
+    initialProviders ? 'providers' : initialAgent ? 'ideAgent' : 'appearance',
   );
   const categoryLabels: Record<(typeof categories)[number], string> = {
     appearance: messages.appearance,
@@ -682,6 +258,18 @@ export function SettingsModal({
     ideAgent: 'IDE Agent',
   };
   const categoryLabel = categoryLabels[activeCategory];
+  if (activeCategory === 'providers') {
+    return (
+      <ProvidersPanel
+        messages={messages}
+        english={locale === 'en-US'}
+        fromRun={initialProviders}
+        onClose={onClose}
+        onSettings={() => setActiveCategory('appearance')}
+        renderSelect={props => <CustomSelect {...props} />}
+      />
+    );
+  }
   return (
     <div
       className="settings-backdrop"
@@ -830,10 +418,8 @@ export function SettingsModal({
                   onSelect={value => onLocaleChange(value as LocaleId)}
                 />
               </div>
-            ) : activeCategory === 'ideAgent' ? (
-              <AgentSettingsPanel messages={messages} locale={locale} />
             ) : (
-              <ProvidersPanel messages={messages} />
+              <AgentSettingsPanel messages={messages} locale={locale} />
             )}
           </div>
         </div>

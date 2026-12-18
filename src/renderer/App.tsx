@@ -267,6 +267,7 @@ export default function App(): JSX.Element {
     return () => observer.disconnect();
   }, [activeTabKey]);
   const [agentWidth, setAgentWidth] = useState(380);
+  const [providerSettings, setProviderSettings] = useState(false);
   const [workflows, setWorkflows] = useState(false);
   const [home, setHome] = useState(false);
   const [agentSettings, setAgentSettings] = useState(false);
@@ -1704,6 +1705,10 @@ export default function App(): JSX.Element {
               workspacePath={workspace?.root ?? ''}
               workflowFiles={yamlFiles}
               english={english}
+              onProviders={() => {
+                setProviderSettings(true);
+                setSettingsOpen(true);
+              }}
               onBack={
                 contentTabs.some(tab => tabKey(tab) === activeTab.returnTo)
                   ? () => closeContentTab(activeTab)
@@ -2241,6 +2246,7 @@ export default function App(): JSX.Element {
       {settingsOpen && (
         <SettingsModal
           initialAgent={agentSettings}
+          initialProviders={providerSettings}
           theme={theme}
           typography={typography}
           locale={locale}
@@ -2254,6 +2260,7 @@ export default function App(): JSX.Element {
           onClose={() => {
             setSettingsOpen(false);
             setAgentSettings(false);
+            setProviderSettings(false);
           }}
           messages={t}
         />
