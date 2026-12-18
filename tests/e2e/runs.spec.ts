@@ -297,7 +297,20 @@ function startFixtureBackend(): Promise<{ url: string; close: () => void }> {
       return;
     }
     if (req.method === 'GET' && req.url === '/api/v1/runs') {
-      res.end(JSON.stringify({ runs: [runRecord] }));
+      res.end(
+        JSON.stringify({
+          runs: [
+            runRecord,
+            ...[1, 2].map(n => ({
+              ...runRecord,
+              run_id: 'old-' + n,
+              label: 'older-' + n,
+              created_at: '2026-11-01T10:00:00+00:00',
+              status: 'completed',
+            })),
+          ],
+        }),
+      );
       return;
     }
     if (req.method === 'GET' && req.url === '/api/v1/runs/run-a') {
@@ -350,15 +363,8 @@ test.describe('execution runs', () => {
   let window: Page;
   let fixture: { url: string; close: () => void };
 
-  test.beforeAll(async () => {
-    fixture = await startFixtureBackend();
-  });
-
-  test.afterAll(() => {
-    fixture.close();
-  });
-
   test.beforeEach(async () => {
+    fixture = await startFixtureBackend();
     app = await launchWorkbench({
       args: ['--no-sandbox', `--user-data-dir=${test.info().outputPath('profile')}`],
       executionUrl: fixture.url,
@@ -371,15 +377,37 @@ test.describe('execution runs', () => {
     await window.evaluate(() => localStorage.clear());
     await window.reload();
     await expect(window.locator('.app-shell')).toBeVisible({ timeout: 10_000 });
-    await window.getByRole('button', { name: '运行', exact: true }).click();
+    await window.getByRole('button', { name: '运行配置', exact: true }).click();
   });
 
   test.afterEach(async () => {
     if (app) await app.close();
+    fixture.close();
+  });
+
+  test('keeps four recent runs accessible from compact navigation without reordering on open', async () => {
+    const entries = window.locator('.runs-panel').getByRole('option');
+    await expect(entries).toHaveCount(4);
+    const order = await entries.allTextContents();
+    await window.getByRole('button', { name: '运行记录', exact: true }).click();
+    await expect(entries).toHaveCount(5);
+    await window.getByRole('button', { name: '运行配置', exact: true }).click();
+    await expect(entries).toHaveCount(4);
+    await window.getByRole('button', { name: '文件', exact: true }).click();
+    const recent = window.getByRole('button', { name: '最近运行', exact: true });
+    await recent.click();
+    await expect(entries).toHaveText(order);
+    await window.getByRole('option', { name: /workflow\.md/ }).click();
+    await expect(window.locator('.run-detail')).toContainText('run-a');
+    await expect(entries).toHaveCount(0);
+    await recent.click();
+    await expect(entries).toHaveText(order);
+    await window.keyboard.press('Escape');
+    await expect(entries).toHaveCount(0);
   });
 
   test('lists runs and streams events for the selected run', async () => {
-    await expect(window.getByRole('heading', { name: '运行', exact: true })).toBeVisible();
+    await expect(window.getByRole('heading', { name: '最近运行', exact: true })).toBeVisible();
     const entry = window.getByRole('option', { name: /workflow\.md/ });
     await expect(entry).toBeVisible();
     await entry.click();
@@ -580,11 +608,12 @@ test.describe('execution runs', () => {
   });
 
   test('keeps the workspace chosen at startup fixed inside the workbench', async () => {
-    await window.getByRole('button', { name: '工作台', exact: true }).click();
+    await window.getByRole('button', { name: '文件', exact: true }).click();
     const explorer = window.getByRole('complementary', { name: '工作区', exact: true });
     await expect(explorer.locator('.explorer-workspace-path')).toContainText('axcor-e2e-workspace-');
     await expect(explorer.getByRole('button', { name: /打开.*工作区/ })).toHaveCount(0);
-    await expect(window.locator('.status-live')).toHaveText('工作区已就绪');
+    const path = await explorer.locator('.explorer-workspace-path').innerText();
+    await expect(window.locator('.status-live')).toHaveText('本地 · ' + path);
   });
 
   test('restores session mode from legacy settings', async () => {
@@ -592,7 +621,7 @@ test.describe('execution runs', () => {
       localStorage.setItem('workbench.runtime', JSON.stringify('opsbot-session'));
     });
     await window.reload();
-    await window.getByRole('button', { name: '运行', exact: true }).click();
+    await window.getByRole('button', { name: '运行配置', exact: true }).click();
     await expect(window.getByLabel('运行时', { exact: true })).toHaveValue('session');
   });
 });

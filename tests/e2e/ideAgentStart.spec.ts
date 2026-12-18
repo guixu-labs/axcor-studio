@@ -129,7 +129,7 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await page.getByRole('dialog').getByRole('button', { name: '打开变更' }).click();
     await expect(button('变更')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.version-changes')).toContainText('a.yaml');
-    await button('工作台').click();
+    await button('文件').click();
     expect(posts).toHaveLength(0);
     git('-c', 'user.name=fixture', '-c', 'user.email=fixture@example.test', 'commit', '-am', 'Save workflow');
     await ask('run');
@@ -211,7 +211,7 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await expect(page.locator('.run-detail')).toContainText('accepted-44');
     await expect(page.getByRole('button', { name: '查看实验', exact: true })).toBeVisible();
     expect(posts).toHaveLength(1);
-    await button('工作台').click();
+    await button('文件').click();
     await button('a.yaml').click();
     await ask('start with interrupted response');
     await button('确认启动').click();
@@ -221,10 +221,10 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await expect.poll(() => git('worktree', 'list').toString()).not.toContain('axcor-run-evidence');
     expect(posts).toHaveLength(2);
     async function checkout(name: string) {
-      await button('版本').click();
+      await button('Git').click();
       await page.getByRole('radio', { name, exact: true }).check();
       await button('检出到编辑区').click();
-      await expect(button('工作台')).toHaveAttribute('aria-current', 'page');
+      await expect(button('文件')).toHaveAttribute('aria-current', 'page');
     }
     await ask('late receipt');
     await button('确认启动').click();

@@ -109,7 +109,7 @@ test('real Controller loads Graph, survives reuse and releases both ports when t
       .getByRole('button', { name: /workflow\.yaml/ })
       .click();
     await expect(page.getByRole('heading', { name: 'workflow.yaml', exact: true })).toBeVisible();
-    await page.locator('.rail-item', { hasText: '运行' }).click();
+    await page.getByRole('button', { name: '运行配置', exact: true }).click();
     await page.getByLabel('运行名称').fill('real-controller');
     await confirmRun(page);
     await expect

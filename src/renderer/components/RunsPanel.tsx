@@ -1,12 +1,6 @@
 import { useId, useRef, type ReactNode, type Ref } from 'react';
 import type { SessionModelOption } from '../../shared/executionBackendIpc';
-import type {
-  GraphRunParams,
-  ReviewerThinkingMode,
-  Run,
-  RuntimeId,
-  SessionStartOptions,
-} from '../../shared/protocol';
+import type { GraphRunParams, ReviewerThinkingMode, RuntimeId, SessionStartOptions } from '../../shared/protocol';
 import { RUNTIMES } from '../../shared/protocol';
 import type { Messages } from '../i18n';
 
@@ -81,15 +75,6 @@ export function supportsCpx(runtime: string): boolean {
   return ['claude_cli', 'opencode', 'codex_cli'].includes(runtime);
 }
 
-interface RunsListProps {
-  runs: Run[];
-  configuring: boolean;
-  openConfig: () => void;
-  selectedRunId?: string;
-  onSelectRun: (runId: string) => void;
-  messages: Pick<RunsPanelMessages, 'runs' | 'runConfig' | 'noRuns' | 'runToSeeEvents'>;
-}
-
 interface RunConfigurationProps {
   workspacePath: string;
   isolationWarning?: string;
@@ -140,46 +125,6 @@ interface RunConfigurationProps {
   reviewerModel?: SessionModelOption;
   reviewerThinkingMode?: ReviewerThinkingMode;
   messages: RunsPanelMessages;
-}
-
-export function RunsList({
-  configuring,
-  openConfig,
-  runs,
-  selectedRunId,
-  onSelectRun,
-  messages,
-}: RunsListProps): JSX.Element {
-  return (
-    <div className="runs-panel">
-      <div className="run-list" role="listbox" aria-label={messages.runs}>
-        {runs.length ? (
-          runs.map(run => (
-            <button
-              className={'run-entry' + (run.id === selectedRunId ? ' active' : '')}
-              role="option"
-              aria-selected={run.id === selectedRunId}
-              key={run.id}
-              type="button"
-              onClick={() => onSelectRun(run.id)}
-            >
-              <i className={'run-dot ' + run.status} aria-hidden="true" />
-              <span className="run-entry-title">{run.workflowId}</span>
-              <small>{new Date(run.createdAt).toLocaleTimeString()}</small>
-            </button>
-          ))
-        ) : (
-          <div className="run-list-empty">
-            <strong>{messages.noRuns}</strong>
-            <p>{messages.runToSeeEvents}</p>
-          </div>
-        )}
-      </div>
-      <button className="run-config-toggle" type="button" aria-expanded={configuring} onClick={openConfig}>
-        {messages.runConfig}
-      </button>
-    </div>
-  );
 }
 
 export function RunConfiguration({

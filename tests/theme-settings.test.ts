@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { migrateLegacyThemeId, themes, normalizeTypography } from '../src/renderer/settings';
+import { defaultTheme, migrateLegacyThemeId, themes, normalizeTypography } from '../src/renderer/settings';
 
 const REQUIRED_TOKENS = [
   'surface-0',
@@ -15,18 +15,20 @@ const REQUIRED_TOKENS = [
 ];
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
-test('theme set matches the opsbot reference: 11 themes, 5 light and 6 dark', () => {
-  assert.equal(themes.length, 11);
-  assert.equal(themes.filter(theme => theme.group === 'light').length, 5);
-  assert.equal(themes.filter(theme => theme.group === 'dark').length, 6);
+test('Axcor dark and light themes retain the eleven existing choices', () => {
+  assert.equal(themes.length, 13);
+  assert.equal(themes.filter(theme => theme.group === 'light').length, 6);
+  assert.equal(themes.filter(theme => theme.group === 'dark').length, 7);
   assert.deepEqual(
     themes.map(theme => theme.id),
     [
+      'axcor-light',
       'github-light',
       'vscode-light',
       'one-light',
       'cappuccino-latte',
       'solarized-light',
+      'axcor-dark',
       'github-dark',
       'vscode-dark',
       'one-dark-pro',
@@ -47,6 +49,8 @@ test('every theme declares the full token set with valid colors', () => {
 });
 
 test('theme ids are unique and the default theme exists', () => {
+  assert.equal(defaultTheme.id, 'axcor-dark');
+  assert.equal(defaultTheme.tokens['surface-1'], '#151619');
   assert.equal(new Set(themes.map(theme => theme.id)).size, themes.length);
   assert.ok(themes.some(theme => theme.id === 'github-dark'));
 });

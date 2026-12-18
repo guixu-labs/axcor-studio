@@ -1,3 +1,15 @@
+import {
+  CaretDown,
+  ChartLine,
+  FileText,
+  Moon,
+  PlayCircle,
+  SlidersHorizontal,
+  Sparkle,
+  Sun,
+  X,
+} from '@phosphor-icons/react';
+import './studio.css';
 import { MagicBar } from './components/MagicBar';
 import { AgentSidebar, useAgentChat } from './components/AgentSidebar';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -43,7 +55,7 @@ import { WorkspaceVersionsPanel, type VersionSummary } from './components/Worksp
 import { WorkspaceExplorer } from './components/WorkspaceExplorer';
 import { MonacoEditor } from './components/MonacoEditor';
 import { RunDetail } from './components/RunDetail';
-import { RunConfiguration, RunsList, supportsCpx, type GraphVariableRow } from './components/RunsPanel';
+import { RunConfiguration, supportsCpx, type GraphVariableRow } from './components/RunsPanel';
 import {
   errorMessage,
   useWorkbenchErrors,
@@ -142,6 +154,7 @@ export default function App(): JSX.Element {
   const activateTab = (tab: ContentTab): void => {
     const key = tabKey(tab);
     setActiveTabKey(key);
+    setHome(false);
     if (tab.kind !== 'insight') {
       lastRegularTabKey.current = key;
       setInsightFromRail(false);
@@ -246,7 +259,16 @@ export default function App(): JSX.Element {
   }, []);
   const magicBar = useRef<HTMLInputElement>(null);
   const [agentOpen, setAgentOpen] = useState(false);
+  useEffect(() => {
+    const current = document.querySelector('.content-tab.active');
+    if (!current?.parentElement) return;
+    const observer = new ResizeObserver(() => current.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+    observer.observe(current.parentElement);
+    return () => observer.disconnect();
+  }, [activeTabKey]);
   const [agentWidth, setAgentWidth] = useState(380);
+  const [workflows, setWorkflows] = useState(false);
+  const [home, setHome] = useState(false);
   const [agentSettings, setAgentSettings] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
@@ -659,8 +681,13 @@ export default function App(): JSX.Element {
     });
     commands.execute('workbench.splitEditor');
   };
-  const navigate = (item: NavigationEntry): void => {
+  const navigate = (item: NavigationEntry, fromHistory = false): void => {
     commands.register('workbench.navigate', () => {
+      if (item.id !== 'settings') setHome(false);
+      if (item.id === 'workbench' && workflows) {
+        showFiles(false);
+        return;
+      }
       if (item.kind !== 'sidebar') {
         const openDestination: Record<Exclude<NavigationId, SidebarId>, () => void> = {
           experiments: () => {
@@ -687,7 +714,12 @@ export default function App(): JSX.Element {
       }
       if (
         item.id === 'runs' &&
-        (activeNavigation !== 'runs' || !layout.sidebarVisible || insightFromRail || experimentView)
+        (fromHistory ||
+          !configuring ||
+          activeNavigation !== 'runs' ||
+          !layout.sidebarVisible ||
+          insightFromRail ||
+          experimentView)
       ) {
         openConfig();
         return;
@@ -1292,6 +1324,25 @@ export default function App(): JSX.Element {
           ? activeNavigation
           : undefined;
   const sidebarEntry = navigationSchema.find(entry => entry.id === activeNavigation);
+  const showPanel = showSidebar && activeNavigation !== 'runs';
+  const project = workspace?.root.split(/[\\/]/).filter(Boolean).at(-1) ?? t.workspace;
+  const showFiles = (onlyWorkflows: boolean) => {
+    setHome(false);
+    setWorkflows(onlyWorkflows);
+    setActiveNavigation('workbench');
+    setExperimentsFullWidth(false);
+    setInsightFromRail(false);
+    setLayout(previous => ({ ...previous, sidebarVisible: true }));
+  };
+  const showHistory = () => {
+    setHome(false);
+    setExperimentsFullWidth(false);
+    setInsightFromRail(false);
+    setActiveNavigation('runs');
+    setLayout(previous => ({ ...previous, sidebarVisible: true }));
+    void refreshRuns().catch(reportError);
+  };
+
   const experimentScore = async (runId: string, runCreatedAt: string, update: boolean, experimentId: string) => {
     if (!workspace) return;
 
@@ -1389,7 +1440,7 @@ export default function App(): JSX.Element {
           key={workspace?.id}
           hasWorkspace={Boolean(workspace)}
           workspacePath={remote ? undefined : workspace?.root}
-          tree={tree}
+          tree={workflows ? tree.filter(node => node.type === 'dir' || /\.ya?ml$/i.test(node.path)) : tree}
           activeFile={file}
           onSelect={selectFile}
           messages={t}
@@ -1430,18 +1481,6 @@ export default function App(): JSX.Element {
         />
       ),
     },
-    runs: {
-      body: (
-        <RunsList
-          configuring={configuring}
-          openConfig={openConfig}
-          runs={runs}
-          selectedRunId={selectedRunId}
-          onSelectRun={id => openContentTab({ kind: 'run', resource: id })}
-          messages={t}
-        />
-      ),
-    },
   };
   const configureAgent = () => {
     setAgentSettings(true);
@@ -1450,6 +1489,10 @@ export default function App(): JSX.Element {
   const workbench = (
     <main
       className="app-shell"
+      data-theme={selectedTheme.id}
+      data-wide-nav={activeNavigation === 'runs' && showSidebar}
+      data-agent={agentOpen}
+      style={{ '--ui-ratio': typography.interfaceSize / 12 } as React.CSSProperties}
       onKeyDownCapture={event => {
         if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's')
           return;
@@ -1467,11 +1510,11 @@ export default function App(): JSX.Element {
     >
       <header className="topbar">
         <div className="topbar-navigation">
-          <button className="icon-button" type="button" aria-label={t.back} title={t.back}>
-            ‹
-          </button>
-          <button className="icon-button" type="button" aria-label={t.forward} title={t.forward}>
-            ›
+          <img src={new URL('./axcor.png', import.meta.url).href} alt="" />
+          <strong>Axcor Studio</strong>
+          <button type="button" title={workspace?.root} onClick={() => showFiles(false)}>
+            <span>{project}</span>
+            <CaretDown />
           </button>
         </div>
         <MagicBar
@@ -1489,6 +1532,14 @@ export default function App(): JSX.Element {
         />
         <div className="topbar-actions">
           <button
+            type="button"
+            className="icon-button"
+            aria-label={english ? 'Toggle color scheme' : '切换深浅模式'}
+            onClick={() => setTheme(selectedTheme.colorScheme === 'dark' ? 'axcor-light' : 'axcor-dark')}
+          >
+            {selectedTheme.colorScheme === 'dark' ? <Sun /> : <Moon />}
+          </button>
+          <button
             className="agent-toggle"
             aria-label={t.agent}
             aria-pressed={agentOpen}
@@ -1496,7 +1547,7 @@ export default function App(): JSX.Element {
             title="Agent (⌘ / Ctrl + L)"
             onClick={() => setAgentOpen(open => !open)}
           >
-            <span aria-hidden="true">✦</span> Agent
+            <Sparkle aria-hidden="true" /> Agent
           </button>
           <div className="workspace-remote-actions">
             {disconnected && workspace.kind === 'ssh' && (
@@ -1510,38 +1561,59 @@ export default function App(): JSX.Element {
               </button>
             )}
           </div>
-          <button
-            className="icon-button"
-            type="button"
-            onClick={() => {
-              setExperimentsFullWidth(false);
-              setLayout(previous =>
-                experimentView ? { ...previous, sidebarVisible: true } : toggleWorkbenchPart(previous, 'sidebar'),
-              );
-            }}
-            aria-label={t.toggleSidebar}
-            title={t.toggleSidebar}
-          >
-            <span className="sidebar-toggle-icon" aria-hidden="true" />
-          </button>
         </div>
       </header>
       <div
         className="left-workbench"
         data-sidebar-open={showSidebar}
-        style={showSidebar ? { gridTemplateColumns: `var(--rail-width) ${explorerWidth}px 4px` } : undefined}
+        style={showPanel ? { gridTemplateColumns: `var(--rail-width) ${explorerWidth}px 4px` } : undefined}
       >
-        <NavigationRail active={activeRail} onSelect={navigate} messages={t} />
-        {showSidebar && sidebarEntry?.kind === 'sidebar' && (
+        <NavigationRail
+          active={activeRail}
+          onSelect={navigate}
+          messages={t}
+          english={english}
+          configuring={configuring}
+          home={home}
+          workflows={workflows && activeRail === 'workbench'}
+          openHome={() => {
+            setActiveTabKey(undefined);
+            setExperimentsFullWidth(false);
+            setInsightFromRail(false);
+            setActiveNavigation('runs');
+            setLayout(previous => ({ ...previous, sidebarVisible: true }));
+            setHome(true);
+          }}
+          openWorkflows={() => showFiles(true)}
+          showAll={showHistory}
+          runs={runs}
+          selectedRunId={activeTab?.kind === 'run' ? activeTab.resource : undefined}
+          selectRun={id => openContentTab({ kind: 'run', resource: id })}
+          showRecent={showSidebar && activeNavigation === 'runs'}
+          toggle={() => {
+            setExperimentsFullWidth(false);
+            setLayout(previous =>
+              experimentView ? { ...previous, sidebarVisible: true } : toggleWorkbenchPart(previous, 'sidebar'),
+            );
+          }}
+        />
+
+        {showPanel && sidebarEntry?.kind === 'sidebar' && sidebarEntry.id !== 'runs' && (
           <SidebarFrame
-            title={t[sidebarEntry.title]}
+            title={
+              sidebarEntry.id === 'workbench' && workflows
+                ? english
+                  ? 'Workflows'
+                  : '工作流'
+                : t[sidebarEntry.title]
+            }
             actions={sidebarViews[sidebarEntry.id].actions}
             layout={'layout' in sidebarEntry ? sidebarEntry.layout : undefined}
           >
             {sidebarViews[sidebarEntry.id].body}
           </SidebarFrame>
         )}
-        {showSidebar && (
+        {showPanel && (
           <ResizeHandle
             direction="horizontal"
             onResize={delta => setExplorerWidth(Math.max(180, Math.min(360, explorerWidth + delta)))}
@@ -1595,9 +1667,15 @@ export default function App(): JSX.Element {
                     title={title}
                     onClick={() => activateTab(tab)}
                   >
-                    <span className={`content-tab-icon icon-${tab.kind}`} aria-hidden="true">
-                      {tab.kind === 'file' ? '≡' : tab.kind === 'run' ? '▶' : tab.kind === 'insight' ? '◉' : '◇'}
-                    </span>
+                    {tab.kind === 'config' ? (
+                      <SlidersHorizontal />
+                    ) : tab.kind === 'run' ? (
+                      <PlayCircle />
+                    ) : tab.kind === 'insight' ? (
+                      <ChartLine />
+                    ) : (
+                      <FileText />
+                    )}
                     <span className="content-tab-name">{label}</span>
                   </button>
                   <button
@@ -1607,7 +1685,9 @@ export default function App(): JSX.Element {
                     aria-label={t.closeTab(label)}
                     onClick={() => requestCloseTab(tab)}
                   >
-                    <span aria-hidden="true">×</span>
+                    <span aria-hidden="true">
+                      <X />
+                    </span>
                   </button>
                 </div>
               );
@@ -2017,7 +2097,18 @@ export default function App(): JSX.Element {
           {(!activeTab || (activeTab.kind === 'run' && !runs.some(run => run.id === activeTab.resource))) && (
             <section className={activeNavigation === 'runs' ? 'single-panel' : 'workspace-grid'}>
               <div className="empty-panel">
-                {activeNavigation === 'runs' && (
+                {home && (
+                  <div className="project-home">
+                    <img src={new URL('./axcor.png', import.meta.url).href} alt="" />
+                    <h1>{project}</h1>
+                    <div>
+                      <button onClick={() => showFiles(true)}>{english ? 'Workflows' : '工作流'}</button>
+                      <button onClick={() => showFiles(false)}>{english ? 'Files' : '文件'}</button>
+                      <button onClick={() => setAgentOpen(true)}>{english ? 'Ask Agent' : '询问 Agent'}</button>
+                    </div>
+                  </div>
+                )}
+                {!home && activeNavigation === 'runs' && (
                   <div className="empty-state">
                     <span className="empty-icon">▶</span>
                     <strong>{t.selectRun}</strong>
@@ -2056,13 +2147,7 @@ export default function App(): JSX.Element {
               openConfig();
             }}
             openRun={openAgentRun}
-            openRuns={() => {
-              setInsightFromRail(false);
-              setLayout(previous => ({ ...previous, sidebarVisible: true }));
-              setExperimentsFullWidth(false);
-              setActiveNavigation('runs');
-              void refreshRuns().catch(reportError);
-            }}
+            openRuns={showHistory}
             workspace={workspace}
             english={english}
             settingsOpen={settingsOpen}
@@ -2078,7 +2163,7 @@ export default function App(): JSX.Element {
               ' · ' +
               remoteWorkspaceLabel(workspace.config, workspace.root)
             : workspace
-              ? t.workspaceReady
+              ? (english ? 'Local' : '本地') + ' · ' + workspace.root
               : t.noWorkspace}
         </span>
         {file && (

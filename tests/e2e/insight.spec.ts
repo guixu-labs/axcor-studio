@@ -409,7 +409,7 @@ exit 1
   test('opens the insight session view for a completed run', async () => {
     await launch(fixture.url);
     page = await workbenchPage(app);
-    await page.getByRole('button', { name: '运行', exact: true }).click();
+    await page.getByRole('button', { name: '运行配置', exact: true }).click();
     await page.getByRole('option', { name: /Second run/ }).click();
     await page.getByRole('option', { name: /workflow\.md/ }).click();
     await page.getByRole('button', { name: '在 Insight 中查看' }).click();
@@ -441,7 +441,7 @@ exit 1
     try {
       await launch(backend.url);
       page = await workbenchPage(app);
-      await page.getByRole('button', { name: '运行', exact: true }).click();
+      await page.getByRole('button', { name: '运行配置', exact: true }).click();
       await page.getByRole('option', { name: /workflow\.md/ }).click();
       const run = page.getByRole('tabpanel', { name: 'workflow.md' });
       const button = run.getByRole('button', { name: '在 Insight 中查看' });
@@ -602,7 +602,7 @@ test('imports both Graph members and opens the full Insight run', async () => {
       }));
     }, runRecord.created_at);
     const page = await workbenchPage(app);
-    await page.getByRole('button', { name: '运行', exact: true }).click();
+    await page.getByRole('button', { name: '运行配置', exact: true }).click();
     await page.getByRole('option', { name: /workflow\.md/ }).click();
     const button = page.getByRole('button', { name: '工作流评测' });
     await expect(button).toBeVisible();
@@ -695,7 +695,7 @@ test('experiment keeps 78 after review until a successful explicit update', asyn
   try {
     const page = await workbenchPage(app);
     const button = (name: string) => page.getByRole('button', { name, exact: true });
-    await button('运行').click();
+    await button('运行配置').click();
     await page.getByRole('option', { name: /workflow\.md/ }).click();
 
     await button('工作流评测').click();

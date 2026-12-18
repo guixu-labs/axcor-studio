@@ -58,7 +58,7 @@ test.describe('monaco editor', () => {
     await window.locator('.monaco-editor').click();
     await window.keyboard.press('ControlOrMeta+a');
     await window.keyboard.insertText('# Preserved edit');
-    const workspace = window.getByRole('button', { name: '工作台', exact: true });
+    const workspace = window.getByRole('button', { name: '文件', exact: true });
     const explorer = window.getByRole('complementary', { name: '工作区', exact: true });
     const dividerX = await explorer.evaluate(node => node.getBoundingClientRect().left);
     const iconX = await workspace.evaluate(node => node.getBoundingClientRect().left);
@@ -72,7 +72,7 @@ test.describe('monaco editor', () => {
     await expect(workspace).not.toHaveAttribute('aria-current', 'page');
     await workspace.click();
     await expect(explorer).toBeVisible();
-    const runs = window.getByRole('button', { name: '运行', exact: true });
+    const runs = window.getByRole('button', { name: '运行配置', exact: true });
     const runsPanel = window.locator('.runs-panel');
     await runs.click();
     await expect(runsPanel).toBeVisible();
@@ -84,7 +84,7 @@ test.describe('monaco editor', () => {
     await expect(tabs.getByRole('tab', { name: '运行配置' })).toHaveAttribute('aria-selected', 'true');
     await tabs.getByRole('tab', { name: 'workflow.md' }).click();
     await expect(window.locator('.view-lines', { hasText: '# Preserved edit' })).toBeVisible();
-    await window.getByRole('button', { name: '工作台', exact: true }).click();
+    await window.getByRole('button', { name: '文件', exact: true }).click();
     await expect(tabs.getByRole('tab', { name: 'workflow.md' })).toHaveAttribute('aria-selected', 'true');
     await expect(window.locator('.view-lines', { hasText: '# Preserved edit' })).toBeVisible();
   });

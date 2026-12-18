@@ -9,7 +9,7 @@ function git(root: string, ...args: string[]): string {
   return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 
-const versions = (page: Page) => page.getByRole('button', { name: '版本', exact: true });
+const versions = (page: Page) => page.getByRole('button', { name: 'Git', exact: true });
 const pickVersion = (page: Page, name: string) => page.getByRole('radio', { name, exact: true });
 
 test('publishes versions in one Studio clone and fetches and reopens them in another', async () => {
@@ -114,13 +114,13 @@ test('publishes versions in one Studio clone and fetches and reopens them in ano
       await pickVersion(page, name).check();
       await expect(page.locator('.version-footer code')).toHaveAttribute('title', commit);
       await page.getByRole('button', { name: '检出到编辑区' }).click();
-      await expect(page.getByRole('button', { name: '工作台', exact: true })).toHaveAttribute('aria-current', 'page');
+      await expect(page.getByRole('button', { name: '文件', exact: true })).toHaveAttribute('aria-current', 'page');
       const root = await page.evaluate(async () => (await window.workbench.getWorkspace())?.root);
       expect(root).toBeTruthy();
       return root!;
     }
 
-    const workbench = page.getByRole('button', { name: '工作台', exact: true });
+    const workbench = page.getByRole('button', { name: '文件', exact: true });
     await workbench.click();
     await page.getByRole('button', { name: 'workflow.yaml', exact: true }).click();
     await page.locator('.monaco-editor').click();

@@ -1,3 +1,4 @@
+import { MagnifyingGlass } from '@phosphor-icons/react';
 import { useState, type RefObject } from 'react';
 import type { LocaleId } from '../i18n';
 import { agentLabels } from './AgentSettingsPanel';
@@ -74,10 +75,7 @@ export function MagicBar({
         if (event.target === event.currentTarget) input.current?.focus();
       }}
     >
-      <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M10 3c1.4 6.6 2.4 7.6 9 9-6.6 1.4-7.6 2.4-9 9-1.4-6.6-2.4-7.6-9-9 6.6-1.4 7.6-2.4 9-9Z" />
-        <path d="M19 0q.6 3.4 4 4-3.4.6-4 4-.6-3.4-4-4 3.4-.6 4-4Zm0 15q.6 3.4 4 4-3.4.6-4 4-.6-3.4-4-4 3.4-.6 4-4Z" />
-      </svg>
+      <MagnifyingGlass aria-hidden="true" />
       <input
         ref={input}
         aria-label="Magic Bar"
@@ -120,7 +118,9 @@ export function MagicBar({
           )}
         </button>
       ) : (
-        <kbd>{shortcut}</kbd>
+        <kbd>
+          <span>{shortcut}</span>
+        </kbd>
       )}
     </div>
   );

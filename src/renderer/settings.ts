@@ -12,13 +12,25 @@ export interface FontDefinition {
   family: string;
 }
 
-// Palettes aligned with the opsbot reference frontend (feat/reasoning-0day-adaptation,
-// src/opsbot/web/frontend/src/composables/useAppearance.ts): same theme ids, labels
-// and color values so the workbench shell matches the Opsbot and Insight views.
-// Slot mapping: surface-0 ← body, surface-1 ← surface, surface-2 ← card,
-// surface-3 ← input, border ← border, text ← text, muted ← textMuted,
-// accent ← primary. accent-soft (selected/highlight tint) is derived per theme.
+// Keep the previous themes available for existing workspaces and explicit user choices.
 export const themes: ThemeDefinition[] = [
+  {
+    id: 'axcor-light',
+    label: 'Axcor Light',
+    group: 'light',
+    colorScheme: 'light',
+    tokens: {
+      'surface-0': '#f2f3f5',
+      'surface-1': '#fafafa',
+      'surface-2': '#ffffff',
+      'surface-3': '#ffffff',
+      border: '#e0e1e6',
+      text: '#191a21',
+      muted: '#686b78',
+      accent: '#4a55b6',
+      'accent-soft': '#e4e6fb',
+    },
+  },
   {
     id: 'github-light',
     label: 'GitHub Light',
@@ -102,6 +114,23 @@ export const themes: ThemeDefinition[] = [
       muted: '#839496',
       accent: '#268bd2',
       'accent-soft': '#d9edf9',
+    },
+  },
+  {
+    id: 'axcor-dark',
+    label: 'Axcor Dark',
+    group: 'dark',
+    colorScheme: 'dark',
+    tokens: {
+      'surface-0': '#101114',
+      'surface-1': '#151619',
+      'surface-2': '#1e1f22',
+      'surface-3': '#1e1f22',
+      border: '#313238',
+      text: '#f3f4f7',
+      muted: '#aaacb6',
+      accent: '#b3bbff',
+      'accent-soft': '#242741',
     },
   },
   {
@@ -216,7 +245,11 @@ export function migrateLegacyThemeId(id: string): string {
 }
 
 export const fonts: FontDefinition[] = [
-  { id: 'system', label: 'System', family: 'Inter, ui-sans-serif, system-ui, sans-serif' },
+  {
+    id: 'system',
+    label: 'System',
+    family: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif',
+  },
   { id: 'arial', label: 'Arial', family: 'Arial, sans-serif' },
   { id: 'source-han-sans', label: '思源黑体', family: '"Source Han Sans SC", "Noto Sans CJK SC", sans-serif' },
   { id: 'pingfang', label: '苹方', family: 'PingFang SC, sans-serif' },
@@ -228,7 +261,7 @@ export const fonts: FontDefinition[] = [
   },
 ];
 
-export const defaultTheme = themes.find(theme => theme.id === 'github-dark') ?? themes[0];
+export const defaultTheme = themes.find(theme => theme.id === 'axcor-dark') ?? themes[0];
 export const defaultFont = fonts.find(font => font.id === 'system') ?? fonts[0];
 
 export const interfaceSizes = Array.from({ length: 9 }, (_, index) => index + 10);
