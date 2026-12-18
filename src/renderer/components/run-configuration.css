@@ -1,0 +1,418 @@
+.run-setup {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  container-type: inline-size;
+  color: var(--ink);
+  background: var(--bg);
+  font-size: calc(clamp(14px, 1.06vw, 16px) * var(--ui-ratio, 1));
+  line-height: 1.55;
+}
+.cfg-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.cfg-inner {
+  width: calc(100% - clamp(2em, 8cqw, 72px));
+  max-width: 736px;
+  margin: auto;
+}
+.run-setup
+  :is(.cfg-header, .cfg-modes, .cfg-path, .cfg-model, .cfg-isolation, .cfg-end, .run-target, summary, .cfg-check),
+.run-setup .cfg-inner button:not(dialog button) {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+}
+.run-setup .cfg-inner button:not(dialog button) {
+  border: none;
+  background: transparent;
+  border-radius: 0.47em;
+  color: var(--accent);
+  font-weight: 500;
+  line-height: 1.32;
+  padding: 0.42em 0.3em;
+  white-space: nowrap;
+}
+.run-setup .cfg-inner button:not(dialog button):enabled:hover,
+.cfg-groups summary:hover {
+  background: var(--hover);
+}
+.run-setup button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.run-setup svg {
+  width: 1.32em;
+  height: 1.32em;
+  flex: none;
+}
+.run-setup :is(button, summary, input, select, textarea):focus-visible {
+  outline: 2px solid #8995ff;
+  outline-offset: 2px;
+}
+.run-setup :is(.cfg-header, .cfg-model, .cfg-path, .cfg-end) {
+  justify-content: space-between;
+}
+.run-setup .cfg-header {
+  margin: 1.1em 0 0.58em;
+}
+.run-setup .cfg-header h2 {
+  margin: 0;
+  font-size: 1.65em;
+  line-height: 1.55;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: inherit;
+}
+.run-setup .cfg-inner .cfg-header button {
+  color: var(--muted);
+  font-size: 0.92em;
+}
+.cfg-modes {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 1em;
+}
+.run-setup .cfg-inner .cfg-modes button {
+  color: var(--muted);
+  font-size: 0.96em;
+  padding: 0.7em;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  white-space: normal;
+  text-align: left;
+}
+.run-setup .cfg-inner .cfg-modes button[aria-selected='true'] {
+  color: var(--ink);
+  border-color: var(--accent);
+}
+.cfg-modes [aria-selected='true'] svg,
+.cfg-groups details[open] summary svg:not(.angle) {
+  color: var(--accent);
+}
+.cfg-grid {
+  display: grid;
+  gap: 1em;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+}
+.cfg-grid:not(:first-child),
+.cfg-path + .cfg-grid {
+  margin-top: 1em;
+}
+.cfg-groups .cfg-grid {
+  margin-top: 0.2em;
+}
+.cfg-grid label,
+.cfg-check {
+  display: block;
+  font-weight: 500;
+  font-size: 0.96em;
+  min-width: 0;
+}
+.cfg-grid :is(input:not([type='checkbox']), textarea, select) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  border-radius: 7px;
+  background: var(--surface);
+  border: 1px solid var(--control-border);
+  font: inherit;
+  font-weight: 400;
+  line-height: 1.35;
+  color: inherit;
+  padding: 0.62em 0.75em;
+  margin-top: 0.42em;
+}
+.cfg-grid :is(select, input:not([type='checkbox'])) {
+  height: 2.8em;
+}
+.cfg-grid :is(input, textarea)::placeholder {
+  color: var(--muted);
+  opacity: 0.9;
+}
+.cfg-grid :is(input, textarea, select):disabled {
+  background: var(--nav);
+  color: var(--muted);
+  opacity: 0.82;
+}
+.cfg-grid textarea {
+  height: 4.4em;
+  resize: vertical;
+}
+.cfg-grid > div:has(.cfg-model) {
+  min-width: 0;
+  font-size: 0.96em;
+}
+.cfg-grid .cfg-model label {
+  font-size: inherit;
+}
+.run-setup .cfg-inner .cfg-model button {
+  padding: 0;
+  gap: 0.25em;
+  font-size: 0.875em;
+}
+.cfg-filename {
+  position: relative;
+}
+.cfg-filename input:not(:focus) {
+  color: transparent;
+}
+.cfg-filename input:not(:focus)::placeholder {
+  color: transparent;
+}
+.cfg-filename input:not(:focus)::-webkit-calendar-picker-indicator {
+  opacity: 0;
+}
+.cfg-filename svg {
+  position: absolute;
+  right: 0.22em;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  width: 0.84em;
+  height: 0.84em;
+}
+.cfg-filename input:focus ~ svg,
+.cfg-filename input:focus + span {
+  display: none;
+}
+.cfg-filename span {
+  position: absolute;
+  inset: 0 2em 0 calc(0.75em + 1px);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  pointer-events: none;
+  font-weight: 400;
+  line-height: 2.8em;
+}
+.run-setup .cfg-path {
+  min-height: 2em;
+  margin-top: 0.18em;
+  font-size: 0.91em;
+}
+.run-setup .cfg-inner .cfg-path button:first-child {
+  min-width: 0;
+  color: var(--muted);
+  padding: 0;
+  font-size: 0.92em;
+}
+.cfg-path button span,
+.run-target :is(strong, span),
+.cfg-groups summary small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run-setup .cfg-inner .cfg-path button:last-child {
+  font-size: 0.92em;
+}
+.cfg-groups {
+  margin: 1.15em 0 0.48em;
+  border-bottom: 1px solid var(--line);
+}
+.cfg-groups details {
+  border-top: 1px solid var(--line);
+  scroll-margin-block: 10px;
+}
+.run-setup .cfg-groups summary {
+  cursor: pointer;
+  min-height: 3.1em;
+  padding: 0.42em 0.35em 0.42em 0.1em;
+  gap: 0.65em;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.cfg-groups summary::-webkit-details-marker {
+  display: none;
+}
+.cfg-groups summary svg {
+  color: var(--muted);
+  font-size: 1.2em;
+}
+.cfg-groups summary .angle {
+  font-size: 0.92em;
+}
+.cfg-groups details[open] .angle {
+  transform: rotate(90deg);
+}
+.cfg-groups summary small {
+  margin-left: auto;
+  font-size: 0.89em;
+  color: var(--muted);
+  font-weight: 400;
+}
+.cfg-groups .cfg-grid {
+  padding: 0 0.45em 1.25em 1.65em;
+}
+.cfg-groups .cfg-grid > button {
+  justify-self: start;
+  height: 2.8em;
+}
+.cfg-grid .run-param-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 1em;
+  grid-column: 1/-1;
+}
+.run-setup .run-dock {
+  flex: none;
+  padding: 0.78em 0 0.9em;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+.run-setup .cfg-inner .cfg-isolation button {
+  padding: 0.2em;
+  font-size: 0.97em;
+  color: var(--muted);
+}
+.run-setup .cfg-isolation {
+  gap: 0.3em;
+}
+.cfg-check {
+  cursor: pointer;
+}
+.cfg-check input {
+  margin: 0;
+  width: 17px;
+  height: 17px;
+  accent-color: #6974ec;
+}
+.run-dock p {
+  margin: 0.17em 0 0.7em 29px;
+  font-size: 0.88em;
+  color: var(--muted);
+  max-height: 14vh;
+  overflow: auto;
+}
+.run-dock .cfg-warning {
+  color: var(--yellow);
+}
+.run-setup .cfg-inner .cfg-warning button {
+  display: inline-flex;
+  padding-block: 0;
+  margin-left: 0.5em;
+}
+.run-target,
+.run-target > div {
+  min-width: 0;
+}
+.run-target svg {
+  color: var(--muted);
+  font-size: 1.16em;
+}
+.run-target :is(strong, span) {
+  display: block;
+}
+.run-target strong {
+  font-weight: 550;
+}
+.run-target span {
+  color: var(--muted);
+  font-size: 0.88em;
+}
+.run-setup .cfg-inner .cfg-end button.run-action,
+.run-confirm button.primary-button {
+  background: #5868db;
+  border: 1px solid #727ff2;
+  color: white;
+  padding: 0.7em 1.1em;
+  box-shadow: none;
+}
+.run-setup .cfg-inner .cfg-end button.run-action:enabled:hover,
+.run-confirm button.primary-button:enabled:hover {
+  background: #6575ea;
+}
+
+.run-setup .workbench-dialog.run-confirm {
+  width: min(520px, 93vw);
+  max-height: 84vh;
+  padding: 22px;
+  border: 1px solid var(--control-border);
+  border-radius: 14px;
+  background: var(--pop);
+  box-shadow: 0 20px 100px #0006;
+  font-size: calc(15px * var(--ui-ratio, 1));
+  overflow-wrap: anywhere;
+}
+.run-confirm::backdrop {
+  background: #04051085;
+  backdrop-filter: none;
+}
+.run-confirm .cfg-header {
+  margin: 0 0 18px;
+}
+.run-confirm h2 {
+  font-size: 1.23em;
+}
+.run-confirm .cfg-header button,
+.run-confirm button.secondary-button {
+  display: flex;
+  padding: 0.42em 0.68em;
+  background: none;
+  border: none;
+  color: inherit;
+  font-size: inherit;
+}
+.run-confirm :is(.cfg-header button, button.secondary-button):hover {
+  background: var(--hover);
+}
+.run-confirm .cfg-summary {
+  background: var(--nav);
+  border-radius: 7px;
+  max-height: 42vh;
+  overflow: auto;
+  padding: 1em 1.2em;
+  font-size: 0.95em;
+  line-height: 1.62;
+}
+.run-confirm p {
+  font-size: inherit;
+  margin: 1em 0;
+}
+.run-confirm button.primary-button {
+  padding: 0.42em 0.68em;
+  font-size: inherit;
+}
+@container (max-width:520px) {
+  .run-setup .cfg-inner .cfg-end button.run-action {
+    font-size: 0.87em;
+    padding: 0.7em;
+  }
+  .run-setup .cfg-header {
+    margin: 0.74em 0 0.4em;
+  }
+  .run-setup .cfg-header h2 {
+    font-size: 1.35em;
+  }
+  .run-setup .cfg-modes {
+    gap: 0;
+  }
+  .cfg-groups .cfg-grid {
+    padding-inline: 0.3em;
+  }
+  .run-dock p {
+    margin-left: 0;
+  }
+}
+@container (max-width:400px) {
+  .cfg-grid {
+    grid-template-columns: 1fr;
+  }
+  .run-setup .cfg-inner .cfg-modes button {
+    padding: 0.55em 0.35em;
+  }
+}
+@media (max-height: 680px) {
+  .run-setup .run-dock {
+    padding: 0.48em 0 0.55em;
+  }
+  .run-dock p {
+    margin-bottom: 0.4em;
+  }
+}

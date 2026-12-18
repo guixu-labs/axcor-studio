@@ -622,6 +622,9 @@ test.describe('execution runs', () => {
     });
     await window.reload();
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
-    await expect(window.getByLabel('运行时', { exact: true })).toHaveValue('session');
+    await expect(window.getByRole('tab', { name: 'Workflow Controller Session', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
   });
 });
