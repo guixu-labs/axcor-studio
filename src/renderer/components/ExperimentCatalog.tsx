@@ -5,6 +5,7 @@ import type { ComparisonActions } from './ExperimentComparison';
 import { ExperimentSummary, OfflineTeam } from './OfflineExperiments';
 import { ExperimentScore } from './ExperimentScore';
 import { cacheSummaries, readSummaries } from '../workbench/experimentCache';
+import { ExperimentEmpty } from './ExperimentEmpty';
 import { ExperimentFilters } from './ExperimentFilters';
 import { ExperimentNotes, experimentNotes, useNotesRevision, localRunTime } from './ExperimentNotes';
 import { useEffect, useState, useRef } from 'react';
@@ -66,10 +67,21 @@ async function loadCatalog(workspace: Workspace, refresh: boolean, reportError: 
     for (const { id, reason } of team.unreadable) unreadable.push(name + ' · ' + id.slice(0, 12) + ' · ' + reason);
   }
 
-  return { entries, unreadable, failed, projectIdentity: versions?.projectIdentity };
+  return {
+    entries,
+    unreadable,
+    failed,
+    projectIdentity: versions?.projectIdentity,
+    hasRemote: names.length > 0,
+    fetched: refresh && names.length > 0 && !failed,
+    needsRepository: versions === null,
+    needsCommit: versions?.commit === null,
+    hasChanges: !!versions?.changes.length,
+  };
 }
 
 export function ExperimentCatalog({
+  onConfigureIsolated,
   onCompare,
   onDeleted,
   active,
@@ -78,6 +90,7 @@ export function ExperimentCatalog({
   messages,
   open,
 }: {
+  onConfigureIsolated: () => void;
   onCompare: (entries: CatalogEntry[]) => void;
   onDeleted: (id: string) => void;
   active: boolean;
@@ -117,7 +130,9 @@ export function ExperimentCatalog({
         }
       : undefined;
   const lastRefresh = useRef(0);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(!offline && !!workspace);
+  const [failed, setFailed] = useState(false);
+  const requestRefresh = () => setRefresh(n => n + 1);
   useEffect(() => {
     if (!active || !workspace || (workspace.kind === 'ssh' && !workspace.connected)) {
       setBusy(false);
@@ -126,7 +141,9 @@ export function ExperimentCatalog({
     let current = true;
     setBusy(true);
     const fail = (error: unknown) => {
-      if (current) reportError(error);
+      if (!current) return;
+      setFailed(true);
+      reportError(error);
     };
     const load = async () => {
       const requested = refresh > lastRefresh.current;
@@ -142,6 +159,7 @@ export function ExperimentCatalog({
         setPersonal(records);
       }
       if (!data.failed || workspace.kind === 'local') setTeam(data);
+      if (records && !data.failed) setFailed(false);
       lastRefresh.current = refresh;
       if (requested && data.unreadable.length)
         fail(messages.sharedExperiment.unreadable + '\n' + data.unreadable.join('\n'));
@@ -184,8 +202,20 @@ export function ExperimentCatalog({
         onCompare={onCompare}
         onDeleted={id => {
           onDeleted(id);
-          setRefresh(n => n + 1);
+          requestRefresh();
         }}
+        empty={
+          <ExperimentEmpty
+            messages={messages}
+            offline={offline}
+            busy={busy}
+            failed={failed || !!team?.unreadable.length}
+            fetched={!!team?.fetched}
+            team={team}
+            onConfigureIsolated={onConfigureIsolated}
+            onRefresh={requestRefresh}
+          />
+        }
         refresh={
           <button
             type="button"
@@ -194,7 +224,7 @@ export function ExperimentCatalog({
             title={labels.refresh}
             aria-busy={busy}
             disabled={busy || offline}
-            onClick={() => setRefresh(n => n + 1)}
+            onClick={requestRefresh}
           >
             <svg
               width="16"

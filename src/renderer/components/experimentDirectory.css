@@ -569,3 +569,63 @@
     opacity: 1;
   }
 }
+
+.directory-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  padding: 20px;
+  gap: 13px;
+  color: var(--muted);
+  text-align: center;
+}
+.directory-empty > svg {
+  flex: none;
+  margin-top: auto;
+}
+.directory-empty > :last-child {
+  margin-bottom: auto;
+}
+.directory-empty strong {
+  font-size: 1rem;
+  font-weight: 560;
+  color: var(--ink);
+}
+.directory-empty p {
+  margin: 0;
+  max-width: 36em;
+  line-height: 1.6;
+}
+.directory-empty small {
+  min-height: 1.5em;
+  font-size: 0.75rem;
+}
+.directory-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+.directory-empty button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.8125rem;
+}
+.directory-empty button svg {
+  width: 16px;
+  height: 16px;
+}
+.directory-empty button:disabled,
+.directory-toolbar > button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.directory-table-area:has(.directory-actions) .directory-empty {
+  margin-bottom: 56px;
+}

@@ -86,6 +86,12 @@ test('organizes experiments and keeps the selected baseline after a new score', 
     const views = page.locator('.directory-views');
     await expect(views.getByRole('button', { name: '全部' })).toContainText('2');
     await expect(page.getByRole('button', { name: /^对比实验/ })).toHaveCount(0);
+    await page.getByRole('searchbox').fill('missing workflow');
+    await expect(page.getByText('没有符合条件的实验。')).toBeVisible();
+    await expect(button('配置隔离运行')).toHaveCount(0);
+    await button('清除条件').click();
+    await expect(page.getByRole('searchbox')).toHaveValue('');
+    await expect(rows).toHaveCount(2);
     await page.getByRole('searchbox').fill('#001');
     await expect(button('全部')).toContainText('1');
     await page.getByRole('searchbox').clear();
@@ -318,7 +324,11 @@ test('links cached Docker summaries only on request in an empty Git project', as
     const source = page.getByRole('checkbox', { name: 'Docker fixture', exact: true });
     const row = page.locator('.version-experiment-row');
     await expect(row).toHaveCount(0);
+    await expect(page.getByText('暂无实验', { exact: true })).toBeVisible();
     await source.check();
+    await expect(page.getByRole('button', { name: '按工作流分组' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: '效果趋势' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: '配置隔离运行' })).toHaveCount(0);
     await expect(row).toContainText('cached.yaml');
     await row.click();
     await expect(page.locator('.experiment-report:visible')).toContainText('remote-graph');
@@ -328,5 +338,48 @@ test('links cached Docker summaries only on request in an empty Git project', as
     await expect(row).toHaveCount(0);
   } finally {
     await app.close();
+  }
+});
+
+test('offers isolated setup without starting a run and retries a failed experiment fetch', async () => {
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'empty-experiments-'));
+  const remote = test.info().outputPath('team.git');
+  const app = await launchWorkbench({ workspace, args: ['--user-data-dir=' + test.info().outputPath('profile')] });
+  try {
+    const page = await workbenchPage(app);
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    await button('实验').click();
+    const fetch = button('获取远端更新');
+    const configure = button('配置隔离运行');
+    await expect(configure).toBeInViewport();
+    await expect(page.getByText(/当前工作区还没有 Git 仓库/)).toBeVisible();
+    await expect(page.getByText('请先为项目配置 Git 远端。')).toBeVisible();
+    await expect(fetch).toBeDisabled();
+    await expect(button('效果趋势')).toBeDisabled();
+    await configure.click();
+    await expect(page.getByRole('tab', { name: 'Graph', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('checkbox', { name: '隔离工作区运行' })).toBeChecked();
+    await expect(button('核对运行配置')).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('.run-detail')).toHaveCount(0);
+
+    await git(workspace, ['init', '-q']);
+    await git(workspace, ['remote', 'add', 'origin', remote]);
+    await page.getByRole('tab', { name: '实验列表' }).click();
+    await expect(fetch).toBeEnabled();
+    await expect(page.getByText('请先在「Git」中创建首次提交。')).toBeVisible();
+    await fetch.click();
+    const failure = page.getByRole('dialog', { name: '操作失败' });
+    await expect(failure).toContainText('team.git');
+    await failure.getByRole('button', { name: '关闭' }).click();
+    await expect(page.getByText('暂无实验', { exact: true })).toHaveCount(0);
+    await git(workspace, ['init', '--bare', '-q', remote]);
+    await button('重新获取').click();
+    await expect(page.getByText('已获取远端更新。')).toBeVisible();
+    await expect(configure).toBeVisible();
+    await expect(fetch).toBeEnabled();
+  } finally {
+    await app.close();
+    await fs.rm(workspace, { recursive: true, force: true });
   }
 });

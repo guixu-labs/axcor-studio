@@ -1820,6 +1820,10 @@ export default function App(): JSX.Element {
               aria-label={t.experiments}
             >
               <ExperimentCatalog
+                onConfigureIsolated={() => {
+                  setExclusiveRun(true);
+                  configure('workflow');
+                }}
                 runActions={runActions}
                 onDeleted={deleted}
                 active={activeTab?.kind === 'catalog'}
