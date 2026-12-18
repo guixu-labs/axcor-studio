@@ -281,6 +281,132 @@
 .wl-dialog .wl-outline {
   border: 1px solid var(--control-border);
 }
+.wl-dialog.workbench-dialog {
+  width: min(520px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+  border-color: var(--control-border);
+  padding: 1.55em;
+  border-radius: 13px;
+  background: var(--pop);
+  font-size: calc(14px * var(--ui-ratio));
+  line-height: 1.5;
+}
+.wl-dialog::backdrop {
+  background: #04061294;
+  backdrop-filter: none;
+}
+.wl-dialog header {
+  justify-content: space-between;
+  margin-bottom: 1.3em;
+}
+.wl-dialog h2 {
+  font-size: 1.26em;
+  font-weight: 600;
+}
+.wl-dialog :is(header button, label, p) {
+  color: var(--muted);
+}
+.wl-dialog p {
+  font-size: 0.93em;
+  overflow-wrap: anywhere;
+}
+.wl-dialog .wl-search,
+.wl-name {
+  width: 100%;
+  background: var(--bg);
+  height: 2.75em;
+}
+.wl-dialog .wl-search {
+  margin-bottom: 0.7em;
+}
+.wl-choices {
+  overflow: auto;
+  max-height: 46vh;
+}
+.wl-choices button {
+  width: 100%;
+  text-align: left;
+  padding: 0.88em 0.65em;
+  justify-content: flex-start;
+  gap: 1em;
+}
+.wl-choices button > small,
+.wl-source button {
+  margin-left: auto;
+}
+.wl-dialog fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.wl-formats {
+  background: var(--bg);
+  border-radius: 8px;
+  padding: 3px;
+  gap: 0.28em;
+}
+.wl-formats button {
+  flex: 1;
+  white-space: normal;
+  padding: 0.6em;
+  color: var(--muted);
+}
+.wl-formats button[aria-pressed='true'] {
+  background: var(--control-border);
+  color: var(--ink);
+}
+.wl-formats button[aria-pressed='true'] svg,
+.wl-source button,
+.wl-dialog .wl-use {
+  color: var(--accent);
+}
+.wl-name,
+.wl-dialog textarea {
+  margin-top: 0.4em;
+}
+.wl-name > span {
+  font:
+    0.94em ui-monospace,
+    monospace;
+}
+.wl-dialog label {
+  display: block;
+  margin-top: 1em;
+}
+.wl-source {
+  margin-top: 1.1em;
+  font-size: 0.94em;
+  color: var(--muted);
+}
+.wl-dialog .wl-use {
+  float: right;
+  padding: 0;
+  margin-top: 1em;
+  font-size: 0.92em;
+}
+.wl-dialog textarea {
+  display: block;
+  background: var(--bg);
+  color: var(--ink);
+  width: 100%;
+  height: 9.4em;
+  padding: 0.8em;
+  resize: vertical;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  font: inherit;
+}
+.wl-dialog footer {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+  padding-top: 1.2em;
+  margin-top: 1.5em;
+}
+.wl-dialog footer button:nth-last-child(3) {
+  margin-right: auto;
+}
 @container (max-width:67em) {
   .wl-grid {
     grid-template-columns: 32px minmax(0, 1fr) 15% 25% 72px;

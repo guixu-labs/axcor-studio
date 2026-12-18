@@ -1383,7 +1383,26 @@ export default function App(): JSX.Element {
     if (path) setRunProgramPath(remote || !workspace ? path : workspace.root + '/' + path);
     openConfig();
   };
-
+  const createWorkflow = async (path: string, content: string, copyFrom?: string) => {
+    if (!workspace || disconnected || changingWorkspace.current) throw new Error(t.noWorkspace);
+    const scope = generation.current;
+    if (copyFrom) content = contents[copyFrom] ?? (await window.workbench.readFile(workspace.id, copyFrom)).content;
+    if (scope !== generation.current) return;
+    if (isFileDirty(path))
+      throw new Error(english ? 'A draft already exists for this file.' : '同名文件已有未保存的草稿。');
+    const result = await window.workbench.createWorkflowFile(workspace.id, path, content).catch(error => {
+      if (errorMessage(error).includes('File already exists'))
+        throw new Error(english ? 'File already exists. Choose another name.' : '文件已存在，请换一个名称。');
+      throw error;
+    });
+    if (scope !== generation.current) return;
+    versions.current[path] = result.version;
+    setContents(previous => ({ ...previous, [path]: result.content }));
+    setSavedContents(previous => ({ ...previous, [path]: result.content }));
+    showFiles();
+    openContentTab({ kind: 'file', resource: path });
+    void refreshRemoteDirectories(workspace, scope, [...new Set(['', parentDirectory(path)])]).catch(reportError);
+  };
   const experimentScore = async (runId: string, runCreatedAt: string, update: boolean, experimentId: string) => {
     if (!workspace) return;
 
@@ -1738,6 +1757,7 @@ export default function App(): JSX.Element {
               chat={chat}
               library={() => visit('library')}
               configure={path => configure('workflow', path)}
+              create={createWorkflow}
               edit={path => {
                 showFiles();
                 void selectFile(path);
