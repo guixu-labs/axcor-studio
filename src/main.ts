@@ -1,5 +1,5 @@
 import { registerAgent } from './main/ideAgentIpc';
-import { app, BrowserWindow, ipcMain, nativeTheme, screen, type WebContents } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, type WebContents } from 'electron';
 import path from 'node:path';
 import sshAskpass from '../remote/ssh-askpass.sh?raw';
 import dockerRelay from '../remote/docker-relay.py?raw';
@@ -86,15 +86,24 @@ function createSplash(): void {
     webPreferences,
   });
   splashWindow = window;
-  window.once('ready-to-show', () => window.show());
+  const failStartup = (error: unknown) => {
+    if (quitting || window.isDestroyed() || window.isVisible()) return;
+    clearTimeout(timeout);
+    dialog.showErrorBox('Axcor Studio 启动失败', String(error));
+    app.quit();
+  };
+  const timeout = setTimeout(() => failStartup('启动页加载超时，请重新启动应用。'), 30_000);
+  window.webContents.ipc.once('startup:splash-loaded', event => {
+    if (quitting || event.senderFrame !== window.webContents.mainFrame) return;
+    clearTimeout(timeout);
+    window.show();
+  });
   window.on('closed', () => {
+    clearTimeout(timeout);
     splashWindow = undefined;
     if (!quitting && !workbenchWindow?.isVisible()) app.quit();
   });
-  void loadRenderer(window, 'startup').catch(error => {
-    console.error('[startup]', error);
-    if (!quitting) app.quit();
-  });
+  void loadRenderer(window, 'startup').catch(failStartup);
 }
 
 function chooseRemoteWorkspace(parent: BrowserWindow, english: boolean): Promise<RemoteWorkspaceConfig | undefined> {

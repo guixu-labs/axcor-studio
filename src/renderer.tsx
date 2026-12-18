@@ -3,6 +3,17 @@ import { createRoot } from 'react-dom/client';
 import { RemoteWorkspaceScreen, StartupScreen } from './renderer/StartupScreen';
 import './renderer/app.css';
 
+function AfterPaint({ children, onPaint }: React.PropsWithChildren<{ onPaint: () => void }>): JSX.Element {
+  useEffect(() => {
+    // Allow the hidden window to paint the mounted page before showing it.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(onPaint);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [onPaint]);
+  return <>{children}</>;
+}
+
 const root = document.getElementById('root');
 
 if (!root) {
@@ -18,23 +29,19 @@ if (query.has('remote')) {
 } else if (query.has('startup')) {
   document.title = 'Axcor Studio';
   document.body.classList.add('startup-window');
-  renderer.render(<StartupScreen />);
+  renderer.render(
+    <AfterPaint onPaint={() => window.startup.splashLoaded()}>
+      <StartupScreen />
+    </AfterPaint>,
+  );
 } else {
   void import('./renderer/App')
     .then(({ default: App }) => {
-      function Workbench(): JSX.Element {
-        useEffect(() => {
-          // Give the hidden window a frame to paint the mounted workbench.
-          let frame = requestAnimationFrame(() => {
-            frame = requestAnimationFrame(() => window.startup.workbenchLoaded());
-          });
-          return () => cancelAnimationFrame(frame);
-        }, []);
-        return <App />;
-      }
       renderer.render(
         <React.StrictMode>
-          <Workbench />
+          <AfterPaint onPaint={() => window.startup.workbenchLoaded()}>
+            <App />
+          </AfterPaint>
         </React.StrictMode>,
       );
     })

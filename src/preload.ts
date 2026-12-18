@@ -24,6 +24,9 @@ const startup: StartupBridge = {
       ipcRenderer.removeListener('startup:progress', handler);
     };
   },
+  splashLoaded: () => {
+    ipcRenderer.send('startup:splash-loaded');
+  },
   workbenchLoaded: error => {
     ipcRenderer.send('startup:workbench-loaded', error);
   },

@@ -23,6 +23,7 @@ export interface StartupBridge {
   resizeRemote(height: number): void;
   run(choice: StartupChoice, retry?: StartupService): Promise<StartupState>;
   onProgress(listener: (state: StartupState) => void): () => void;
+  splashLoaded(): void;
   workbenchLoaded(error?: string): void;
   onWorkbenchFailed(listener: (message: string) => void): () => void;
 }
