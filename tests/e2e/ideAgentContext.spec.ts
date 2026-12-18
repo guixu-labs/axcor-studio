@@ -62,15 +62,36 @@ test('Agent scopes active files, pending turns and follow-ups to the selected Gi
     }
     await button('Agent').click();
     await expect(page.getByText('请在工作台打开工作流文件。')).toBeVisible();
+    const agent = page.getByRole('complementary', { name: 'IDE Agent' });
+    const parameters = agent.getByRole('button', { name: '设置运行参数' });
+    const draft = agent.getByRole('textbox', { name: '询问 Agent' });
+    await expect(parameters).toHaveCount(0);
+    await draft.fill('draft before configuration');
     await button('配置模型').click();
     await page.getByLabel('地址', { exact: true }).fill('http://127.0.0.1:' + address.port + '/v1');
     await page.getByLabel('模型', { exact: true }).fill('fixture');
     await button('测试并保存').click();
     await expect(page.getByText('连接成功，已保存。')).toBeVisible();
     await page.locator('.modal-close').click();
+    await expect(draft).toHaveValue('draft before configuration');
+    await expect(log).toContainText('打开 YAML 文件');
+    expect(requests).toHaveLength(0);
+    await button('a.yaml').click();
+    await expect(parameters).toBeEnabled();
+    await expect(log).toContainText('确认后才会在本地隔离运行');
+    await expect(log).not.toContainText('打开 YAML 文件');
+    await button('关闭 a.yaml').click();
+    await expect(parameters).toHaveCount(0);
+    await expect(log).toContainText('打开 YAML 文件');
     for (const name of ['a.yaml', 'b.yaml']) {
       await button(name).click();
       await expect(page.getByText('工作流 · ' + name, { exact: true })).toBeVisible();
+      await expect(parameters).toBeEnabled();
+      if (name === 'b.yaml') {
+        await button('Agent 设置').click();
+        await page.locator('.modal-close').click();
+        await expect(log).toContainText('reply-1');
+      }
       await ask(name === 'a.yaml' ? 'question-A' : 'wait');
       await expect(log).toContainText(name === 'a.yaml' ? 'reply-1' : 'waiting');
       expect(requests.at(-1)).toContain(name);

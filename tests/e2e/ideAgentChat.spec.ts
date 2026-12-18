@@ -211,7 +211,7 @@ test('Agent opens settings, streams replies and tool progress, recovers from int
     await expect(bar).toHaveValue('第二个现在怎么样？');
     release();
     await expect(page.getByRole('log', { name: 'Agent' })).toContainText('正在本地工作');
-    await expect(page.getByText('已完成', { exact: true })).toBeVisible();
+    await expect(page.locator('.agent-sidebar').getByText('已完成', { exact: true })).toBeVisible();
     const log = page.getByRole('log', { name: 'Agent' });
     await expect(log).not.toContainText('other');
     await expect(log.locator('time[datetime="2026-12-01T00:00:00Z"]').first()).toBeVisible();

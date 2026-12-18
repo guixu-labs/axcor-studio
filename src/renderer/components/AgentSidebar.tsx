@@ -1,6 +1,20 @@
+import {
+  ArrowUp,
+  ArrowUpRight,
+  CaretDown,
+  FileCode,
+  Folder,
+  GearSix,
+  SlidersHorizontal,
+  Sparkle,
+  Stop,
+  X,
+} from '@phosphor-icons/react';
+import { agentContext } from './agentContext';
+import './agentSidebar.css';
 import { AgentMarkdown } from './AgentMarkdown';
 import type { ReportError } from './WorkbenchErrorDialog';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   isAgentWorkflow,
   type AgentEvent,
@@ -257,11 +271,31 @@ export function AgentSidebar({
     ? { working: 'Thinking…', done: 'Complete', cancelled: 'Cancelled', idle: '', failed: 'Failed' }
     : { working: '思考中…', done: '已完成', cancelled: '已取消', idle: '', failed: '失败' };
   const label = english ? 'Ask Agent' : '询问 Agent';
-  const remote = workspace?.kind === 'ssh';
-  const location = remote ? remoteWorkspaceLabel(workspace.config, workspace.root) : workspace?.root;
-  const environment = remote ? (workspace.config.container ? 'Docker' : 'SSH') : english ? 'Local' : '本地';
-  const suggestions = [english ? 'Show recent workflow runs' : '最近有哪些运行？'];
-  if (!remote && chat.workflow) suggestions.push(english ? 'Run the current workflow' : '运行我正在编辑的工作流');
+  const contextId = useId();
+  const { remote, environment, disconnected, canStart, guidance, suggestions } = agentContext(
+    workspace,
+    chat.workflow,
+    english,
+  );
+  const settings = english ? 'Agent settings' : 'Agent 设置';
+  const closeAgent = english ? 'Close Agent' : '收起 Agent';
+  const runSettings = english ? 'Run settings' : '设置运行参数';
+  const setupModel = english ? 'Configure model' : '配置模型';
+  const sendLabel = english ? 'Send' : '发送';
+  const stopLabel = english ? 'Stop' : '停止';
+  const location =
+    workspace?.kind === 'ssh' ? remoteWorkspaceLabel(workspace.config, workspace.root) : workspace?.root;
+  const project = workspace
+    ? environment + ' · ' + (workspace.root.split(/[/\\]/).filter(Boolean).at(-1) || location)
+    : english
+      ? 'No workspace'
+      : '未打开工作空间';
+  const context = chat.workflow ? (english ? 'Workflow · ' : '工作流 · ') + chat.workflow : project;
+  const submit = () => {
+    if (!workspace || disconnected || !chat.draft.trim() || working || model === undefined) return;
+    if (!model) return configure();
+    chat.send();
+  };
   const progress = chat.review
     ? english
       ? 'Awaiting approval'
@@ -274,68 +308,102 @@ export function AgentSidebar({
         ? status[chat.status as keyof typeof status]
         : status.failed;
   return (
-    <aside className="agent-sidebar" aria-label="IDE Agent">
+    <aside
+      className="agent-sidebar"
+      aria-label="IDE Agent"
+      onKeyDown={event => {
+        if (
+          event.key === 'Escape' &&
+          !event.nativeEvent.isComposing &&
+          !event.currentTarget.querySelector(':popover-open')
+        )
+          close();
+      }}
+    >
       <div className="agent-heading">
         <strong>
-          <span aria-hidden="true">✦</span> Agent
+          <Sparkle weight="duotone" size={19} aria-hidden /> IDE Agent
         </strong>
-        {workspace?.kind === 'local' && !chat.review && (
-          <button className="agent-inline" disabled={working} onClick={openConfig}>
-            {english ? 'Run settings' : '设置运行参数'}
-          </button>
+        {remote && (
+          <small>{disconnected ? (english ? 'Offline' : '已断线') : english ? 'Query only' : '仅查询'}</small>
         )}
         <span role="status">{progress}</span>
-        <button className="icon-button" aria-label={english ? 'Close Agent' : '收起 Agent'} onClick={close}>
-          ×
+        <button className="icon-button" aria-label={settings} title={settings} onClick={configure}>
+          <GearSix size={17} />
+        </button>
+        <button className="icon-button" aria-label={closeAgent} title={closeAgent} onClick={close}>
+          <X size={16} />
         </button>
       </div>
       <div className="agent-context">
-        <span title={location}>
-          {workspace
-            ? environment + ' · ' + (workspace.root.split(/[/\\]/).filter(Boolean).at(-1) || location)
-            : english
-              ? 'No workspace'
-              : '未打开工作空间'}
-        </span>
-        <span title={chat.workflow}>
-          {chat.workflow
-            ? (english ? 'Workflow · ' : '工作流 · ') + chat.workflow
-            : english
-              ? 'Open a workflow file in Workbench.'
-              : '请在工作台打开工作流文件。'}
-        </span>
+        <button className="agent-target" title={context} {...{ popovertarget: contextId }}>
+          {chat.workflow ? <FileCode size={16} /> : <Folder size={16} />}
+          <span>{context}</span>
+          <CaretDown size={12} />
+        </button>
+        <div className="agent-context-detail" id={contextId} {...{ popover: 'auto' }}>
+          <strong>{english ? 'Current context' : '当前上下文'}</strong>
+          <div>{project}</div>
+          <div>{location}</div>
+          {chat.workflow && <div>{chat.workflow}</div>}
+          <small>{guidance}</small>
+        </div>
+        {canStart && !chat.review && (
+          <button
+            className="agent-parameters"
+            disabled={working}
+            aria-label={runSettings}
+            title={runSettings}
+            onClick={openConfig}
+          >
+            <SlidersHorizontal size={15} />
+            <span>{english ? 'Run settings' : '运行参数'}</span>
+          </button>
+        )}
       </div>
       <div role="log" aria-label="Agent" ref={log}>
-        {!chat.lines.length && model !== undefined && (
+        {(!chat.lines.length || model === '') && model !== undefined && (
           <div className="agent-welcome">
-            <strong>{english ? 'Workflow assistant' : '工作流助手'}</strong>
-            <p>
-              {!workspace
+            <Sparkle size={28} weight="duotone" aria-hidden />
+            <strong>
+              {!model
                 ? english
-                  ? 'Open a workspace from the startup page.'
-                  : '请从启动页打开工作空间。'
-                : remote
-                  ? english
-                    ? 'Check runs in this remote workspace. Starting a run requires a local Git workspace.'
-                    : '可查询远程运行记录。启动工作流需切换到本地 Git 工作空间。'
-                  : english
-                    ? 'Check run status or open a YAML file to request an isolated run.'
-                    : '查看最近的运行，或打开 YAML 文件，确认后在本地隔离运行工作流。'}
-            </p>
-            {workspace &&
-              model &&
-              suggestions.map(prompt => (
-                <button
-                  key={prompt}
-                  onClick={() => {
-                    chat.setDraft(prompt);
-                    input.current?.focus();
-                  }}
-                >
-                  {prompt}
-                  <span aria-hidden="true">↗</span>
+                  ? 'Set up a chat model'
+                  : '先配置对话模型'
+                : english
+                  ? 'How can I help?'
+                  : '有什么可以帮你？'}
+            </strong>
+            {!model ? (
+              <>
+                <p>
+                  {english ? 'Test and save a model, then send your draft.' : '测试通过并保存后再发送，草稿会保留。'}
+                </p>
+                <button className="primary-button" ref={setup} data-agent-focus onClick={configure}>
+                  {setupModel}
                 </button>
-              ))}
+                {workspace?.kind === 'local' && !chat.workflow && (
+                  <small>{english ? 'Open a workflow file in Workbench.' : '请在工作台打开工作流文件。'}</small>
+                )}
+                {remote && <small>{guidance}</small>}
+              </>
+            ) : (
+              <>
+                <p>{guidance}</p>
+                {suggestions.map(prompt => (
+                  <button
+                    key={prompt}
+                    onClick={() => {
+                      chat.setDraft(prompt);
+                      input.current?.focus();
+                    }}
+                  >
+                    {prompt}
+                    <ArrowUpRight size={14} aria-hidden />
+                  </button>
+                ))}
+              </>
+            )}
           </div>
         )}
         {chat.lines.map((line, index) => {
@@ -411,51 +479,48 @@ export function AgentSidebar({
           />
         )}
       </div>
-      {model === '' ? (
-        <div className="agent-setup">
-          <p>{english ? 'Connect a model to start chatting.' : '连接模型后即可开始对话。'}</p>
-          <button className="primary-button" ref={setup} data-agent-focus onClick={configure}>
-            {english ? 'Configure model' : '配置模型'}
-          </button>
-        </div>
-      ) : (
-        model && (
-          <div className="agent-composer">
-            <textarea
-              ref={input}
-              data-agent-focus
-              rows={1}
-              aria-label={label}
-              placeholder={english ? 'Ask Agent · Shift + Enter for a new line' : '询问 Agent · Shift + Enter 换行'}
-              maxLength={4000}
-              disabled={!workspace}
-              value={chat.draft}
-              onChange={e => chat.setDraft(e.target.value)}
-              onKeyDown={e => {
-                if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)
-                  return;
-                e.preventDefault();
-                if (!working && !e.repeat) void chat.send();
-              }}
-            />
-            <div className="agent-actions">
-              <button className="agent-model" title={model} onClick={configure}>
-                {model} ▾
+      {model !== undefined && (
+        <div className="agent-composer">
+          <textarea
+            ref={input}
+            data-agent-focus={model ? true : undefined}
+            rows={1}
+            aria-label={label}
+            placeholder={english ? 'Ask IDE Agent…' : '向 IDE Agent 提问…'}
+            title={english ? 'Shift + Enter for a new line' : 'Shift + Enter 换行'}
+            maxLength={4000}
+            disabled={!workspace}
+            value={chat.draft}
+            onChange={e => chat.setDraft(e.target.value)}
+            onKeyDown={e => {
+              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)
+                return;
+              e.preventDefault();
+              if (!e.repeat) submit();
+            }}
+          />
+          <div className="agent-actions">
+            <button className="agent-model" title={model || settings} onClick={configure}>
+              <span>{model || (english ? 'Select model' : '选择模型')}</span>
+              <CaretDown size={12} />
+            </button>
+            {working ? (
+              <button aria-label={stopLabel} title={stopLabel} onClick={chat.stop}>
+                <Stop weight="fill" size={14} />
               </button>
-              {working ? (
-                <button onClick={chat.stop}>{english ? 'Stop' : '停止'}</button>
-              ) : (
-                <button
-                  className="primary-button"
-                  disabled={!workspace || !chat.draft.trim()}
-                  onClick={() => void chat.send()}
-                >
-                  {english ? 'Send' : '发送'}
-                </button>
-              )}
-            </div>
+            ) : (
+              <button
+                className="primary-button"
+                aria-label={sendLabel}
+                title={model ? sendLabel : setupModel}
+                disabled={!workspace || disconnected || !chat.draft.trim()}
+                onClick={submit}
+              >
+                <ArrowUp size={16} />
+              </button>
+            )}
           </div>
-        )
+        </div>
       )}
     </aside>
   );
