@@ -32,7 +32,7 @@
 }
 .home-wrap h1 {
   text-align: center;
-  font-size: clamp(26px, 2.72vw, 43px);
+  font-size: calc(clamp(26px, 2.72vw, 43px) * var(--ui-ratio));
   letter-spacing: 0.065em;
   margin: 3vh 0 3.2vh;
   font-weight: 650;
