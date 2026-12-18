@@ -530,7 +530,7 @@ textarea {
 }
 .run-console {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
   padding: 0;
   background: var(--surface-1);
@@ -546,7 +546,7 @@ textarea {
 }
 .run-detail-title {
   display: flex;
-  flex: 1;
+  flex: 1 1 240px;
   min-width: 0;
   align-items: center;
   gap: 10px;
@@ -568,8 +568,18 @@ textarea {
   font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
 }
+.run-evidence-error {
+  max-width: min(32ch, 100%);
+  max-height: 3em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
 .run-actions {
   display: flex;
+  align-items: center;
+  min-width: 0;
+  font-size: 0.75rem;
   flex-wrap: wrap;
   gap: 6px;
 }
@@ -583,13 +593,6 @@ textarea {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr) clamp(190px, 26%, 310px);
   gap: 8px;
   padding: 8px;
-}
-.evidence-panel {
-  min-width: 0;
-  margin: 0 8px 8px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--surface-2);
 }
 .run-evidence-option {
   display: flex;
@@ -624,27 +627,6 @@ textarea {
 }
 .run-evidence-config small {
   color: var(--muted);
-}
-.evidence-heading {
-  padding: 7px 10px;
-  cursor: pointer;
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-.evidence-scroll {
-  max-height: min(32vh, 320px);
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 8px 10px;
-  border-top: 1px solid var(--border);
-  background: var(--surface-0);
-  font-size: 0.75rem;
-  overflow-wrap: anywhere;
-}
-.evidence-scroll h3,
-.evidence-scroll p {
-  margin: 6px 0;
-  font-size: 0.75rem;
 }
 .evidence-events {
   margin: 0;
@@ -2122,11 +2104,13 @@ h3.settings-field-title {
   flex: none;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .run-entry[data-status='running'] > svg,
+  .history-status[data-status='running'] > svg,
   .version-refresh [data-spinning='true'] {
-    animation: version-refresh 1s linear infinite;
+    animation: icon-spin 1s linear infinite;
   }
 }
-@keyframes version-refresh {
+@keyframes icon-spin {
   to {
     transform: rotate(360deg);
   }
@@ -2912,7 +2896,6 @@ h3.settings-field-title {
   background: var(--surface-3);
 }
 
-.experiment-link,
 .comparison-counts,
 .experiment-comparison label {
   display: flex;
@@ -2921,23 +2904,14 @@ h3.settings-field-title {
   flex-wrap: wrap;
   font-size: 0.75rem;
 }
-.experiment-link {
-  padding: 6px 12px;
-}
-.experiment-link span,
 .comparison-counts,
 .experiment-comparison > p {
   color: var(--muted);
 }
-.experiment-link button:first-of-type {
-  margin-left: auto;
-}
-.experiment-link button:last-child,
 .experiment-row-status b,
 .comparison-counts b {
   color: var(--accent);
 }
-.experiment-link button,
 .comparison-actions button.secondary-button,
 .experiment-comparison header button.secondary-button {
   font-size: 0.75rem;

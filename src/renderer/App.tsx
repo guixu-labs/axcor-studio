@@ -55,7 +55,11 @@ import {
   type SidebarViews,
 } from './workbench/navigation';
 import { SharedExperimentDetails, experimentTabTitle, scorePath } from './components/SharedExperimentPanel';
-import { WorkspaceVersionsPanel, type VersionSummary } from './components/WorkspaceVersionsPanel';
+import {
+  WorkspaceVersionsPanel,
+  type VersionSection,
+  type VersionSummary,
+} from './components/WorkspaceVersionsPanel';
 import { WorkspaceExplorer } from './components/WorkspaceExplorer';
 import { EditorPanes } from './components/MonacoEditor';
 import { editorLanguage } from './components/editorLanguage';
@@ -192,7 +196,7 @@ export default function App(): JSX.Element {
     else if (!['experiment', 'localExperiment', 'compare'].includes(tab.kind)) setExperimentsFullWidth(false);
     if (tab.kind === 'file') setFile(tab.resource);
     if (tab.kind === 'run') setSelectedRunId(tab.resource);
-    if (tab.kind === 'config') setActiveNavigation('runs');
+    if (tab.kind === 'config' || (tab.kind === 'run' && gitPage)) setActiveNavigation('runs');
   };
   const [scoreRevision, setScoreRevision] = useState(0);
   const refreshSnapshots = async () => {
@@ -275,6 +279,7 @@ export default function App(): JSX.Element {
   const [wideNav, setWideNav] = useState(true);
   const [explorerWidth, setExplorerWidth] = useState(220);
   const [layout, setLayout] = useState(() => loadWorkbenchState('workbench.layout', createWorkbenchLayout()));
+  const [versionSection, setVersionSection] = useState<VersionSection>('changes');
   const [changesRequest, requestChanges] = useState(0);
   const openConfig = () => {
     openContentTab({ kind: 'config', resource: '', returnTo: activeTabKey });
@@ -285,6 +290,7 @@ export default function App(): JSX.Element {
     setLayout(previous => ({ ...previous, sidebarVisible: true }));
     setExperimentsFullWidth(false);
     setActiveNavigation('versions');
+    setVersionSection('changes');
     requestChanges(n => n + 1);
   }, []);
   const magicBar = useRef<HTMLInputElement>(null);
@@ -1487,7 +1493,10 @@ export default function App(): JSX.Element {
   const experimentView = experimentsFullWidth && !!activeTab;
   const showSidebar = layout.sidebarVisible && !insightFromRail && !experimentView;
   useEffect(() => {
-    if (!showSidebar || activeNavigation !== 'versions') requestChanges(0);
+    if (!showSidebar || activeNavigation !== 'versions') {
+      requestChanges(0);
+      setVersionSection('changes');
+    }
   }, [showSidebar, activeNavigation]);
   const activeRail = settingsOpen
     ? 'settings'
@@ -1499,6 +1508,7 @@ export default function App(): JSX.Element {
           ? activeNavigation
           : undefined;
   const sidebarEntry = navigationSchema.find(entry => entry.id === activeNavigation);
+  const gitPage = showSidebar && activeNavigation === 'versions' && versionSection === 'changes';
   const showPanel = showSidebar && activeNavigation !== 'runs';
   const workspaceMenu = useRef<HTMLDivElement>(null);
   const [previousLocal, setPreviousLocal] = useState<string>();
@@ -1752,7 +1762,13 @@ export default function App(): JSX.Element {
             }
           }}
           checkingOut={checkingOut}
+          section={versionSection}
+          setSection={setVersionSection}
           changesRequest={changesRequest}
+          openFile={path => {
+            showFiles();
+            void selectFile(path);
+          }}
           messages={t.versionPage}
           experimentMessages={t}
           openVersion={version => {
@@ -1881,6 +1897,7 @@ export default function App(): JSX.Element {
       </header>
       <div
         className="left-workbench"
+        data-git-page={gitPage}
         data-sidebar-open={showSidebar}
         style={showPanel ? { gridTemplateColumns: `var(--rail-width) ${explorerWidth}px 4px` } : undefined}
       >
@@ -1891,8 +1908,8 @@ export default function App(): JSX.Element {
           english={english}
           configuring={configuring}
           home={currentPage === 'home' && activeNavigation === 'runs'}
-          workflows={currentPage === 'library'}
-          historyOpen={currentPage === 'history'}
+          workflows={!gitPage && currentPage === 'library'}
+          historyOpen={!gitPage && currentPage === 'history'}
           readState={runRead}
           openHome={() => visit('home')}
           openWorkflows={() => visit('library')}
@@ -1914,7 +1931,7 @@ export default function App(): JSX.Element {
             {sidebarViews[sidebarEntry.id].body}
           </SidebarFrame>
         )}
-        {showPanel && (
+        {showPanel && !gitPage && (
           <ResizeHandle
             direction="horizontal"
             onResize={delta => setExplorerWidth(Math.max(180, Math.min(360, explorerWidth + delta)))}

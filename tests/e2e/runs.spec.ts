@@ -388,11 +388,26 @@ test.describe('execution runs', () => {
   test('keeps four recent runs accessible from compact navigation without reordering on open', async () => {
     const entries = window.locator('.runs-panel').getByRole('option');
     await expect(entries).toHaveCount(4);
+    await window.emulateMedia({ reducedMotion: 'no-preference' });
+    const spinner = entries.filter({ hasText: 'workflow.md' }).locator('svg');
+    await expect(spinner).toHaveCSS('animation-iteration-count', 'infinite');
+    const transform = () => spinner.evaluate(icon => getComputedStyle(icon).transform);
+    const initialTransform = await transform();
+    await expect.poll(transform).not.toBe(initialTransform);
+    await window.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(spinner).toHaveCSS('animation-name', 'none');
+    await window.emulateMedia({ reducedMotion: 'no-preference' });
     const order = await entries.allTextContents();
     await window.getByRole('button', { name: '运行记录', exact: true }).click();
     await expect(window.locator('.history-entry')).toHaveCount(5);
     await expect(entries).toHaveCount(4);
-    await window.getByLabel('搜索运行').fill('workflow.md');
+    const rail = window.locator('.navigation-rail');
+    const label = rail.getByRole('button', { name: '文件', exact: true }).locator('span');
+    const toggle = rail.getByRole('button', { name: '切换侧边栏' });
+    const search = window.getByLabel('搜索运行');
+    await search.hover();
+    await search.fill('workflow.md');
+    await expect(toggle).toHaveCSS('opacity', '1');
     await window.locator('.history-entry').click();
     await expect(window.locator('.run-detail')).toContainText('run-a');
     await window.getByRole('button', { name: /返回运行记录/ }).click();
@@ -400,9 +415,6 @@ test.describe('execution runs', () => {
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
     await expect(entries).toHaveCount(4);
     await window.getByRole('button', { name: '文件', exact: true }).click();
-    const rail = window.locator('.navigation-rail');
-    const label = rail.getByRole('button', { name: '文件', exact: true }).locator('span');
-    const toggle = rail.getByRole('button', { name: '切换侧边栏' });
     for (const name of ['Git', '实验', '首页', '文件']) {
       await expect(label).toBeVisible();
       await rail.getByRole('button', { name, exact: true }).click();
@@ -423,6 +435,11 @@ test.describe('execution runs', () => {
     await expect(entries).toHaveText(order);
     await window.keyboard.press('Escape');
     await expect(entries).toHaveCount(0);
+    await window.getByRole('button', { name: 'Git', exact: true }).click();
+    await expect(window.locator('.run-detail')).toBeHidden();
+    await recent.click();
+    await window.getByRole('option', { name: /workflow\.md/ }).click();
+    await expect(window.locator('.run-detail')).toBeVisible();
     await toggle.click();
     await expect(label).toBeVisible();
     await rail.getByRole('button', { name: '首页', exact: true }).click();

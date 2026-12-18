@@ -537,7 +537,7 @@ test.describe('run configuration', () => {
       await run.click();
       await warning.getByRole('button', { name: '前往 Git' }).click();
       await expect(window.getByRole('button', { name: '变更', exact: true })).toHaveAttribute('aria-pressed', 'true');
-      await expect(window.getByRole('button', { name: '暂存当前工作区' })).toBeEnabled();
+      await expect(window.getByRole('button', { name: '保存版本', exact: true })).toBeEnabled();
       await window.getByRole('button', { name: '运行配置', exact: true }).click();
       await expect(isolation).toBeChecked();
       await expect(window.getByLabel('运行名称', { exact: true })).toHaveValue('retry-after-git');
@@ -583,7 +583,7 @@ test.describe('run configuration', () => {
     lockSnapshot = true;
     await confirmRun(window);
 
-    const panel = window.getByRole('region', { name: '运行产物详情' });
+    const actions = window.locator('.run-actions');
     const failedSave = window.getByRole('dialog', { name: '操作失败', exact: true });
     await expect(failedSave).toHaveAccessibleDescription(/index.lock/, { timeout: 5000 });
     await failedSave.getByRole('button', { name: '关闭', exact: true }).click();
@@ -593,9 +593,10 @@ test.describe('run configuration', () => {
       { encoding: 'utf8' },
     ).trim();
     await fs.unlink(path.join(gitDir, 'index.lock'));
-    await panel.getByRole('button', { name: '重试保存实验' }).click();
+    await expect(actions).toContainText('index.lock');
+    await actions.getByRole('button', { name: '重试保存实验' }).click();
     await expect(window.getByText('实验快照已保存', { exact: true })).toBeVisible();
-    await expect(panel).toBeHidden();
+    await expect(actions.getByRole('button', { name: '重试保存实验' })).toHaveCount(0);
     expect(capturedBodies[0].work_dir).not.toBe(workspaceDir);
     expect(path.dirname(String(capturedBodies[0].program_path))).toBe(capturedBodies[0].work_dir);
     expect(await fs.readFile(path.join(workspaceDir, 'notes.md'), 'utf8')).toBe('# Not a workflow\n');
@@ -1202,6 +1203,7 @@ test.describe('run configuration', () => {
 
   async function checkoutVersion(name: string): Promise<string> {
     await window.getByRole('button', { name: 'Git', exact: true }).click();
+    await window.getByRole('button', { name: '版本历史', exact: true }).click();
     await window.getByRole('radio', { name, exact: true }).check();
     await window.getByRole('button', { name: '检出到编辑区' }).click();
     await expect(window.getByRole('button', { name: '文件', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -1548,9 +1550,12 @@ test.describe('run configuration', () => {
     await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
     await confirmRun(window);
 
-    const panel = window.getByRole('region', { name: '运行产物详情' });
-    await expect(panel).toContainText('结束会话后生成一份最终报告');
-    await expect(panel.getByRole('heading', { name: /文件变更/ })).toHaveCount(0);
+    const actions = window.locator('.run-actions');
+    await expect(actions.getByRole('button', { name: '结束会话' })).toHaveAttribute(
+      'title',
+      /结束会话后生成一份最终报告/,
+    );
+    await expect(window.locator('.evidence-panel')).toHaveCount(0);
     const end = window.getByRole('button', { name: '结束会话', exact: true });
     await end.click();
     const dialog = window.getByRole('dialog', { name: '结束会话并生成报告？' });
@@ -1561,11 +1566,14 @@ test.describe('run configuration', () => {
     await reply.fill('继续第二轮');
     await window.getByRole('button', { name: '发送', exact: true }).click();
     await expect.poll(() => sessionReplies).toEqual(['继续第二轮']);
-    await expect(panel).toContainText('结束会话后生成一份最终报告');
+    await expect(actions.getByRole('button', { name: '结束会话' })).toHaveAttribute(
+      'title',
+      /结束会话后生成一份最终报告/,
+    );
     await end.click();
     await dialog.getByRole('button', { name: '结束会话', exact: true }).click();
 
-    await expect(window.getByRole('button', { name: /运行产物 · / })).toBeVisible();
+    await expect(actions.getByRole('button', { name: /运行产物 · / })).toBeVisible();
     const overview = window.locator('.run-overview');
     await expect(overview).toContainText('sess-new');
     await expect(overview).toContainText('源工作区');

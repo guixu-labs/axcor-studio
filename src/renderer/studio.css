@@ -217,10 +217,6 @@
 }
 .nav-foot .icon-button {
   flex: none;
-  opacity: 0;
-}
-.navigation-rail:is(:hover, :focus-within) .nav-foot .icon-button {
-  opacity: 1;
 }
 .app-shell:not([data-wide-nav='true']) .navigation-rail {
   padding-inline: 9px;
@@ -235,9 +231,6 @@
 .app-shell:not([data-wide-nav='true']) .nav-foot {
   flex-direction: column;
   gap: 0;
-}
-.app-shell:not([data-wide-nav='true']) .nav-foot .icon-button {
-  opacity: 1;
 }
 .runs-panel {
   margin-top: 1.2vh;
@@ -464,4 +457,94 @@
 }
 #workspace-menu button:hover {
   background: var(--hover);
+}
+
+/* Git changes occupy the work area. History stays beside the active document. */
+.left-workbench[data-git-page='true'] {
+  display: contents;
+  > .navigation-rail {
+    grid-area: 2/1/4/2;
+    width: var(--rail-width);
+  }
+  + .app-content,
+  .sidebar-heading {
+    display: none;
+  }
+  .sidebar-frame {
+    grid-area: 2/2/3/3;
+    padding: clamp(18px, 4vw, 56px);
+    font-size: var(--chrome-font);
+  }
+  .versions-content {
+    width: min(100%, 920px);
+    margin-inline: auto;
+    gap: 16px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 1.65em;
+    letter-spacing: -0.03em;
+  }
+  .version-toolbar {
+    align-items: center;
+  }
+  .git-head {
+    margin: 0;
+    flex: 1 1 auto;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  .version-toolbar select {
+    max-width: 12em;
+    flex: 0 1 auto;
+  }
+  .version-views {
+    order: 1;
+    align-self: flex-start;
+    background: transparent;
+    padding: 0;
+  }
+  .version-views button {
+    flex: none;
+    font-size: 0.9em;
+    padding: 6px 12px;
+  }
+  .sidebar-notice {
+    font-size: 0.93em;
+  }
+  .primary-button {
+    align-self: flex-start;
+  }
+}
+.git-files {
+  margin-bottom: 16px;
+}
+.git-files button {
+  width: 100%;
+  min-height: 44px;
+  gap: 12px;
+  padding: 8px 12px;
+  font-size: inherit;
+  text-align: left;
+}
+.git-files small {
+  margin-left: auto;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.git-save.workbench-dialog {
+  width: min(480px, calc(100% - 48px));
+  max-height: calc(100% - 48px);
+}
+
+.git-save .sidebar-section-title {
+  font-size: 1.1em;
+  letter-spacing: normal;
+}
+.git-save .sidebar-section-body {
+  gap: 12px;
+}
+.git-save .sidebar-field-title,
+.git-save .version-change-list small {
+  font-size: 0.88em;
 }
