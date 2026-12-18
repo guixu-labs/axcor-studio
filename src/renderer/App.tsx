@@ -334,8 +334,15 @@ export default function App(): JSX.Element {
   const importedToInsight = useRef(new Set<string>());
   const t = messages[locale];
   const english = locale === 'en-US';
-  const editor =
-    (configuring || activeTab?.kind === 'file') && file && Object.hasOwn(contents, file) ? file : undefined;
+  const defaultProgramPath =
+    workspace && /\.ya?ml$/i.test(file) ? (workspace.kind === 'ssh' ? file : workspace.root + '/' + file) : '';
+  const programPath = runProgramPath.trim() || defaultProgramPath;
+  const prefix = workspace ? workspace.root.replace(/\/$/, '') + '/' : '';
+  const relativeProgram = (
+    prefix && programPath.startsWith(prefix) ? programPath.slice(prefix.length) : programPath
+  ).replace(/^\.\//, '');
+  const contextFile = configuring ? relativeProgram : activeTab?.kind === 'file' ? file : undefined;
+  const editor = contextFile && Object.hasOwn(contents, contextFile) ? contextFile : undefined;
   const hasDrafts = Object.keys(contents).some(isFileDirty);
 
   const remoteCopy = remoteWorkspaceCopy(english);
@@ -737,13 +744,11 @@ export default function App(): JSX.Element {
     commands.execute('workbench.navigate');
   };
 
-  const content = contents[file] ?? '';
   const updateEditorContent = (path: string, value: string): void => {
     if (changingWorkspace.current) return;
     changedFiles.current.set(path, Symbol());
     setContents(previous => ({ ...previous, [path]: value }));
   };
-  const defaultProgramPath = workspace && file ? (remote ? file : `${workspace.root}/${file}`) : '';
   const readFile = async (target: Workspace, name: string, scope: number, keepDraft = false): Promise<void> => {
     const request = Symbol();
     const edit = changedFiles.current.get(name);
@@ -1127,9 +1132,17 @@ export default function App(): JSX.Element {
       return;
     }
     const isolated = exclusiveRun;
-    const programPath = runProgramPath.trim() || defaultProgramPath;
     if (runtime === 'workflow' && !programPath) {
       reportError(t.workflowFileRequired, t.runStartFailed);
+      return;
+    }
+    if (runtime === 'workflow' && !/\.ya?ml$/i.test(programPath)) {
+      reportError(
+        english
+          ? 'Choose a YAML file (.yaml or .yml) to run a Graph.'
+          : '请选择 YAML 文件（.yaml 或 .yml）运行 Graph。',
+        t.runStartFailed,
+      );
       return;
     }
     if (isolated && hasDrafts) {
@@ -1219,19 +1232,16 @@ export default function App(): JSX.Element {
         });
       } else {
         if (showReview) return showReview();
-        const relativeProgram = programPath.startsWith(workspace.root + '/')
-          ? programPath.slice(workspace.root.length + 1)
-          : programPath;
         if (!isolated && relativeProgram) await saveFile(relativeProgram);
         submitted = true;
         created = await create({
-          workflowId: file,
+          workflowId: relativeProgram,
           programPath: remote ? relativeProgram : programPath,
           format: GRAPH_WORKFLOW_FORMAT,
           ...(isolated ? { evidence: {} } : {}),
           workspacePath: workspace.root,
           workspaceId: workspace.id,
-          content,
+          content: contents[relativeProgram],
           runtime,
           label: runLabel.trim() || programPath.split('/').pop(),
           ...(Object.keys(params).length > 0 ? { params } : {}),
@@ -1348,6 +1358,12 @@ export default function App(): JSX.Element {
     void refreshRuns().catch(reportError);
   };
 
+  const configure = (mode: RuntimeId, path?: string) => {
+    setRuntime(mode);
+    setReplay(undefined);
+    if (path) setRunProgramPath(remote || !workspace ? path : workspace.root + '/' + path);
+    openConfig();
+  };
   const experimentScore = async (runId: string, runCreatedAt: string, update: boolean, experimentId: string) => {
     if (!workspace) return;
 
@@ -1864,12 +1880,7 @@ export default function App(): JSX.Element {
                 contents={contents}
                 onChange={updateEditorContent}
                 onActivate={path => activateTab({ kind: 'file', resource: path })}
-                onConfigure={path => {
-                  setRuntime('workflow');
-                  setReplay(undefined);
-                  setRunProgramPath(remote || !workspace ? path : workspace.root + '/' + path);
-                  openConfig();
-                }}
+                onConfigure={path => configure('workflow', path)}
                 onSave={save}
                 isDirty={isFileDirty}
                 readOnly={checkingOut}
@@ -2155,10 +2166,7 @@ export default function App(): JSX.Element {
             chat={chat}
             close={() => setAgentOpen(false)}
             openChanges={openChanges}
-            openConfig={() => {
-              setRuntime('workflow');
-              openConfig();
-            }}
+            openConfig={() => (configuring ? setRuntime('workflow') : configure('workflow', editor))}
             openRun={openAgentRun}
             openRuns={showHistory}
             workspace={workspace}

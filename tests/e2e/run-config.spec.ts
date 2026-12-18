@@ -46,6 +46,7 @@ test.describe('run configuration', () => {
         '',
       ].join('\n'),
     );
+    await fs.writeFile(path.join(workspaceDir, 'invalid.yml'), 'nodes: []\n');
     await fs.writeFile(path.join(workspaceDir, 'notes.md'), '# Not a workflow\n');
     await fs.writeFile(path.join(workspaceDir, '.gitignore'), 'standalone.log\n');
     const git = (...args: string[]) =>
@@ -142,7 +143,7 @@ test.describe('run configuration', () => {
         }
         if (req.method === 'POST' && req.url === '/api/v1/runs') {
           capturedBodies.push(body);
-          if (body['program_path'] === path.join(workspaceDir, 'notes.md')) {
+          if (body['program_path'] === path.join(workspaceDir, 'invalid.yml')) {
             res.statusCode = 422;
             res.end(JSON.stringify({ detail: invalidWorkflowError }));
             return;
@@ -663,6 +664,7 @@ test.describe('run configuration', () => {
     const notes = path.join(workspaceDir, 'notes.md');
     const original = await fs.readFile(notes);
     try {
+      await fs.writeFile(path.join(workspaceDir, 'invalid.yml'), 'nodes: []\n');
       await fs.writeFile(path.join(workspaceDir, 'notes.md'), 'draft');
       await details.getByRole('button', { name: '打开实验快照' }).click();
       await expect(window.getByRole('button', { name: '文件', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -1188,7 +1190,7 @@ test.describe('run configuration', () => {
     expect(execFileSync('git', ['-C', versionRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()).toBe(
       fullCommit,
     );
-    await window.getByRole('button', { name: /historical/ }).click();
+    await window.getByRole('button', { name: 'historical', exact: true }).click();
     await window.getByRole('button', { name: '流程.yaml', exact: true }).click();
     await expect(window.getByRole('heading', { name: 'historical/流程.yaml', exact: true })).toBeVisible();
     await window.locator('.monaco-editor').click();
@@ -1432,17 +1434,17 @@ test.describe('run configuration', () => {
   });
 
   test('completes the selected file with Tab and sends the edited path with the Graph format', async () => {
-    await window.locator('.file-list').getByRole('button', { name: 'notes.md', exact: true }).click();
+    await window.locator('.file-list').getByRole('button', { name: 'workflow.yaml', exact: true }).click();
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
     const programPath = window.getByLabel('运行文件', { exact: true });
-    const suggestion = path.join(workspaceDir, 'notes.md');
+    const suggestion = path.join(workspaceDir, 'workflow.yaml');
     await expect(programPath).toHaveAttribute('placeholder', suggestion);
     await programPath.focus();
     await window.keyboard.press('Tab');
     await expect(programPath).toHaveValue(suggestion);
     await expect(window.getByLabel('运行名称', { exact: true })).toBeFocused();
     await window.getByRole('button', { name: '文件', exact: true }).click();
-    await window.getByRole('button', { name: /^关闭 .*\.md$/ }).click();
+    await window.getByRole('button', { name: /^关闭 .*\.yaml$/ }).click();
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
     await expect(programPath).toHaveAttribute('placeholder', '');
     await programPath.fill('other/workflow.yaml');
@@ -1484,7 +1486,7 @@ test.describe('run configuration', () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 640));
     await window
       .locator('.file-list')
-      .getByRole('button', { name: /notes\.md/ })
+      .getByRole('button', { name: /invalid\.yml/ })
       .click();
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
     const label = window.getByLabel('运行名称', { exact: true });
@@ -1495,7 +1497,7 @@ test.describe('run configuration', () => {
     const message = error.locator('p');
     expect(await message.evaluate(element => element.scrollWidth)).toBe(await message.evaluate(el => el.clientWidth));
     await expect(error.getByRole('button', { name: '关闭', exact: true })).toBeInViewport({ ratio: 1 });
-    expect(capturedBodies[0]['program_path']).toBe(path.join(workspaceDir, 'notes.md'));
+    expect(capturedBodies[0]['program_path']).toBe(path.join(workspaceDir, 'invalid.yml'));
     await error.getByRole('button', { name: '关闭', exact: true }).click();
     await expect(label).toHaveValue('retry-run');
     await window.getByLabel('运行文件', { exact: true }).fill('workflow.yaml');

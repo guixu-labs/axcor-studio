@@ -1,0 +1,171 @@
+.agent-dock .agent-sidebar {
+  container: agent / inline-size;
+  --agent-pad: 17px;
+  border-left: 1px solid var(--line);
+}
+.agent-sidebar .agent-heading {
+  padding: 0 10px 0 var(--agent-pad);
+  min-height: 44px;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.agent-sidebar .agent-heading strong,
+.agent-sidebar .icon-button,
+.agent-sidebar .agent-context button,
+.agent-sidebar .agent-composer button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.agent-sidebar .agent-heading strong {
+  margin-right: 0;
+  white-space: nowrap;
+  font-weight: 570;
+}
+.agent-sidebar .agent-heading [role='status'] {
+  margin-left: auto;
+}
+.agent-sidebar .icon-button {
+  justify-content: center;
+  color: var(--ink);
+}
+.agent-sidebar svg {
+  flex: none;
+}
+.agent-sidebar .agent-welcome > svg,
+.agent-sidebar .agent-target svg:first-child,
+.agent-sidebar .agent-heading strong svg {
+  color: var(--accent);
+}
+.agent-sidebar .agent-context {
+  padding: 10px 12px 10px var(--agent-pad);
+}
+.agent-sidebar .agent-target {
+  anchor-name: --agent-target;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: var(--bg);
+  line-height: 20px;
+  min-width: 0;
+}
+.agent-sidebar .agent-target span {
+  color: var(--ink);
+}
+.agent-sidebar .agent-context-detail {
+  position: fixed;
+  position-anchor: --agent-target;
+  inset: auto 16px auto auto;
+  top: calc(anchor(bottom) + 8px);
+  margin: 0;
+  padding: 14px;
+  font-size: 0.8125rem;
+  width: min(290px, 85vw);
+  max-height: 60vh;
+  overflow: auto;
+  border-radius: 9px;
+  background: var(--pop);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 24px #0003;
+}
+.agent-context-detail :is(strong, small) {
+  display: block;
+  padding-block: 6px;
+}
+.agent-sidebar .agent-parameters {
+  padding: 4px;
+  margin-left: auto;
+  flex: none;
+}
+.agent-sidebar .agent-parameters,
+.agent-sidebar .agent-welcome button:not(.primary-button) {
+  border: 0;
+  background: transparent;
+}
+.agent-sidebar :is(.agent-target, .agent-parameters, .agent-welcome button:not(.primary-button)):hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.agent-sidebar [role='log'] {
+  padding: 16px var(--agent-pad) 0;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.agent-sidebar .user {
+  background: color-mix(in srgb, var(--surface) 89%, var(--accent));
+  border-radius: 11px 11px 3px 11px;
+  line-height: 1.65;
+}
+.agent-sidebar .agent-welcome {
+  margin: 0;
+  padding: 10% 4px 0;
+}
+.agent-sidebar .agent-welcome > svg {
+  display: block;
+  margin-bottom: 14px;
+}
+.agent-welcome > strong {
+  font-weight: 560;
+}
+.agent-sidebar .agent-welcome p {
+  line-height: 1.75;
+  margin-bottom: 20px;
+}
+.agent-sidebar .agent-welcome .primary-button {
+  width: fit-content;
+  padding: 7px 13px;
+}
+.agent-sidebar .agent-welcome button:not(.primary-button) {
+  min-height: 40px;
+  padding: 4px 8px;
+  margin-bottom: 0;
+}
+.agent-sidebar .agent-composer {
+  padding: 11px;
+  margin: 12px;
+  border-radius: 11px;
+  border-color: var(--control-border);
+}
+.agent-sidebar .agent-composer:focus-within {
+  border-color: var(--accent);
+}
+.agent-sidebar .agent-composer textarea {
+  width: 100%;
+  min-height: 53px;
+  margin-bottom: 6px;
+  line-height: 1.6;
+  padding-inline: 2px;
+  resize: none;
+  color: var(--ink);
+  box-shadow: none;
+  outline: none;
+}
+.agent-sidebar .agent-composer textarea::placeholder {
+  color: var(--muted);
+}
+.agent-sidebar .agent-composer button {
+  min-height: 28px;
+  justify-content: center;
+  padding: 0 6px;
+  color: var(--ink);
+}
+.agent-sidebar .agent-model span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agent-sidebar .agent-composer button:last-child {
+  width: 32px;
+}
+.agent-sidebar .agent-composer .primary-button:enabled {
+  color: white;
+}
+.agent-sidebar .agent-composer .primary-button:disabled {
+  background: var(--hover);
+  color: var(--muted);
+}
+@container agent (max-width: 330px) {
+  .agent-sidebar .agent-parameters span {
+    display: none;
+  }
+}
