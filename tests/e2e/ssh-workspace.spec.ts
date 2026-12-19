@@ -1,3 +1,4 @@
+import { summaryPrefix, type SummaryCache } from '../../src/renderer/workbench/experimentCache';
 import sample from '../fixtures/workflowScore.json';
 import { test, expect } from '@playwright/test';
 import type { BrowserWindow } from 'electron';
@@ -18,6 +19,20 @@ test('opens a Docker workspace with an SSH password and routes files, runs and I
   test.setTimeout(90_000);
   await exerciseRemoteWorkspace(true);
 });
+
+async function checkStartupWithCache(page: Page): Promise<SummaryCache[]> {
+  await expect(page.getByRole('region', { name: '最近打开' })).toBeVisible();
+  await expect(page.getByText('离线实验摘要')).toHaveCount(0);
+  const caches = await page.evaluate(
+    prefix =>
+      Object.keys(localStorage)
+        .filter(key => key.startsWith(prefix))
+        .map(key => JSON.parse(localStorage.getItem(key)!)),
+    summaryPrefix,
+  );
+  expect(JSON.stringify(caches)).not.toContain('generated.txt');
+  return caches;
+}
 
 async function submitRemoteWorkspace(form: Page): Promise<void> {
   try {
@@ -919,11 +934,11 @@ net.createServer(socket => {
     await app.close();
     app = await launch();
     const restart = await app.firstWindow();
-    await restart.getByText('离线实验摘要', { exact: true }).click();
-    await expect(restart.getByText(/最近成功同步/)).toBeVisible();
-    await expect(restart.locator('body')).toContainText(head);
-    await expect(restart.getByText(/规则评分 35/)).toBeVisible();
-    await expect(restart.locator('body')).not.toContainText('generated.txt');
+    const caches = await checkStartupWithCache(restart);
+    const records = caches.filter(cache => cache.syncedAt).flatMap(cache => cache.records);
+    expect(records.map(item => item.sourceCommit)).toContain(head);
+    expect(records.map(item => item.scoreSnapshot?.total)).toContain(35);
+    await expect(restart.locator('body')).not.toContainText(head);
     const reopenedWindow = app.waitForEvent('window');
     const recent = restart.getByRole('region', { name: '最近打开' }).getByRole('button');
     await expect(recent).toHaveCount(1);
@@ -1036,10 +1051,13 @@ net.createServer(socket => {
     await app.close();
     app = await launch();
     const offline = await app.firstWindow();
-    await offline.getByText('离线实验摘要', { exact: true }).click();
-    const cachedTeam = offline.locator('article').filter({ hasText: '团队实验 · team' });
-    await expect(cachedTeam).toContainText(JSON.parse(shared).snapshotCommit);
-    await expect(cachedTeam).not.toContainText('generated.txt');
+    const teams = (await checkStartupWithCache(offline)).flatMap(cache => cache.team ?? []);
+    expect(teams).toContainEqual(
+      expect.objectContaining({
+        remote: 'team',
+        snapshotCommit: JSON.parse(shared).snapshotCommit,
+      }),
+    );
   } finally {
     await app?.close();
     await closeOccupied();
