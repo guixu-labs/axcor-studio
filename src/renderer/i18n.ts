@@ -74,7 +74,6 @@ export interface Messages {
     inputHash: string;
     scoreDiff: string;
     offline: string;
-    cached: string;
     synced: string;
     scoreMissing: string;
     refresh: string;
@@ -807,7 +806,6 @@ export const messages: Record<LocaleId, Messages> = {
       inputHash: '输入摘要',
       scoreDiff: '各来源保存的评分快照不同，请核对分数、时间和配置。',
       offline: '离线，仅显示已同步的摘要、版本和评分。重新连接后可查看完整产物。',
-      cached: '离线实验摘要',
       synced: '最近成功同步',
       scoreMissing: '评分 · 未记录',
       refresh: '刷新实验',
@@ -1356,7 +1354,6 @@ export const messages: Record<LocaleId, Messages> = {
       inputHash: 'Input digest',
       scoreDiff: 'Saved scores differ across sources. Check scores, dates and settings.',
       offline: 'Offline. Only synced summaries, versions and scores are available. Reconnect to view artifacts.',
-      cached: 'Offline experiment summaries',
       synced: 'Last successful sync',
       scoreMissing: 'Score · Not recorded',
       refresh: 'Refresh experiments',

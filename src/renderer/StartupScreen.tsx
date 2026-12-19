@@ -12,7 +12,6 @@ import { messages, type LocaleId } from './i18n';
 import { REMOTE_WORKSPACE_KEY, RemoteWorkspaceForm, remoteWorkspaceCopy } from './components/RemoteWorkspaceForm';
 import './remote-workspace.css';
 import { loadWorkbenchState, saveWorkbenchState } from './workbench/storage';
-import { OfflineExperiments } from './components/OfflineExperiments';
 import './startup.css';
 
 export function StartupScreen(): JSX.Element {
@@ -251,7 +250,6 @@ export function StartupScreen(): JSX.Element {
                 })}
               </div>
             </section>
-            <OfflineExperiments messages={messages[locale]} />
           </>
         )}
         {choice && (
