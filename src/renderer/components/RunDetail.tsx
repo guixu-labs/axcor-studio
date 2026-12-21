@@ -1,3 +1,5 @@
+import { ArrowUp, Pause, Play, Stop, TerminalWindow } from '@phosphor-icons/react';
+import { RuntimeIcon } from './RuntimeIcon';
 import { ScoreExplanation } from './ExperimentScore';
 import type { LocalExperiment } from '../../shared/runEvidence';
 import type { WorkflowScore } from '../../shared/workflowScore';
@@ -281,6 +283,22 @@ export function RunDetail({
   const [reply, setReply] = useState('');
   const [sessionActionPending, setSessionActionPending] = useState(false);
   const isSession = run.runtimeId === 'session';
+  const [sessionRuntime, setSessionRuntime] = useState<string>();
+  useEffect(() => {
+    if (!isSession || offline) return;
+    let cancelled = false;
+    void window.executionBackend
+      .getSessionRuntime(run.id)
+      .then(value => {
+        if (!cancelled) setSessionRuntime(value);
+      })
+      .catch(() => {
+        /* Runtime metadata is optional on older Controllers. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isSession, offline, run.id]);
   const isPaused = run.status === 'paused';
   const { report, saveExperiment, canSave, saving, retryExperiment } = useRunEvidence(run, evidenceActive);
   const awaitingEnd = isSession && report?.state === 'awaiting-end';
@@ -296,7 +314,7 @@ export function RunDetail({
       disabled={offline || stopDisabled || sessionActionPending}
       onClick={() => stopDialog.current?.showModal()}
     >
-      {stopLabel}
+      {isSession && <Stop weight="fill" />} {stopLabel}
     </button>
   );
   const performSessionAction = async (action: () => Promise<void>): Promise<void> => {
@@ -317,13 +335,19 @@ export function RunDetail({
   const createdAt = run.createdAt ? new Date(run.createdAt) : null;
   const runtimeLabel = RUNTIMES.find(runtime => runtime.id === run.runtimeId)?.label ?? run.runtimeId;
   const windowSize = context?.window;
+  const sendReply = () => {
+    void performSessionAction(async () => {
+      await onSendReply(reply.trim());
+      setReply('');
+    });
+  };
   const tokens = context?.used ?? 0;
   const percent = (count: number): string =>
     windowSize ? (count / windowSize).toLocaleString(undefined, { style: 'percent', maximumFractionDigits: 1 }) : '';
   const barTotal = Math.max(tokens, windowSize ?? 0);
   const free = windowSize ? Math.max(windowSize - tokens, 0) : undefined;
   return (
-    <section className="run-detail run-console">
+    <section className="run-detail run-console" data-session={isSession}>
       <header className="run-detail-header">
         <div className="run-detail-title">
           <h1 title={run.workflowId}>{run.workflowId}</h1>
@@ -384,7 +408,7 @@ export function RunDetail({
               {openingInsight ? messages.insightHint : messages.openInInsight}
             </button>
           )}
-          {(!isSession || awaitingEnd) && stopButton}
+          {(!isSession || awaitingEnd || (canReply && !stopDisabled)) && stopButton}
         </div>
         {(score || incomplete) && (
           <section className="workflow-score" aria-label={copy.summary}>
@@ -445,32 +469,34 @@ export function RunDetail({
         {!isSession ? (
           <RunGraph onReady={setHasGraph} run={run} active={active && !offline} messages={messages} events={events} />
         ) : (
-          <RunLog events={events} messages={messages}>
+          <RunLog session={run} runtime={sessionRuntime} events={events} messages={messages}>
             {canReply && (
               <div className="session-reply" aria-busy={sessionActionPending}>
                 <textarea
                   className="run-config-input session-reply-input"
-                  rows={1}
+                  rows={2}
                   aria-label={labels.sessionReply}
-                  placeholder={labels.sessionReply}
+                  placeholder={labels.replyHint}
+                  onKeyDown={event => {
+                    if (
+                      event.key === 'Enter' &&
+                      !event.shiftKey &&
+                      !event.nativeEvent.isComposing &&
+                      event.nativeEvent.keyCode !== 229
+                    ) {
+                      event.preventDefault();
+                      if (!event.repeat && !offline && !sessionActionPending && reply.trim()) sendReply();
+                    }
+                  }}
                   value={reply}
                   disabled={sessionActionPending}
                   onChange={event => setReply(event.target.value)}
                 />
                 <div className="session-reply-actions">
-                  <button
-                    className="primary-button"
-                    type="button"
-                    disabled={offline || sessionActionPending || !reply.trim()}
-                    onClick={() => {
-                      void performSessionAction(async () => {
-                        await onSendReply(reply.trim());
-                        setReply('');
-                      });
-                    }}
-                  >
-                    {labels.sendReply}
-                  </button>
+                  <span title={run.id}>
+                    <TerminalWindow /> Session #{run.id}
+                  </span>
+                  <small>{labels.newLine}</small>
                   {canSetPaused && (
                     <button
                       className="secondary-button"
@@ -480,10 +506,18 @@ export function RunDetail({
                         void performSessionAction(() => onSetPaused(!isPaused));
                       }}
                     >
+                      {isPaused ? <Play weight="fill" /> : <Pause weight="fill" />}
                       {isPaused ? labels.resumeSession : labels.pauseSession}
                     </button>
                   )}
-                  {!awaitingEnd && stopButton}
+                  <button
+                    className="primary-button"
+                    type="button"
+                    disabled={offline || sessionActionPending || !reply.trim()}
+                    onClick={sendReply}
+                  >
+                    {labels.sendReply} <ArrowUp weight="bold" />
+                  </button>
                 </div>
               </div>
             )}
@@ -491,7 +525,7 @@ export function RunDetail({
         )}
         <section className="run-overview" hidden={hasGraph && !overview}>
           <header className="run-pane-heading">
-            <h2>{labels.overview}</h2>
+            <h2>{isSession ? labels.sessionOverview : labels.overview}</h2>
             {hasGraph && (
               <button
                 type="button"
@@ -618,7 +652,23 @@ export function RunDetail({
                 )}
               </section>
             )}
-            <RunSubagentTopology events={events} labels={labels} />
+            {isSession && (
+              <section className="session-members">
+                <h3>{labels.sessionMembers}</h3>
+                <div>
+                  <RuntimeIcon runtime={sessionRuntime} />
+                  {run.model || labels.mainAgent}
+                  {run.model && <small>{labels.mainAgent}</small>}
+                </div>
+              </section>
+            )}
+            <RunSubagentTopology events={events} labels={labels} showRoot={!isSession} />
+            {awaitingEnd && (
+              <section className="session-record">
+                <h3>{labels.experimentRecord}</h3>
+                {messages.evidence.awaitingEnd}
+              </section>
+            )}
           </div>
         </section>
       </div>

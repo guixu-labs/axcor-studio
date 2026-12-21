@@ -142,6 +142,7 @@ export interface ExecutionBackendBridge {
   importToInsight(sessionId: string): Promise<InsightImportResult>;
   insightStatus(): Promise<InsightStatusResult>;
   listProviders(): Promise<ProviderKey[]>;
+  getSessionRuntime(id: string): Promise<string | undefined>;
   listSessionModels(runtime: string): Promise<SessionModelOption[]>;
   listReviewerModels(): Promise<SessionModelOption[]>;
   saveProviders(keys: ProviderKeyInput[]): Promise<{ ok: boolean; error?: string }>;

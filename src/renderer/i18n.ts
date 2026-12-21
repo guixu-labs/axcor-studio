@@ -473,6 +473,12 @@ export interface Messages {
     cacheWrite: string;
     free: string;
     thinking: string;
+    you: string;
+    replyHint: string;
+    newLine: string;
+    sessionOverview: string;
+    sessionMembers: string;
+    experimentRecord: string;
     sessionReply: string;
     sendReply: string;
     pauseSession: string;
@@ -709,6 +715,12 @@ export const messages: Record<LocaleId, Messages> = {
       cacheWrite: '缓存写入',
       free: '剩余用量',
       thinking: '思考',
+      you: '你',
+      replyHint: '回复会话，补充要求或调整方向…',
+      newLine: 'Shift + Enter 换行',
+      sessionOverview: '运行概览',
+      sessionMembers: '会话成员',
+      experimentRecord: '实验记录',
       sessionReply: '人工回复',
       sendReply: '发送',
       pauseSession: '暂停',
@@ -1280,6 +1292,12 @@ export const messages: Record<LocaleId, Messages> = {
       cacheWrite: 'Cache write',
       free: 'Remaining tokens',
       thinking: 'Thinking',
+      you: 'You',
+      replyHint: 'Reply with instructions or a change of direction…',
+      newLine: 'Shift + Enter for newline',
+      sessionOverview: 'Run overview',
+      sessionMembers: 'Session members',
+      experimentRecord: 'Experiment record',
       sessionReply: 'Manual reply',
       sendReply: 'Send',
       pauseSession: 'Pause',

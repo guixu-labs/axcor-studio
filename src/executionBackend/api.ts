@@ -136,6 +136,8 @@ function mapWorkflowVersion(raw: unknown): WorkflowVersion | undefined {
 }
 
 export interface BackendSessionRecord {
+  runtime?: string;
+  provider_index?: number | null;
   id: string;
   name?: string | null;
   role?: string | null;

@@ -1664,6 +1664,7 @@ test.describe('run configuration', () => {
     expect(capturedBodies[0]['project_dir']).toBe(workspaceDir);
     expect(capturedBodies[0]['prompt']).toBe('整理当前项目结构');
     expect(capturedBodies[0]['runtime']).toBe('opencode');
+    await expect(window.locator('.session-members .pv-icon')).toHaveAttribute('data-runtime', 'opencode');
     expect(capturedBodies[0]['model']).toBe('glm-4.7');
     expect(capturedBodies[0]['provider_index']).toBe(0);
     expect(capturedBodies[0]['max_iterations']).toBe(20);

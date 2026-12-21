@@ -30,6 +30,7 @@ const sessionRecord = {
   stop_reason: 'max_iterations',
   created_at_iso: '2026-11-03T10:00:00+00:00',
   model: 'fixture-model',
+  provider_index: 0,
   current_iteration: 2,
   max_iterations: 2,
   elapsed_seconds: 65,
@@ -54,6 +55,7 @@ function startFixtureBackend(): Promise<{ url: string; close: () => void }> {
   const interactive = {
     ...sessionRecord,
     id: 'session-interactive',
+    runtime: 'claude_cli',
     name: '人工交互会话',
     state: 'running',
     stop_reason: null as string | null,
@@ -61,6 +63,17 @@ function startFixtureBackend(): Promise<{ url: string; close: () => void }> {
   const replies: string[] = [];
   const server = http.createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
+    if (req.method === 'GET' && req.url === '/api/v1/auth/status') {
+      res.end(
+        JSON.stringify({
+          providers: [
+            { index: 1, model: 'fixture-model', runtime: 'codex_cli' },
+            { index: 0, model: 'fixture-model', runtime: 'opencode' },
+          ],
+        }),
+      );
+      return;
+    }
     if (req.method === 'GET' && req.url === '/api/v1/sessions') {
       res.end(JSON.stringify([sessionRecord, interactive]));
       return;
@@ -122,6 +135,12 @@ function startFixtureBackend(): Promise<{ url: string; close: () => void }> {
       const events =
         cursor === null
           ? [
+              { ...assistantEvent, event_type: 'log_query', data: { prompt: '检查入口' } },
+              {
+                ...assistantEvent,
+                event_type: 'user_message',
+                data: { content: [{ type: 'text', text: '检查入口' }] },
+              },
               assistantEvent,
               { ...assistantEvent, data: { content: [{ type: 'thinking', thinking: '下一步检查配置。' }] } },
               {
@@ -476,35 +495,43 @@ test.describe('execution runs', () => {
     await window.getByRole('option', { name: /会话日志示例/ }).click();
     const log = window.getByRole('log', { name: '运行日志' });
     const overview = window.locator('.run-overview');
-    const assistant = log
-      .locator('.event')
-      .filter({ has: window.locator('.event-preview', { hasText: /^已读完工作区文件。$/ }) });
-    await expect(assistant.locator('summary')).toHaveText('已读完工作区文件。');
+    await expect(log.locator('.session-user').filter({ hasText: '检查入口' })).toHaveCount(1);
+    await expect(log.locator('.session-user').filter({ hasText: '检查入口' })).toContainText('检查入口');
+    const assistant = log.locator('.session-answer').filter({ hasText: '已读完工作区文件。' });
+    for (const icon of [assistant.locator('.pv-icon'), overview.locator('.session-members .pv-icon')]) {
+      await expect(icon).toHaveAttribute('data-runtime', 'opencode');
+      expect(await icon.evaluate(el => getComputedStyle(el, '::before').maskImage)).not.toBe('none');
+    }
+    await expect(assistant.locator('.agent-markdown')).toBeVisible();
+    await expect(assistant.locator('summary')).toHaveText('思考');
     await expect(assistant.locator('.event-thinking')).toBeHidden();
     await assistant.locator('summary').click();
     await expect(assistant.locator('.event-thinking')).toBeVisible();
     await expect(assistant.locator('.event-thinking')).toContainText('先检查入口文件。');
     await assistant.locator('summary').press('Enter');
     await expect(assistant.locator('.event-thinking')).toBeHidden();
-    const thinking = log.locator('.event').filter({ has: window.locator('.event-preview', { hasText: /^思考$/ }) });
+    const thinking = log
+      .locator(':scope > .session-activity')
+      .filter({ has: window.locator('.event-preview', { hasText: /^思考$/ }) });
     await expect(thinking.locator('summary')).toHaveText('思考');
     await expect(thinking.getByText('下一步检查配置。')).toBeHidden();
     await thinking.locator('summary').click();
     await expect(thinking.getByText('下一步检查配置。')).toBeVisible();
-    const tool = log.locator('.event').filter({ has: window.locator('.event-preview', { hasText: /^Read$/ }) });
+    const tool = log
+      .locator('.session-activity')
+      .filter({ has: window.locator('.event-preview', { hasText: /^Read$/ }) });
     await expect(tool).toHaveCount(1);
-    await expect(tool.locator('summary')).toHaveText('Read');
-    await expect(tool).toHaveCSS('grid-template-columns', /^64px 80px /);
-    await expect(tool.locator(':scope > .event-state')).toHaveText('已返回');
+    await expect(tool.locator('summary code')).toHaveText('workflow.md');
+    await expect(tool.locator('.event-state')).toHaveAttribute('aria-label', '已返回');
     await expect(tool.locator('.event-content')).toBeHidden();
     await tool.locator('summary').click();
     await expect(tool.locator('.event-block')).toHaveText([/参数.*workflow\.md/s, /结果.*读取到工作流定义。/s]);
     await tool.locator('summary').click();
     await expect(tool.locator('.event-content')).toBeHidden();
     const failedTool = log
-      .locator('.event')
+      .locator('.session-activity')
       .filter({ has: window.locator('.event-preview', { hasText: /^WebSearch$/ }) });
-    await expect(failedTool.locator(':scope > .event-state')).toHaveText('失败');
+    await expect(failedTool.locator('.event-state')).toHaveAttribute('aria-label', '失败');
     await expect(failedTool.getByText(/检查示例/)).toBeHidden();
     const gap = await failedTool.evaluate(node => {
       const preview = node.querySelector('.event-preview')!;
@@ -515,24 +542,26 @@ test.describe('execution runs', () => {
     await failedTool.locator('summary').click();
     await expect(failedTool.getByText(/检查示例/)).toBeVisible();
     const dispatch = log
-      .locator('.event')
+      .locator('.session-activity')
       .filter({ has: window.locator('.event-content', { hasText: '查询北京天气' }) });
     await expect(dispatch.locator('.event-kind')).toHaveText('子代理调用');
-    await expect(dispatch.locator('summary')).toHaveText('Agent');
+    await expect(dispatch.locator('summary')).toContainText('Agent');
     await expect(dispatch.locator('.event-content')).toBeHidden();
-    const glob = log.locator('.event').filter({ has: window.locator('.event-preview', { hasText: /^Glob$/ }) });
-    await expect(glob.getByText('*.md', { exact: true })).toBeHidden();
+    const glob = log
+      .locator('.session-activity')
+      .filter({ has: window.locator('.event-preview', { hasText: /^Glob$/ }) });
+    await expect(glob.locator('summary code')).toHaveText('*.md');
+    await expect(glob.locator('.event-content')).toBeHidden();
     await glob.locator('summary').click();
-    await expect(glob.getByText('*.md', { exact: true })).toBeVisible();
-    const result = log.locator('.event').filter({ has: window.locator('.event-preview', { hasText: /^结果$/ }) });
+    await expect(glob.locator('.event-content').getByText('*.md', { exact: true })).toBeVisible();
+    const result = log
+      .locator('.session-activity')
+      .filter({ has: window.locator('.event-preview', { hasText: /^结果$/ }) });
     await expect(result.getByText('未关联的工具结果。')).toBeHidden();
     await result.locator('summary').click();
     await expect(result.getByText('未关联的工具结果。')).toBeVisible();
-    for (const text of ['继续检查。', '已检查任务。']) {
-      const row = log.locator('.event').filter({ has: window.getByText(text, { exact: true }) });
-      await expect(row.locator('.event-preview')).toHaveText(text);
-      await expect(row.locator('details')).toHaveCount(0);
-    }
+    await expect(log.locator('.session-user').filter({ hasText: '继续检查。' })).toBeVisible();
+    await expect(log.getByText('已检查任务。', { exact: true })).toBeVisible();
     await expect(log).toContainText('后台任务完成');
     await expect(log).not.toContainText(
       /thinking_tokens|session_activated|session_state_changed|iteration_start|context_usage|commands_changed|内嵌工具结果/,
@@ -555,7 +584,7 @@ test.describe('execution runs', () => {
       await expect(section).toHaveCSS('border-left-width', '0px');
     }
     expect((await context.boundingBox())!.y).toBeLessThan((await topology.boundingBox())!.y);
-    await expect(topology.locator('.run-agent-root')).toHaveText('主代理');
+    await expect(overview.getByText('主代理', { exact: true })).toHaveCount(1);
     await expect(topology.locator('.run-agent-tree > ul > li')).toHaveCount(3);
     const explore = topology.locator('.run-agent-tree > ul > li').filter({ hasText: 'Explore' });
     await expect(explore.locator('ul')).toContainText('Verifier');
@@ -590,16 +619,17 @@ test.describe('execution runs', () => {
   test('controls a session from the reply bar and confirms before stopping', async () => {
     await window.getByRole('option', { name: /人工交互会话/ }).click();
     const detail = window.locator('.run-detail');
+    await expect(detail.locator('.session-members .pv-icon')).toHaveAttribute('data-runtime', 'claude_cli');
     const pause = detail.getByRole('button', { name: '暂停', exact: true });
     const resume = detail.getByRole('button', { name: '继续', exact: true });
     const status = detail.locator('.run-detail-title .status-badge');
     const reply = detail.getByRole('textbox', { name: '人工回复' });
     const send = detail.getByRole('button', { name: '发送', exact: true });
-    const stop = detail.locator('.session-reply-actions').getByRole('button', { name: '停止', exact: true });
-    await expect(detail.locator('.session-reply-actions button')).toHaveText(['发送', '暂停', '停止']);
-    await expect(reply).toHaveCSS('height', '34px');
+    const stop = detail.locator('.run-actions').getByRole('button', { name: '停止', exact: true });
+    await expect(detail.locator('.session-reply-actions button')).toHaveText(['暂停', '发送']);
+    await expect(reply).toHaveAttribute('rows', '2');
     await expect(send).toHaveCSS('height', '34px');
-    await expect(reply).toHaveCSS('font-size', '13px');
+    await expect(reply).toHaveCSS('font-size', '15px');
     await expect(send).toHaveCSS('font-size', '13px');
     await expect(send).toBeDisabled();
     await expect(send).toHaveCSS('cursor', 'not-allowed');
@@ -627,11 +657,11 @@ test.describe('execution runs', () => {
     await expect(status).toHaveText('已暂停');
     await reply.fill('请按这个方向继续。');
     await reply.press('End');
-    await reply.press('Enter');
+    await reply.press('Shift+Enter');
     await expect(reply).toHaveValue('请按这个方向继续。\n');
     await expect(status).toHaveText('已暂停');
     await expect(detail.getByRole('log')).not.toContainText('请按这个方向继续。');
-    await send.click();
+    await reply.press('Enter');
     await expect(reply).toHaveValue('');
     await expect(detail.getByRole('log')).toContainText('请按这个方向继续。');
     await expect(status).toHaveText('运行中');

@@ -7,6 +7,7 @@ import {
   deleteProvider,
   getRun,
   getRunSessions,
+  getSessionRuntime,
   importSessionToInsight,
   injectSessionPrompt,
   listRuns,
@@ -220,10 +221,16 @@ function createFixtureServer(): { server: http.Server; baseUrl: string; requests
         );
         return;
       }
+      if (req.method === 'GET' && req.url === '/api/v1/auth/status') {
+        res.end(JSON.stringify({ providers: [{ index: 0, model: 'new-model', runtime: 'opencode' }] }));
+        return;
+      }
       if (req.method === 'GET' && req.url === '/api/v1/sessions/sess-9') {
         res.end(
           JSON.stringify({
             id: 'sess-9',
+            model: 'old-model',
+            provider_index: 0,
             name: 'ad-hoc-session',
             role: 'worker',
             state: 'running',
@@ -407,7 +414,12 @@ test('execution backend HTTP client', async t => {
     assert.equal(post.body.reviewer_thinking_mode, 'disabled');
     assert.equal(post.body.reviewer_thinking_budget_tokens, undefined);
     assert.equal(run.id, 'sess-new');
+    assert.equal(await getSessionRuntime(run.id), 'claude_sdk');
     assert.equal(run.runtimeId, 'session');
+  });
+
+  await t.test('ignores a reused provider index when the historical model differs', async () => {
+    assert.equal(await getSessionRuntime('sess-9'), undefined);
   });
 
   await t.test('startSessionRun requires a prompt', async () => {
