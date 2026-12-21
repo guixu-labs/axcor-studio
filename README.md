@@ -55,9 +55,11 @@ npm start
 
 如果旧版 Controller 无法提供会话转录路径，且 Context Insight 还没有该会话，请先在 Insight 中导入对应工作区的转录文件，再回到 Studio 打开。
 
-会话配置支持系统提示词、评估器、最大迭代，以及 Reviewer 的启用状态、模型、目标、思考模式和 token 预算。Reviewer 模型和思考模式来自当前服务端的供应商验证结果。选择「启用」思考模式后可设置 token 预算。留空的参数由服务端按项目配置解析。
+打开会话配置时，Studio 从当前工作区根目录已保存的 `workflow-controller.yaml` 自动填入运行时、模型、提示词、系统提示词、`loop` 执行策略、`reviewer` 和 `cli_wrapper`。再次进入会话配置时，未手动修改的字段会重新读取。表单修改不会写回 YAML。重放实验时优先使用原运行草稿。
 
-使用 Claude CLI、OpenCode 或 Codex CLI 时，可以在「通过 cpx 捕获」中选择启用、关闭或沿用项目配置。启用前需在运行 Workflow Controller 的环境（本机、远端主机或容器）中安装 `cpx`，并确保服务进程能从 `PATH` 找到它。
+没有配置文件时，默认使用 Claude SDK，Reviewer 和 cpx 关闭。请从当前供应商的可用模型中选择模型。Reviewer 的思考模式取决于模型验证结果，选择「启用」后可设置 token 预算。留空的可选参数由 Controller 在启动时解析。
+
+使用 Claude CLI、OpenCode 或 Codex CLI 时，可以在「执行策略 → 通过 cpx 捕获」中选择启用或禁用。启用前需在运行 Workflow Controller 的环境（本机、远端主机或容器）中安装 `cpx`，并确保服务进程能从 `PATH` 找到它。
 
 打开「设置 → 模型供应商」后，可通过左侧导航直接切换到其他设置页，点击右上角的 × 或按 Esc 关闭设置。若有未保存的供应商修改，切换或关闭前会提示确认。
 

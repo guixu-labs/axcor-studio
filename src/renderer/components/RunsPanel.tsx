@@ -8,6 +8,7 @@ import type {
   SessionStartOptions,
 } from '../../shared/protocol';
 import { RUNTIMES } from '../../shared/protocol';
+import { AGENT_RUNTIME_OPTIONS } from '../sessionDefaults';
 import type { Messages } from '../i18n';
 
 import {
@@ -36,13 +37,6 @@ export interface GraphVariableRow {
   key: string;
   value: string;
 }
-
-const AGENT_RUNTIME_OPTIONS = [
-  { id: 'claude_sdk', label: 'Claude SDK' },
-  { id: 'claude_cli', label: 'Claude CLI' },
-  { id: 'opencode', label: 'OpenCode' },
-  { id: 'codex_cli', label: 'Codex CLI' },
-];
 
 export function supportsCpx(runtime: string): boolean {
   return ['claude_cli', 'opencode', 'codex_cli'].includes(runtime);
@@ -191,6 +185,9 @@ export function RunConfiguration({
   const isolationHelpId = useId();
   const modeName = useId();
   const debugLabel = english ? 'Debug in current workspace' : '当前工作区调试';
+  const evaluators = ['passthrough', 'always_complete', 'feedback', 'max_iteration'];
+  if (sessionOptions.evaluator && !evaluators.includes(sessionOptions.evaluator))
+    evaluators.push(sessionOptions.evaluator);
   const thinkingModes = reviewerModel?.thinkingModes ?? [];
   const thinkingLabels: Record<ReviewerThinkingMode, string> = {
     disabled: messages.disabled,
@@ -218,7 +215,7 @@ export function RunConfiguration({
   const modeId = useId();
   const hintId = useId();
   const project = workspacePath.split(/[\\/]/).filter(Boolean).at(-1) || messages.workspace;
-  const inherited = graph ? messages.graphDefault : messages.sessionDefault;
+  const inherited = graph ? messages.graphDefault : messages.sessionUnset;
   const agentRuntime = graph ? graphOptions.runtime : sessionRuntime;
   const agent = AGENT_RUNTIME_OPTIONS.find(item => item.id === agentRuntime)?.label ?? agentRuntime ?? inherited;
   const variableCount = graphVariables.filter(row => row.key.trim()).length;
@@ -383,8 +380,8 @@ export function RunConfiguration({
             ) : (
               <p>
                 {english
-                  ? 'Start a standalone session with a workspace provider.'
-                  : '启动独立会话，使用当前工作区的 Controller 模型供应商。'}
+                  ? 'Values from workflow-controller.yaml can be edited for this session.'
+                  : '从 workflow-controller.yaml 自动填入配置，修改仅对本次会话生效。'}
               </p>
             )}
             <div className="cfg-grid">
@@ -457,6 +454,7 @@ export function RunConfiguration({
               <label>
                 {messages.sessionSystemPrompt}
                 <textarea
+                  aria-label={messages.sessionSystemPrompt}
                   value={graph ? (graphOptions.system_prompt ?? '') : sessionSystemPrompt}
                   placeholder={inherited}
                   onChange={event =>
@@ -551,14 +549,16 @@ export function RunConfiguration({
                   </>
                 ) : (
                   <>
-                    <label className="cfg-check">
-                      <input
-                        type="checkbox"
-                        checked={sessionReviewerEnabled}
-                        aria-label={messages.sessionReviewerEnabled}
-                        onChange={event => onSessionReviewerEnabledChange(event.target.checked)}
-                      />
-                      <span>{messages.sessionReviewerEnabled}</span>
+                    <label>
+                      {messages.graphReviewer}
+                      <select
+                        aria-label={messages.graphReviewer}
+                        value={String(sessionReviewerEnabled)}
+                        onChange={event => onSessionReviewerEnabledChange(event.target.value === 'true')}
+                      >
+                        <option value="false">{messages.disabled}</option>
+                        <option value="true">{messages.enabled}</option>
+                      </select>
                     </label>
                     <label>
                       <span>{messages.reviewerModel}</span>
@@ -568,19 +568,19 @@ export function RunConfiguration({
                         value={reviewerModel?.providerIndex ?? ''}
                         onChange={event =>
                           onSessionOptionsChange({
-                            ...sessionOptions,
+                            reviewer_model: undefined,
                             reviewer_provider_index: event.target.value ? Number(event.target.value) : undefined,
                             reviewer_thinking_mode: undefined,
                           })
                         }
                       >
-                        <option value="">
+                        <option value="" disabled hidden>
                           {reviewerModels === 'loading'
                             ? messages.sessionModelsLoading
                             : reviewerModels === 'unavailable'
                               ? messages.sessionModelsUnavailable
                               : reviewerModels.length
-                                ? messages.sessionDefault
+                                ? messages.sessionSelectModel
                                 : messages.reviewerModelsEmpty}
                         </option>
                         {Array.isArray(reviewerModels) &&
@@ -599,12 +599,13 @@ export function RunConfiguration({
                         value={reviewerThinkingMode ?? ''}
                         onChange={event =>
                           onSessionOptionsChange({
-                            ...sessionOptions,
                             reviewer_thinking_mode: thinkingModes.find(mode => mode === event.target.value),
                           })
                         }
                       >
-                        <option value="">{messages.sessionDefault}</option>
+                        <option value="" disabled hidden>
+                          {messages.sessionUnset}
+                        </option>
                         {thinkingModes.map(mode => (
                           <option key={mode} value={mode}>
                             {thinkingLabels[mode]}
@@ -617,27 +618,25 @@ export function RunConfiguration({
                       <input
                         type="number"
                         min={1024}
-                        placeholder={messages.sessionDefault}
+                        placeholder={messages.sessionUnset}
                         disabled={!sessionReviewerEnabled || reviewerThinkingMode !== 'enabled'}
                         value={sessionOptions.reviewer_thinking_budget_tokens ?? ''}
                         onChange={event =>
                           onSessionOptionsChange({
-                            ...sessionOptions,
                             reviewer_thinking_budget_tokens:
                               event.target.value === '' ? undefined : event.target.valueAsNumber,
                           })
                         }
                       />
                     </label>
-                    <label>
+                    <label className="cfg-wide">
                       <span>{messages.reviewerTaskGoal}</span>
                       <textarea
                         rows={3}
                         disabled={!sessionReviewerEnabled}
+                        aria-label={messages.reviewerTaskGoal}
                         value={sessionOptions.reviewer_task_goal ?? ''}
-                        onChange={event =>
-                          onSessionOptionsChange({ ...sessionOptions, reviewer_task_goal: event.target.value })
-                        }
+                        onChange={event => onSessionOptionsChange({ reviewer_task_goal: event.target.value })}
                       />
                     </label>
                   </>
@@ -651,6 +650,11 @@ export function RunConfiguration({
                     evaluator,
                     iterations && messages.sessionMaxIterations + ' ' + iterations,
                     graph && graphOptions.model_pinned !== undefined && messages.modelPinned,
+                    graph
+                      ? wrapper && messages.cliWrapper
+                      : supportsCpx(sessionRuntime) &&
+                        wrapper !== undefined &&
+                        messages.cpxCapture + ' · ' + (wrapper ? messages.enabled : messages.disabled),
                   ]
                     .filter(Boolean)
                     .join(' · ') || inherited
@@ -664,12 +668,12 @@ export function RunConfiguration({
                     <select
                       aria-label={messages.evaluator}
                       value={sessionOptions.evaluator ?? ''}
-                      onChange={event =>
-                        onSessionOptionsChange({ ...sessionOptions, evaluator: event.target.value || undefined })
-                      }
+                      onChange={event => onSessionOptionsChange({ evaluator: event.target.value || undefined })}
                     >
-                      <option value="">{messages.sessionDefault}</option>
-                      {['passthrough', 'always_complete', 'feedback', 'max_iteration'].map(evaluator => (
+                      <option value="" disabled hidden>
+                        {messages.sessionUnset}
+                      </option>
+                      {evaluators.map(evaluator => (
                         <option key={evaluator} value={evaluator}>
                           {evaluator}
                         </option>
@@ -692,49 +696,24 @@ export function RunConfiguration({
                   />
                 </label>
                 {graph && graphToggle(messages.modelPinned, 'model_pinned')}
+                {graph ? (
+                  graphText(messages.cliWrapper, 'cli_wrapper')
+                ) : supportsCpx(sessionRuntime) ? (
+                  <label>
+                    <span>{messages.cpxCapture}</span>
+                    <select
+                      aria-label={messages.cpxCapture}
+                      value={sessionOptions.cli_wrapper ?? ''}
+                      onChange={event =>
+                        onSessionOptionsChange({ cli_wrapper: event.target.value === 'cpx' ? 'cpx' : '' })
+                      }
+                    >
+                      <option value="cpx">{messages.enabled}</option>
+                      <option value="">{messages.disabled}</option>
+                    </select>
+                  </label>
+                ) : null}
               </Group>
-              {(graph || supportsCpx(sessionRuntime)) && (
-                <Group
-                  title={english ? 'Advanced' : '高级选项'}
-                  icon={TerminalWindow}
-                  hint={
-                    (graph ? messages.cliWrapper : messages.cpxCapture) +
-                    ' · ' +
-                    (wrapper === undefined
-                      ? inherited
-                      : graph
-                        ? english
-                          ? 'Configured'
-                          : '已填写'
-                        : wrapper
-                          ? messages.enabled
-                          : messages.disabled)
-                  }
-                >
-                  {graph ? (
-                    graphText(messages.cliWrapper, 'cli_wrapper')
-                  ) : (
-                    <label>
-                      <span>{messages.cpxCapture}</span>
-                      <select
-                        aria-label={messages.cpxCapture}
-                        value={sessionOptions.cli_wrapper ?? 'default'}
-                        onChange={event => {
-                          const value = event.target.value;
-                          onSessionOptionsChange({
-                            ...sessionOptions,
-                            cli_wrapper: value === 'default' ? undefined : value === 'cpx' ? 'cpx' : '',
-                          });
-                        }}
-                      >
-                        <option value="default">{messages.sessionDefault}</option>
-                        <option value="cpx">{messages.enabled}</option>
-                        <option value="">{messages.disabled}</option>
-                      </select>
-                    </label>
-                  )}
-                </Group>
-              )}
             </div>
           </div>
         </div>

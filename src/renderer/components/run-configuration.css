@@ -93,9 +93,12 @@
 .cfg-groups details[open] summary svg:not(.angle) {
   color: var(--accent);
 }
+.cfg-wide {
+  grid-column: 1 / -1;
+}
 .cfg-grid {
   display: grid;
-  gap: 1em;
+  gap: 0.7em 1em;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: end;
 }
@@ -124,11 +127,11 @@
   font-weight: 400;
   line-height: 1.35;
   color: inherit;
-  padding: 0.62em 0.75em;
-  margin-top: 0.42em;
+  padding: 0.35em 0.6em;
+  margin-top: 0.3em;
 }
 .cfg-grid :is(select, input:not([type='checkbox'])) {
-  height: 2.8em;
+  height: 2.2em;
 }
 .cfg-grid :is(input, textarea)::placeholder {
   color: var(--muted);
@@ -182,13 +185,13 @@
 }
 .cfg-filename span {
   position: absolute;
-  inset: 0 2em 0 calc(0.75em + 1px);
+  inset: 0 2em 0 calc(0.6em + 1px);
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
   pointer-events: none;
   font-weight: 400;
-  line-height: 2.8em;
+  line-height: 2.2em;
 }
 .run-setup .cfg-path {
   min-height: 2em;
@@ -247,11 +250,11 @@
   font-weight: 400;
 }
 .cfg-groups .cfg-grid {
-  padding: 0 0.45em 1.25em 1.65em;
+  padding: 0 0.45em 0.8em 1.65em;
 }
 .cfg-groups .cfg-grid > button {
   justify-self: start;
-  height: 2.8em;
+  height: 2.2em;
 }
 .cfg-grid .run-param-row {
   display: grid;

@@ -434,6 +434,7 @@ test.describe('run configuration', () => {
   });
 
   test.afterEach(async () => {
+    await fs.rm(path.join(workspaceDir, 'workflow-controller.yaml'), { force: true });
     if (!app) return;
     // Keep a stalled quit from consuming both the hook and worker teardown timeouts.
     const child = app.process();
@@ -1602,6 +1603,89 @@ test.describe('run configuration', () => {
     await expect(fs.stat(path.join(workspaceDir, 'second.txt'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  test('can recover from a malformed session configuration', async () => {
+    const file = path.join(workspaceDir, 'workflow-controller.yaml');
+    await fs.writeFile(file, 'model: [broken');
+    await window.getByRole('button', { name: '运行配置', exact: true }).click();
+    const session = window.getByRole('tab', { name: 'Workflow Controller Session', exact: true });
+    await session.click();
+    const error = window.getByRole('dialog', { name: '无法读取 workflow-controller.yaml' });
+    await expect(error).toBeVisible();
+    await error.getByRole('button', { name: '关闭' }).click();
+    await window.getByRole('tab', { name: 'Graph', exact: true }).click();
+    await fs.writeFile(file, 'starting_prompt: 修复后的配置');
+    await session.click();
+    await expect(window.getByLabel('提示词', { exact: true })).toHaveValue('修复后的配置');
+  });
+
+  test('fills a session from saved project YAML and preserves manual overrides', async () => {
+    const file = path.join(workspaceDir, 'workflow-controller.yaml');
+    const yaml = `runtime: opencode
+model: glm-4.7
+starting_prompt: 分析代码
+system_prompt: 简洁回答
+cli_wrapper: cpx
+loop:
+  evaluator: feedback
+  max_iterations: 12
+reviewer:
+  enabled: true
+  model: reviewer-model
+  thinking_mode: enabled
+  thinking_budget_tokens: 4096
+  task_goal: 检查结果
+`;
+    await fs.writeFile(file, yaml);
+    await window.getByRole('button', { name: '运行配置', exact: true }).click();
+    const session = window.getByRole('tab', { name: 'Workflow Controller Session', exact: true });
+    await session.click();
+    const field = (name: string) => window.getByLabel(name, { exact: true });
+    await expect(field('Agent 运行时')).toHaveValue('opencode');
+    await expect(field('模型')).toHaveValue('glm-4.7');
+    await expect(field('提示词')).toHaveValue('分析代码');
+    await expect(field('系统提示词')).toHaveValue('简洁回答');
+    await window.locator('.cfg-groups summary').filter({ hasText: 'Reviewer' }).click();
+    await expect(field('Reviewer')).toHaveValue('true');
+    await expect(field('Reviewer 模型')).toHaveValue('5');
+    await expect(field('Reviewer 思考')).toHaveValue('enabled');
+    await expect(field('Reviewer 思考预算')).toHaveValue('4096');
+    await expect(field('Reviewer 目标')).toHaveValue('检查结果');
+    await window.getByText('执行策略', { exact: true }).click();
+    await expect(field('评估器')).toHaveValue('feedback');
+    await expect(field('最大迭代')).toHaveValue('12');
+    await expect(field('通过 cpx 捕获')).toHaveValue('cpx');
+    await expect(window.getByText('使用项目配置', { exact: true })).toHaveCount(0);
+    await field('系统提示词').fill('使用中文');
+    await field('通过 cpx 捕获').selectOption('');
+    await window.getByRole('tab', { name: 'Graph', exact: true }).click();
+    const updated = yaml.replace('max_iterations: 12', 'max_iterations: 24');
+    await fs.writeFile(file, updated);
+    await session.click();
+    await expect(field('最大迭代')).toHaveValue('24');
+    await expect(field('系统提示词')).toHaveValue('使用中文');
+    await expect(field('通过 cpx 捕获')).toHaveValue('');
+    await window.getByRole('radio', { name: '当前工作区调试' }).check();
+    await confirmRun(window);
+    await expect
+      .poll(() => capturedBodies[0])
+      .toMatchObject({
+        runtime: 'opencode',
+        model: 'glm-4.7',
+        prompt: '分析代码',
+        system_prompt: '使用中文',
+        cli_wrapper: '',
+        evaluator: 'feedback',
+        max_iterations: 24,
+        reviewer_enabled: true,
+        reviewer_model: 'reviewer-model',
+        reviewer_provider_index: 5,
+        reviewer_thinking_mode: 'enabled',
+        reviewer_thinking_budget_tokens: 4096,
+        reviewer_task_goal: '检查结果',
+      });
+    expect(await fs.readFile(file, 'utf8')).toBe(updated);
+  });
+
   test('starts a session with cpx and advanced agent options in a compact window', async () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 640));
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
@@ -1623,9 +1707,8 @@ test.describe('run configuration', () => {
     await expect(model).toHaveValue('');
     await expect(run).toBeDisabled();
     await model.selectOption('glm-4.7');
-    await window.getByText('高级选项', { exact: true }).click();
-    await window.getByLabel('通过 cpx 捕获').selectOption('cpx');
     await window.getByText('执行策略', { exact: true }).click();
+    await window.getByLabel('通过 cpx 捕获').selectOption('cpx');
     await window.locator('.cfg-groups summary').filter({ hasText: 'Reviewer' }).click();
     await window.getByLabel('系统提示词').fill('保持简洁');
     await window.getByLabel('评估器').selectOption('max_iteration');
@@ -1634,11 +1717,14 @@ test.describe('run configuration', () => {
     const thinkingMode = window.getByLabel('Reviewer 思考', { exact: true });
     const budget = window.getByLabel('Reviewer 思考预算');
     await expect(reviewerModel).toBeDisabled();
-    await window.getByLabel('启用 Reviewer').check();
-    await expect(reviewerModel.locator('option')).toHaveText(['使用项目配置', 'reviewer-model']);
+    const reviewer = window.getByLabel('Reviewer', { exact: true });
+    await expect(reviewer).toHaveValue('false');
+    await reviewer.selectOption('true');
+    await expect(reviewerModel).toBeEnabled();
+    await expect(reviewerModel.locator('option')).toHaveText(['请选择模型', 'reviewer-model']);
     await reviewerModel.selectOption('5');
     await expect(budget).toBeDisabled();
-    await expect(thinkingMode.locator('option')).toHaveText(['使用项目配置', '禁用', '启用', '自适应']);
+    await expect(thinkingMode.locator('option')).toHaveText(['未设置', '禁用', '启用', '自适应']);
     await thinkingMode.selectOption('enabled');
     await budget.fill('4096');
     await window.getByLabel('Reviewer 目标').fill('校验输出结构');
