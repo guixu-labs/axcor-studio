@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CaretRight, Columns, FloppyDisk, Play, Rows } from '@phosphor-icons/react';
 import * as monaco from 'monaco-editor';
 import editorWorker from 'monaco-editor/editor/editor.worker?worker';
@@ -132,11 +132,11 @@ function MonacoEditor({
   const editor = useRef<monaco.editor.IStandaloneCodeEditor>();
   const changeContent = useRef((value: string) => onChange(activeFile, value));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     changeContent.current = value => onChange(activeFile, value);
   }, [activeFile, onChange]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!host.current) return;
     editor.current = monaco.editor.create(host.current, {
       automaticLayout: true,
@@ -155,12 +155,12 @@ function MonacoEditor({
     };
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!editor.current || editor.current.getValue() === content) return;
     editor.current.setValue(content);
   }, [content]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active || readOnly) return;
     applyDraft.current = (file, before, after) => {
       const view = editor.current;

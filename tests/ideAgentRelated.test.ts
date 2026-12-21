@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { link, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import type { RelatedProposal } from '../src/main/ideAgentRelatedPatch';
 import { fileReader, relatedFiles } from '../src/main/ideAgentRelated';
 import { workflowQueries } from '../src/main/ideAgentWorkflow';
 import type { FileReview } from '../src/shared/ideAgent';
@@ -143,7 +144,7 @@ test('remote reads share the reviewed bytes, never a subsequent file version', a
     async file => {
       assert.equal(file, 'build.sh');
       calls++;
-      return calls === 1 ? 'approved' : 'changed';
+      return { content: 'approved', version: calls <= 2 ? 'v1' : 'v2' };
     },
     review => reader.decide(review.token, true),
     () => true,
@@ -152,4 +153,86 @@ test('remote reads share the reviewed bytes, never a subsequent file version', a
   const result = await reader.tool.execute({ path: 'build.sh', start_line: '1' }, signal);
   assert.match(String(result), /approved/);
   assert.equal(calls, 1);
+  const previews: RelatedProposal[] = [];
+  await reader
+    .patch(value => previews.push(value))
+    .execute(
+      {
+        path: 'build.sh',
+        start_line: '1',
+        end_line: '1',
+        lines: '["echo ok"]',
+      },
+      signal,
+    );
+  assert.deepEqual(await previews[0].resolve(), {
+    file: 'build.sh',
+    before: 'approved',
+    next: 'echo ok',
+    version: 'v1',
+  });
+  await assert.rejects(previews[0].resolve());
+});
+
+test('only edits approved visible lines and preserves CRLF, private neighbors and final newline', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'axcor-files-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = path.join(root, 'note.md');
+  const before = 'outside\r\nold\r\npassword: hidden\r\n';
+  await writeFile(file, before);
+  const reader = await fixture(root, event => reader.decide(event.token, true));
+  const previews: RelatedProposal[] = [];
+  const tool = reader.patch(value => previews.push(value));
+  const input = { path: 'note.md', start_line: '2', end_line: '2', lines: '["new","more"]' };
+  const edit = (change: Partial<typeof input> = {}) => tool.execute({ ...input, ...change }, signal).then(String);
+  assert.match(await edit(), /approval/);
+  await reader.run('note.md', '2');
+  for (const change of [
+    { path: 'other.md' },
+    { start_line: '1' },
+    { start_line: '0' },
+    { end_line: '3' },
+    { end_line: '4' },
+    { lines: '["old"]' },
+    { lines: '{}' },
+    { lines: '["••••"]' },
+    { lines: JSON.stringify(['bad\nline']) },
+    { lines: JSON.stringify(Array(61).fill('extra')) },
+  ]) {
+    assert.doesNotMatch(await edit(change), /prepared/);
+  }
+  assert.equal(previews.length, 0);
+  const result = await edit();
+  assert.match(result, /prepared/);
+  assert.doesNotMatch(result, /new|hidden|outside/);
+  const [preview] = previews;
+  assert.match(preview.review.diff, /-old\n\+new\n\+more/);
+  assert.doesNotMatch(JSON.stringify(preview.review), /password|hidden|outside/);
+  assert.equal((await preview.resolve()).next, 'outside\r\nnew\r\nmore\r\npassword: hidden\r\n');
+  assert.match(await edit(), /already/);
+  await writeFile(file, 'outside\r\nold\r\npassword: changed\r\n');
+  await assert.rejects(preview.resolve());
+  await writeFile(file, before);
+  reader.invalidate();
+  await assert.rejects(preview.resolve());
+});
+
+test('rejects edits after refusal or a link swap, and never empties a file', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'axcor-files-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = path.join(root, 'note.md');
+  await writeFile(file, 'one');
+  const input = { path: 'note.md', start_line: '1', end_line: '1', lines: '["two"]' };
+  const denied = await fixture(root, event => denied.decide(event.token, false));
+  await denied.run();
+  assert.equal(await denied.patch(() => assert.fail()).execute(input, signal), 'cancelled');
+  const reader = await fixture(root, event => reader.decide(event.token, true));
+  await reader.run();
+  const previews: RelatedProposal[] = [];
+  const tool = reader.patch(value => previews.push(value));
+  assert.match(String(await tool.execute({ ...input, lines: '[]' }, signal)), /nonempty/);
+  await tool.execute(input, signal);
+  assert.equal((await previews[0].resolve()).next, 'two');
+  await link(file, path.join(root, 'alias.md'));
+  await assert.rejects(previews[0].resolve());
 });

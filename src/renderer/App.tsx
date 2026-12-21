@@ -10,6 +10,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import './studio.css';
+import { flushSync } from 'react-dom';
 import { readSessionDefaults, sessionConfigFile, sessionDefaults, type SessionForm } from './sessionDefaults';
 import { WorkspaceStart } from './components/WorkspaceStart';
 import { RunHistory, type RunReadState } from './components/RunHistory';
@@ -449,6 +450,31 @@ export default function App(): JSX.Element {
       maxParallel: parsedMaxParallel >= 1 ? parsedMaxParallel : undefined,
     },
     runtime,
+    ({ file: path, before, next, version }) => {
+      if (
+        !workspace ||
+        checkingOut ||
+        changingWorkspace.current ||
+        configuring ||
+        activeTab?.kind !== 'file' ||
+        activeTab.resource !== editor ||
+        savingFiles.current.has(path) ||
+        fileRequests.current.has(path) ||
+        isFileDirty(path) ||
+        (Object.hasOwn(contents, path) && contents[path] !== before) ||
+        (workspace.kind === 'ssh' && !version)
+      )
+        return false;
+      selection.current = undefined;
+      versions.current[path] = version;
+      // Switch Monaco to the checked snapshot before recording a single undoable edit.
+      flushSync(() => {
+        setContents(previous => ({ ...previous, [path]: before }));
+        setSavedContents(previous => ({ ...previous, [path]: before }));
+        openContentTab({ kind: 'file', resource: path });
+      });
+      return !!applyDraft.current?.(path, before, next);
+    },
     (file, before, after) =>
       !checkingOut &&
       !changingWorkspace.current &&

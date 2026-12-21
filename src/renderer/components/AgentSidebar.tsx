@@ -21,6 +21,8 @@ import {
   type AgentExperimentComparison,
   type AgentRun,
   type PatchReview,
+  type RelatedDraft,
+  type RelatedPatchReview,
   type StartOptions,
   type StartReview,
   type FileReview,
@@ -39,8 +41,9 @@ function isRunQuery(name: string) {
     'verify_workflow_node',
   ].includes(name);
 }
+type Preview = PatchReview | RelatedPatchReview;
 type Line =
-  | Exclude<AgentEvent, StartReview | PatchReview | FileReview>
+  | Exclude<AgentEvent, StartReview | Preview | FileReview>
   | { type: 'user'; text: string }
   | { type: 'stopped'; name: string };
 function finishTools(previous: Line[]): Line[] {
@@ -57,6 +60,7 @@ export function useAgentChat(
   source: string,
   options: Omit<StartOptions, 'digest'>,
   runtime: string,
+  applyRelated: (draft: RelatedDraft) => boolean,
   applyDraft: (file: string, before: string, after: string) => boolean,
 ) {
   const english = locale === 'en-US';
@@ -77,9 +81,20 @@ export function useAgentChat(
   const [status, setStatus] = useState<'failed' | TurnStatus | 'working' | 'idle'>('idle');
   const active = useRef('');
   const [review, setReview] = useState<StartReview | FileReview>();
-  const [patch, setPatch] = useState<PatchReview>();
+  const [patch, setPatch] = useState<Preview>();
+  const applying = useRef<string>();
+  const applyCurrent = useRef(applyRelated);
+  useLayoutEffect(() => {
+    applyCurrent.current = applyRelated;
+  });
   const invalidated = useRef(false);
-  useLayoutEffect(() => setPatch(undefined), [workspaceId, workflow, source, remoteConnected]);
+  useLayoutEffect(() => {
+    setPatch(undefined);
+    applying.current = undefined;
+    return () => {
+      applying.current = undefined;
+    };
+  }, [workspaceId, workflow, source, remoteConnected]);
   const configuration = JSON.stringify(options);
   useLayoutEffect(() => {
     if (!active.current) return;
@@ -99,7 +114,7 @@ export function useAgentChat(
         return;
       }
       if (id !== active.current) return;
-      if (event.type === 'patch') {
+      if (event.type === 'patch' || event.type === 'related-patch') {
         if (!invalidated.current) setPatch(event);
         return;
       }
@@ -158,6 +173,7 @@ export function useAgentChat(
     if (!workspaceId || active.current || !prompt) return false;
     const id = crypto.randomUUID();
     setPatch(undefined);
+    applying.current = undefined;
     active.current = id;
     invalidated.current = false;
     failed.current = false;
@@ -237,10 +253,27 @@ export function useAgentChat(
         );
       }
     },
-    resolvePatch(approve: boolean) {
+    async resolvePatch(approve: boolean) {
       if (!patch) return;
       setPatch(undefined);
-      if (approve && (patch.workflow !== workflow || !applyDraft(patch.workflow, source, patch.next))) {
+      if (approve && patch.type === 'related-patch') {
+        applying.current = patch.token;
+        const draft = await window.ideAgent.resolveRelatedPatch(patch.token).catch(() => undefined);
+        if (applying.current !== patch.token) return;
+        applying.current = undefined;
+        if (!draft || draft.file !== patch.file || patch.workflow !== workflow || !applyCurrent.current(draft)) {
+          report(
+            english
+              ? 'File changed, unavailable or has unsaved edits. Check the file and request a new preview.'
+              : '关联文件已变化、无法读取或有未保存的修改。请检查文件后重新生成预览。',
+          );
+          return;
+        }
+      } else if (
+        approve &&
+        patch.type === 'patch' &&
+        (patch.workflow !== workflow || !applyDraft(patch.workflow, source, patch.next))
+      ) {
         report(english ? 'Open the original file and request a fresh preview.' : '请打开原文件，重新生成修改预览。');
         return;
       }
@@ -741,7 +774,7 @@ function PatchPreview({
   english,
   resolve,
 }: {
-  patch: PatchReview;
+  patch: Preview;
   english: boolean;
   resolve: (approve: boolean) => void;
 }) {
@@ -750,29 +783,56 @@ function PatchPreview({
     : { add: '新增', update: '修改', remove: '删除' };
   return (
     <section className="start-review agent-patch">
-      <strong>{english ? 'Review YAML changes' : '核对 YAML 修改'}</strong>
-      <div>{patch.workflow}</div>
-      <ul>
-        {patch.actions.map(({ op, id, added, removed }) => (
-          <li key={id}>
-            {labels[op]} <code>{id}</code>
-            {removed.length > 0 && (
-              <div data-change="-">
-                − {english ? 'Dependencies' : '依赖'} {removed.join(', ')}
-              </div>
-            )}
-            {added.length > 0 && (
-              <div data-change="+">
-                + {english ? 'Dependencies' : '依赖'} {added.join(', ')}
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
-      <div>
-        {english ? 'Static checks passed. Review commands before saving.' : '静态检查通过。保存前请核对命令和参数。'}
-      </div>
-      <pre tabIndex={0} aria-label={english ? 'YAML diff' : 'YAML 差异'}>
+      {patch.type === 'related-patch' ? (
+        <>
+          <strong>{english ? 'Review related file changes' : '核对关联文件修改'}</strong>
+          <div>{patch.file}</div>
+          <div>
+            {english
+              ? 'Review the changes before saving. No syntax checks were run.'
+              : '仅应用到编辑器草稿，未检查语法。保存前请核对修改。'}
+          </div>
+        </>
+      ) : (
+        <>
+          <strong>{english ? 'Review YAML changes' : '核对 YAML 修改'}</strong>
+          <div>{patch.workflow}</div>
+          <ul>
+            {patch.actions.map(({ op, id, added, removed }) => (
+              <li key={id}>
+                {labels[op]} <code>{id}</code>
+                {removed.length > 0 && (
+                  <div data-change="-">
+                    − {english ? 'Dependencies' : '依赖'} {removed.join(', ')}
+                  </div>
+                )}
+                {added.length > 0 && (
+                  <div data-change="+">
+                    + {english ? 'Dependencies' : '依赖'} {added.join(', ')}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+          <div>
+            {english
+              ? 'Static checks passed. Review commands before saving.'
+              : '静态检查通过。保存前请核对命令和参数。'}
+          </div>
+        </>
+      )}
+      <pre
+        tabIndex={0}
+        aria-label={
+          patch.type === 'related-patch'
+            ? english
+              ? 'Related file diff'
+              : '关联文件差异'
+            : english
+              ? 'YAML diff'
+              : 'YAML 差异'
+        }
+      >
         {patch.diff
           .replace(/\n$/, '')
           .split('\n')

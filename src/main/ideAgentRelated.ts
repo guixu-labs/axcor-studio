@@ -3,7 +3,8 @@ import { constants } from 'node:fs';
 import { open, realpath, lstat } from 'node:fs/promises';
 import path from 'node:path';
 import { isAgentWorkflow, type AgentRequest, type FileReview } from '../shared/ideAgent';
-import type { Workspace } from '../shared/workspace';
+import { relatedPatch, type ApprovedExcerpt, type RelatedProposal } from './ideAgentRelatedPatch';
+import type { Workspace, WorkspaceFile } from '../shared/workspace';
 import { eventPayloadRecord as record } from '../shared/run';
 import { display } from './ideAgentDisplay';
 import type { AgentTool } from './ideAgentTurn';
@@ -91,7 +92,7 @@ async function localText(root: string, file: string) {
     const buffer = Buffer.alloc(info.size);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
     if (bytesRead !== info.size) throw Error();
-    return new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer);
   } finally {
     await handle.close();
   }
@@ -122,11 +123,17 @@ function excerpt(content: string, start: number) {
 export function fileReader(
   workspace: Workspace,
   request: AgentRequest,
-  remote: (file: string) => Promise<string>,
+  remote: (file: string) => Promise<WorkspaceFile>,
   emit: (event: FileReview) => void,
   current: () => boolean,
 ) {
   const allowed = new Set<string>();
+  const excerpts: ApprovedExcerpt[] = [];
+  async function read(file: string): Promise<WorkspaceFile> {
+    if (workspace.kind === 'local') return { content: await localText(workspace.root, file) };
+    if (!workspace.connected) throw Error();
+    return remote(file);
+  }
   let pending: { token: string; resolve: (ok: boolean) => void } | undefined;
   let stale = false;
   let requests = 0;
@@ -151,7 +158,8 @@ export function fileReader(
       if (++requests > 3) return 'File read limit reached.';
       try {
         if (workspace.kind === 'ssh' && !workspace.connected) return 'Remote workspace disconnected.';
-        const content = workspace.kind === 'local' ? await localText(workspace.root, file) : await remote(file);
+        const snapshot = await read(file);
+        const content = snapshot.content;
         const part = excerpt(content, Number(start_line));
         if (!part) return 'No readable lines. Check range, encoding, sensitive data and size.';
         if (!valid()) return 'cancelled';
@@ -167,6 +175,7 @@ export function fileReader(
           stale = true;
           return 'declined';
         }
+        excerpts.push({ file, snapshot, ...part });
         return JSON.stringify({ path: file, source: 'saved workspace file', ...part });
       } catch {
         return 'Related file unavailable. Check path, file type and connection.';
@@ -175,6 +184,8 @@ export function fileReader(
   };
   return {
     tool,
+    patch: (preview: (proposal: RelatedProposal) => void) =>
+      relatedPatch(request.workflow, excerpts, read, () => !stale && current(), preview),
     allowed,
     decide,
     invalidate() {
