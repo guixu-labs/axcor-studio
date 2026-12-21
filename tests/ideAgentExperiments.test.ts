@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { monitorOptimization, optimizationControl } from '../src/main/ideAgentOptimization';
+import type { OptimizationEvent } from '../src/shared/ideAgent';
 import { experimentQueries } from '../src/main/ideAgentExperiments';
 import type { LocalExperiment } from '../src/shared/runEvidence';
 
@@ -125,5 +127,124 @@ test('compares by stable IDs, rechecks scope and downgrades incomplete evidence'
   b.workflowPath = 'other.yaml';
   for (const id of [before, after, 'unknown']) {
     assert.match(JSON.stringify(await tool.execute({ before, after: id }, signal)), /invalid/);
+  }
+});
+
+test('optimization freezes a scored full run without retaining artifacts or accepting unrelated controls', () => {
+  const a = row(1);
+  const control = optimizationControl([a], workflow, a.experimentId)!;
+  a.scoreSnapshot!.total = 19;
+  assert.equal(control.scoreSnapshot.total, 71);
+  assert.doesNotMatch(JSON.stringify(control), /sensitive/);
+  for (const change of [
+    { workflowPath: 'other.yaml' },
+    { linkedSource: 'other' },
+    { executionEnvironment: 'docker' },
+    { inputBaseCommit: 'partial' },
+    { state: 'incomplete' },
+    { outcome: 'failed' },
+    { scoreSnapshot: undefined },
+    { scoreSnapshot: { ...a.scoreSnapshot!, runId: 'other' } },
+  ] as const) {
+    assert.equal(optimizationControl([{ ...a, ...change }], workflow, a.experimentId), undefined);
+  }
+});
+
+function verification() {
+  const control = row(1);
+  const after = { ...row(2), sourceCommit: 'head', executionDirectory: '/isolated' };
+  const run = {
+    kind: 'workflow',
+    work_dir: '/isolated',
+    run_id: after.runId,
+    created_at: after.runCreatedAt,
+    status: 'completed' as const,
+  };
+  const events: Omit<OptimizationEvent, 'type' | 'workspaceId' | 'runId'>[] = [];
+  const job: Parameters<typeof monitorOptimization>[0] = {
+    signal,
+    control,
+    runId: after.runId,
+    root: local.root,
+    directory: '/isolated',
+    commit: 'head',
+    interval: 1,
+    current: () => true,
+    getRun: async () => run,
+    evidence: { read: async () => after },
+    score: async () => assert.fail('unexpected import'),
+    emit: event => events.push(event),
+  };
+  return { events, job, run, after };
+}
+
+test('waits for capture and imports once, then compares only the newly scored run', async () => {
+  const { events, job, run, after } = verification();
+  let checks = 0,
+    reads = 0,
+    imports = 0;
+  job.getRun = async () => (++checks === 1 ? { ...run, status: 'running' } : run);
+  job.evidence.read = async (root, id, at) => {
+    assert.deepEqual([root, id, at], [local.root, after.runId, after.runCreatedAt]);
+    if (++reads === 1) return { ...after, state: 'collecting' };
+    return imports ? after : { ...after, scoreSnapshot: undefined };
+  };
+  job.score = async at => {
+    assert.equal(at, after.runCreatedAt);
+    imports++;
+  };
+  await monitorOptimization(job);
+  assert.equal(imports, 1);
+  assert.deepEqual(
+    events.map(e => e.stage),
+    ['waiting', 'scoring', 'done'],
+  );
+  assert.equal(events.at(-1)?.comparison?.after_minus_before.score, 1);
+  assert.doesNotMatch(JSON.stringify(events), /sensitive|private|secret/);
+});
+
+test('does not import failed, cancelled, mismatched or partial runs, or rank mismatched inputs', async () => {
+  for (const [stage, change] of [
+    ['failed', { status: 'failed' }],
+    ['cancelled', { status: 'stopped' }],
+    ['unavailable', { work_dir: 'wrong' }],
+    ['unavailable', { run_id: 'wrong' }],
+  ] as const) {
+    const { job, events, run } = verification();
+    job.getRun = async () => ({ ...run, ...change });
+    await monitorOptimization(job);
+    assert.equal(events.at(-1)?.stage, stage);
+  }
+  for (const change of [
+    { sourceCommit: 'wrong' },
+    { runCreatedAt: 'wrong' },
+    { workflowPath: 'wrong.yaml' },
+    { executionDirectory: 'wrong' },
+    { inputBaseCommit: 'partial' },
+    { state: 'incomplete' },
+  ] as const) {
+    const { job, after, events } = verification();
+    job.evidence.read = async () => ({ ...after, ...change });
+    await monitorOptimization(job);
+    assert.equal(events.at(-1)?.stage, 'unavailable');
+  }
+  const { job, after, events } = verification();
+  after.scoreSnapshot!.inputHash = 'other';
+  await monitorOptimization(job);
+  assert.equal(events.at(-1)?.comparison?.comparability, 'reference');
+});
+
+test('reports cancellation, deadline and missing scores without launching another run', async () => {
+  for (const stage of ['unscored', 'interrupted', 'timeout']) {
+    const { job, events, after } = verification();
+    delete after.scoreSnapshot;
+    job.score = async () => {
+      throw Error('no sessions');
+    };
+    if (stage === 'interrupted') job.current = () => false;
+    if (stage === 'timeout') job.signal = AbortSignal.abort(new DOMException('expired', 'TimeoutError'));
+    await monitorOptimization(job);
+    assert.equal(events.at(-1)?.stage, stage);
+    assert.equal(events.at(-1)?.comparison, undefined);
   }
 });

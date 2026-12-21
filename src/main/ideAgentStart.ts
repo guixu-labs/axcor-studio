@@ -6,7 +6,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { git, assertCleanWorkspace } from '../workflowCheckout';
-import { isAgentWorkflow, type AgentRequest, type AgentEvent, type ToolError } from '../shared/ideAgent';
+import {
+  isAgentWorkflow,
+  type AgentRequest,
+  type AgentEvent,
+  type ToolError,
+  type StartReview,
+} from '../shared/ideAgent';
 import { GRAPH_WORKFLOW_FORMAT, type CreateRunInput } from '../shared/protocol';
 import type { Workspace } from '../shared/workspace';
 import type { AgentTool } from './ideAgentTurn';
@@ -51,6 +57,7 @@ export function workflowStart(
   emit: (event: AgentEvent) => void,
   submit: Submit,
   current: () => boolean = () => true,
+  selectControl?: (id: string) => Promise<StartReview['control']>,
 ) {
   const { workflow, start, english } = request;
   const token = randomUUID();
@@ -79,7 +86,7 @@ export function workflowStart(
       'Request Studio approval for an isolated local run of the active workflow. Only on explicit request.',
     parameters: {},
     effect: 'confirm',
-    async execute({ node_id }, signal) {
+    async execute({ node_id, before }, signal) {
       if (consumed) return { state: 'failed', error: 'denied' };
       consumed = true;
       if (workspace.kind !== 'local')
@@ -131,6 +138,14 @@ export function workflowStart(
           );
         }
       }
+      const control = before === undefined ? undefined : await selectControl?.(before);
+      if (before !== undefined && !control)
+        return block(
+          '请从当前工作流的本地实验中选择一次已完成、有评分的完整运行作为对照。',
+          'Choose a completed, scored local full run of this workflow as the control.',
+        );
+      if (signal.aborted || !current()) return 'cancelled';
+      if (stale) return expired();
       const { params, maxParallel } = start;
       const label = plan
         ? (english ? 'Verify · ' : '验证 · ') + plan.scope.target + ' · ' + workflow.split('/').pop()
@@ -160,7 +175,7 @@ export function workflowStart(
       const approved = await new Promise<boolean>(resolve => {
         answer = resolve;
         signal.addEventListener('abort', () => decide(token, false), { once: true });
-        emit({ type: 'review', token, root, workflow, commit, parameters, scope: plan?.scope });
+        emit({ type: 'review', control, token, root, workflow, commit, parameters, scope: plan?.scope });
       });
       if (signal.aborted || !current()) return 'cancelled';
       if (stale) return expired();
@@ -173,6 +188,8 @@ export function workflowStart(
         const runId = await submit(input, revision, valid, revision !== commit ? commit : undefined);
         emit({ type: 'receipt', workspaceId: workspace.id, runId, nodeId: plan?.scope.target });
         if (plan) return JSON.stringify({ accepted: runId, node_id: node_id, verification: 'pending' });
+        if (control)
+          return JSON.stringify({ accepted: runId, comparison: 'pending in Studio, do not poll or restart' });
         return { accepted: runId };
       } catch (error) {
         if (error instanceof InvalidWorkDirectory)
@@ -201,8 +218,19 @@ export function workflowStart(
       'Reruns all transitive prerequisites, no old outputs or downstream nodes. Requires approval. ' +
       'Never fall back to a full run. Acceptance is pending, use verify_workflow_node to check the result.',
   };
+  const optimize: AgentTool = {
+    ...tool,
+    name: 'verify_workflow_optimization',
+    parameters: { before: { type: 'string' } },
+    description:
+      'Only when explicitly asked to run and compare an optimization. Use list_workflow_experiments ' +
+      'to select an eligible_control experiment_id as before. Ask if ambiguous. ' +
+      'Requires approval for one isolated full run of the committed workflow and Insight import for scoring. ' +
+      'Studio will track and compare outside chat. Never claim improvement on acceptance or retry a launch.',
+  };
   return {
     tool,
+    optimize,
     rerun,
     decide,
     invalidate() {

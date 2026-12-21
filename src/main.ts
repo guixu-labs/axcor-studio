@@ -299,7 +299,7 @@ app.whenReady().then(() => {
     splashWindow.destroy();
   });
   workspaces.register(sender => sender === workbenchWindow?.webContents, isRemoteChooser);
-  const evidence = registerExecutionBackendIpc(
+  const { evidence, scoreOptimization } = registerExecutionBackendIpc(
     sender => sender === workbenchWindow?.webContents,
     input => workspaces.prepareRun(input),
     () => workspaces.insightTarget(),
@@ -314,6 +314,7 @@ app.whenReady().then(() => {
     () => workspaces.workspace,
     evidence,
     workspaces,
+    scoreOptimization,
   );
   ipcMain.handle('insight:show', (_event, path: string, bounds: InsightBounds, isDark: boolean) => {
     return showInsight(path, bounds, isDark, workspaces.insightTarget());

@@ -9,7 +9,16 @@ export interface StartOptions {
   label: string;
   maxParallel?: number;
 }
+export type OptimizationEvent = {
+  type: 'optimization';
+  workspaceId: string;
+  runId: string;
+  stage:
+    'waiting' | 'scoring' | 'failed' | 'cancelled' | 'interrupted' | 'timeout' | 'unavailable' | 'unscored' | 'done';
+  comparison?: AgentExperimentComparison;
+};
 export type StartReview = {
+  control?: { id: string; createdAt: string; score: number };
   type: 'review';
   token: string;
   root: string;
@@ -109,6 +118,7 @@ export type FileReview = {
   next_line: number | null;
 };
 export type AgentEvent =
+  | OptimizationEvent
   | RelatedPatchReview
   | FileReview
   | PatchReview

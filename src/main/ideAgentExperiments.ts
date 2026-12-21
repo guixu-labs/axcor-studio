@@ -5,13 +5,28 @@ import type { LocalExperiment } from '../shared/runEvidence';
 import type { Workspace } from '../shared/workspace';
 import type { AgentTool } from './ideAgentTurn';
 
-function scoreOf(record: LocalExperiment) {
+export function scoreOf(record: LocalExperiment) {
   const score = record.scoreSnapshot;
   if (
     score?.config?.weights &&
     score.runId === record.runId &&
     score.runCreatedAt === record.runCreatedAt &&
     Number.isFinite(score.total)
+  )
+    return score;
+}
+
+export function controlScore(row: LocalExperiment) {
+  const score = scoreOf(row);
+  if (
+    row.outcome === 'completed' &&
+    row.state === 'ready' &&
+    !row.sessionEnded &&
+    !row.linkedSource &&
+    !row.inputBaseCommit &&
+    !row.executionEnvironment &&
+    score &&
+    !score.config.memberCount
   )
     return score;
 }
@@ -33,7 +48,7 @@ function summary(record: LocalExperiment) {
   };
 }
 
-function compare(left: LocalExperiment, right: LocalExperiment): AgentExperimentComparison {
+export function compare(left: LocalExperiment, right: LocalExperiment): AgentExperimentComparison {
   const a = scoreOf(left);
   const b = scoreOf(right);
   const environment = (row: LocalExperiment) =>
@@ -111,7 +126,10 @@ export function experimentQueries(
           (a, b) =>
             Date.parse(b.runCreatedAt) - Date.parse(a.runCreatedAt) || a.experimentId.localeCompare(b.experimentId),
         );
-        return JSON.stringify({ experiments: rows.slice(0, 10).map(summary), has_more: rows.length > 10 });
+        return JSON.stringify({
+          experiments: rows.slice(0, 10).map(row => ({ ...summary(row), eligible_control: !!controlScore(row) })),
+          has_more: rows.length > 10,
+        });
       },
     },
     {
