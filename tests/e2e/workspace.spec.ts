@@ -399,7 +399,7 @@ test('initializes a plain workspace and creates its first version from the versi
     await page.getByRole('button', { name: '运行配置', exact: true }).click();
     await expect(page.getByRole('heading', { name: '最近运行' })).toBeVisible();
     await expect(header).toBeHidden();
-    await page.getByRole('button', { name: 'Git', exact: true }).click();
+    await page.getByRole('button', { name: '版本', exact: true }).click();
     await expect(header).toBeHidden();
     await expect(page.getByRole('heading', { name: 'Git', exact: true })).toBeVisible();
     const panel = page.getByRole('complementary', { name: '版本', exact: true });
@@ -420,13 +420,15 @@ test('initializes a plain workspace and creates its first version from the versi
     await expect(panel.getByRole('alert')).toHaveCount(0);
     await expect(panel.getByRole('button', { name: '检出到编辑区' })).toHaveCount(0);
     const row = panel.locator('.git-files .sidebar-row').filter({ hasText: longPath });
-    await expect(row.getByText('已修改', { exact: true })).toBeVisible();
+    await expect(row.getByText('U', { exact: true })).toBeVisible();
     await expect(row.locator('code')).toHaveAttribute('title', longPath);
     expect(await row.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 
-    await panel.getByRole('button', { name: /workflow.yaml/ }).click();
+    await panel.locator('.git-files .sidebar-row').filter({ hasText: 'workflow.yaml' }).click();
+    await expect(panel.locator('.git-patch')).toContainText('workflow: first');
+    await panel.getByRole('button', { name: '打开文件', exact: true }).click();
     await expect(page.getByRole('tab', { name: 'workflow.yaml' })).toHaveAttribute('aria-selected', 'true');
-    await page.getByRole('button', { name: 'Git', exact: true }).click();
+    await page.getByRole('button', { name: '版本', exact: true }).click();
     const save = panel.getByRole('button', { name: '保存版本', exact: true });
     await expect(save).toBeInViewport();
     await save.click();
@@ -436,7 +438,7 @@ test('initializes a plain workspace and creates its first version from the versi
     expect(git('diff', '--cached', '--name-only')).toBe('');
     await save.click();
     await expect(panel.getByRole('button', { name: '确认保存版本' })).toBeDisabled();
-    const stage = panel.getByRole('button', { name: '暂存当前工作区' });
+    const stage = dialog.getByRole('button', { name: '暂存当前工作区' });
     await expect(stage).toBeEnabled();
     const stageBackground = await stage.evaluate(button => getComputedStyle(button).backgroundColor);
     await stage.click();
@@ -444,7 +446,7 @@ test('initializes a plain workspace and creates its first version from the versi
     await expect(stage).toBeDisabled();
     await expect(stage).not.toHaveCSS('background-color', stageBackground);
     const submit = panel.getByRole('button', { name: '确认保存版本' });
-    const description = panel.getByLabel('提交说明');
+    const description = dialog.getByLabel('提交说明');
     const error = page.getByRole('dialog', { name: '操作失败', exact: true });
     const closeError = error.getByRole('button', { name: '关闭', exact: true });
     await description.fill('   ');
@@ -473,7 +475,7 @@ test('initializes a plain workspace and creates its first version from the versi
     await expect(error).toContainText(hookError);
     expect(await error.locator('p').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     await closeError.click();
-    await expect(panel.getByLabel('提交说明')).toHaveValue('first version');
+    await expect(dialog.getByLabel('提交说明')).toHaveValue('first version');
     await expect(panel.getByLabel('版本名称')).toHaveValue('v1.0.0');
     expect(git('tag', '--list')).toBe('');
     await expect(submit).toBeEnabled();
@@ -551,5 +553,93 @@ test('recent workspaces reopen directly and a moved directory leaves the chooser
     await workbenchPage(app, false);
   } finally {
     await app.close();
+  }
+});
+
+test('reviews and commits selected Git hunks while keeping the other edits', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-git-review-'));
+  const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.name', 'Fixture');
+  git('config', 'user.email', 'fixture@example.test');
+  const file = path.join(root, 'pipeline.yaml');
+  const base = ['timeout: 60', ...Array.from({ length: 15 }, (_, i) => '# node ' + i), 'retry: 1', ''].join('\n');
+  await fs.writeFile(file, base);
+  git('add', '.');
+  git('commit', '-qm', 'Initial workflow');
+  const changed = base.replace('60', '120').replace('retry: 1', 'retry: 3');
+  await fs.writeFile(file, changed);
+  const app = await launchWorkbench({
+    args: ['--no-sandbox', `--user-data-dir=${test.info().outputPath('profile')}`],
+    workspace: root,
+  });
+  try {
+    const page = await workbenchPage(app);
+    await page.getByRole('button', { name: '版本', exact: true }).click();
+    const panel = page.locator('.versions-content');
+    const action = (name: string) => panel.getByRole('button', { name, exact: true });
+    const hunk = action('暂存此块');
+    await expect(hunk).toHaveCount(2);
+    await page.locator('.rail-settings').click();
+    await page.getByRole('dialog', { name: '设置' }).getByLabel('主题', { exact: true }).click();
+    await page.getByRole('option', { name: 'Axcor Light' }).click();
+    await page.keyboard.press('Escape');
+    await expect(hunk.first()).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('review.png'), scale: 'css' });
+    await hunk.first().click();
+    await expect(hunk).toHaveCount(1);
+    expect(git('diff', '--cached')).toContain('+timeout: 120');
+    await panel.locator('.git-group').first().locator('.sidebar-row').click();
+    await action('取消暂存此块').click();
+    await expect(hunk).toHaveCount(2);
+    expect(git('diff', '--cached')).toBe('');
+    await action('暂存文件 pipeline.yaml').click();
+    await expect(action('取消暂存此块')).toHaveCount(2);
+    await action('取消暂存文件 pipeline.yaml').click();
+    await expect(hunk).toHaveCount(2);
+    const nativeWindow = await app.browserWindow(page);
+    await nativeWindow.evaluate(window => window.setSize(900, 640));
+    await page.screenshot({ path: test.info().outputPath('compact.png'), scale: 'css' });
+    await expect(hunk.first()).toBeInViewport();
+    await hunk.first().click();
+    await expect(hunk).toHaveCount(1);
+    await panel.locator('.git-message').fill('Increase timeout');
+    await action('提交').click();
+    await expect(panel.locator('.git-recent')).toContainText('Increase timeout');
+    expect(git('show', 'HEAD:pipeline.yaml')).toBe(base.replace('60', '120').trim());
+    expect(git('diff')).toContain('+retry: 3');
+    expect(await fs.readFile(file, 'utf8')).toBe(changed);
+    const discard = page.getByRole('dialog', { name: '放弃此块' });
+    await panel.locator('.git-hunk-title').getByText('放弃此块').click();
+    await discard.getByRole('button', { name: '取消' }).click();
+    expect(await fs.readFile(file, 'utf8')).toBe(changed);
+    await panel.locator('.git-hunk-title').getByText('放弃此块').click();
+    await discard.getByRole('button', { name: '放弃此块' }).click();
+    await expect(panel.getByText('没有已保存的变更。')).toBeVisible();
+    expect(git('status', '--porcelain')).toBe('');
+    await panel.locator('.git-clean').getByText('Increase timeout').click();
+    await expect(page.locator('.git-commit-diff')).toContainText('timeout: 120');
+    await expect(page.locator('.git-commit-diff')).not.toContainText('retry: 3');
+    const details = page.getByRole('tabpanel', { name: '版本详情' });
+    const recent = panel.getByRole('group', { name: '最近提交' });
+    const latest = git('rev-parse', 'HEAD');
+    const initial = git('rev-parse', 'HEAD^');
+    await recent.getByText('Initial workflow', { exact: true }).click();
+    await expect(details.getByRole('heading')).toHaveText('Initial workflow');
+    await expect(details).toContainText(initial);
+    await expect(details.locator('.git-commit-diff')).toContainText('retry: 1');
+    await expect(details.locator('.git-commit-diff')).not.toContainText('timeout: 120');
+    await recent.getByText('Increase timeout', { exact: true }).click();
+    await expect(details.getByRole('heading')).toHaveText('Increase timeout');
+    await expect(details).toContainText(latest);
+    await expect(details.locator('.git-commit-diff')).toContainText('timeout: 120');
+    await page.getByRole('button', { name: '关闭 Increase timeout', exact: true }).click();
+    await expect(details.getByRole('heading')).toHaveText('Initial workflow');
+    await recent.getByText('Increase timeout', { exact: true }).click();
+    await expect(details).toContainText(latest);
+    expect(git('rev-parse', 'HEAD')).toBe(latest);
+  } finally {
+    await app.close();
+    await fs.rm(root, { recursive: true, force: true });
   }
 });

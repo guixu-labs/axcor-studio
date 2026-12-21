@@ -524,7 +524,7 @@ test.describe('run configuration', () => {
       await window.keyboard.press('ControlOrMeta+s');
       await expect.poll(() => fs.readFile(workflow, 'utf8')).toContain('workflow: isolated-draft');
       await window.getByRole('tab', { name: '运行配置' }).click();
-      await expect(window.getByRole('button', { name: '前往 Git' })).toBeVisible();
+      await expect(window.getByRole('button', { name: '前往版本' })).toBeVisible();
       await run.click();
       await expect(warning).toContainText('工作区有未提交的改动');
       await expect(warning).toBeInViewport();
@@ -535,7 +535,7 @@ test.describe('run configuration', () => {
       await expect(isolation).toBeChecked();
       await window.getByLabel('运行名称', { exact: true }).fill('retry-after-git');
       await run.click();
-      await warning.getByRole('button', { name: '前往 Git' }).click();
+      await warning.getByRole('button', { name: '前往版本' }).click();
       await expect(window.getByRole('button', { name: '变更', exact: true })).toHaveAttribute('aria-pressed', 'true');
       await expect(window.getByRole('button', { name: '保存版本', exact: true })).toBeEnabled();
       await window.getByRole('button', { name: '运行配置', exact: true }).click();
@@ -840,7 +840,7 @@ test.describe('run configuration', () => {
           insightPort: Number(new URL(executionBackendUrl).port),
         });
         const page = await workbenchPage(reviewer);
-        await page.getByRole('button', { name: 'Git', exact: true }).click();
+        await page.getByRole('button', { name: '版本', exact: true }).click();
         await page.getByRole('button', { name: '团队实验', exact: true }).click();
         await expect(page.getByText('此远端没有已获取的团队实验。')).toBeVisible();
         if (sharing === 'with-logs') {
@@ -858,7 +858,7 @@ test.describe('run configuration', () => {
         await page.getByRole('button', { name: '实验', exact: true }).click();
         await page.getByRole('button', { name: /origin.*评分 · 未记录/ }).click();
         await expect(page.getByRole('tabpanel', { name: '共享实验' })).toContainText('added.txt');
-        await page.getByRole('button', { name: 'Git', exact: true }).click();
+        await page.getByRole('button', { name: '版本', exact: true }).click();
         await page.getByRole('button', { name: '团队实验', exact: true }).click();
         const openReview = async (): Promise<void> => {
           await page.getByRole('button', { name: 'run-params-1', exact: true }).click();
@@ -909,7 +909,7 @@ test.describe('run configuration', () => {
           await expect(saved).toHaveCount(1);
           await expect(saved.locator('.directory-sources')).toHaveCount(0);
           git(bare, 'update-ref', ref, teamTip);
-          await window.getByRole('button', { name: 'Git', exact: true }).click();
+          await window.getByRole('button', { name: '版本', exact: true }).click();
           await window.getByRole('button', { name: '获取远端更新' }).click();
           await window.getByRole('button', { name: '团队实验', exact: true }).click();
           await window.getByRole('button', { name: 'run-params-1', exact: true }).click();
@@ -931,7 +931,7 @@ test.describe('run configuration', () => {
           expect(git(bare, 'rev-parse', ref + ':report.json')).toBe(reportBlob);
           expect(git(bare, 'rev-parse', ref + '^')).toBe(snapshot);
 
-          await page.getByRole('button', { name: 'Git', exact: true }).click();
+          await page.getByRole('button', { name: '版本', exact: true }).click();
           await page.getByRole('button', { name: '获取远端更新' }).click();
           await page.getByRole('button', { name: '团队实验', exact: true }).click();
           await openReview();
@@ -975,7 +975,7 @@ test.describe('run configuration', () => {
           const snapshot = git(root!, 'rev-parse', 'HEAD');
           await fs.writeFile(path.join(root!, 'added.txt'), 'reviewer changes');
           git(workspaceDir, 'push', 'sharing', ':' + ref);
-          await page.getByRole('button', { name: 'Git', exact: true }).click();
+          await page.getByRole('button', { name: '版本', exact: true }).click();
           await page.getByRole('button', { name: '团队实验', exact: true }).click();
           const experiment = page.getByRole('button', { name: 'run-params-1', exact: true });
           await expect(experiment).toBeVisible();
@@ -1089,7 +1089,7 @@ test.describe('run configuration', () => {
       await window.getByText('列设置', { exact: true }).click();
       const tags = window.locator('td[data-column=tags]').first();
       await expect(tags).toHaveText('#nightly #release');
-      await window.getByRole('button', { name: 'Git', exact: true }).click();
+      await window.getByRole('button', { name: '版本', exact: true }).click();
       await window.getByRole('button', { name: '实验', exact: true }).click();
       await expect(rows.first()).toContainText('Baseline');
       await rows.last().click();
@@ -1202,7 +1202,7 @@ test.describe('run configuration', () => {
   });
 
   async function checkoutVersion(name: string): Promise<string> {
-    await window.getByRole('button', { name: 'Git', exact: true }).click();
+    await window.getByRole('button', { name: '版本', exact: true }).click();
     await window.getByRole('button', { name: '版本历史', exact: true }).click();
     await window.getByRole('radio', { name, exact: true }).check();
     await window.getByRole('button', { name: '检出到编辑区' }).click();

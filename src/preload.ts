@@ -59,14 +59,20 @@ const workbench: WorkspaceBridge = {
     ipcRenderer.invoke('workspace:read-shared-experiment-file', id, remote, experiment, tip, file),
   listVersions: (id, identifyProject) => ipcRenderer.invoke('workspace:list-versions', id, identifyProject),
   initWorkspaceGit: id => ipcRenderer.invoke('workspace:init-git', id),
+  pullWorkspaceBranch: (id, remote, branch, head) =>
+    ipcRenderer.invoke('workspace:pull-branch', id, remote, branch, head),
   fetchWorkspaceVersions: (id, remote) => ipcRenderer.invoke('workspace:fetch-versions', id, remote),
-  pushWorkspaceVersion: (id, remote, kind, name) =>
-    ipcRenderer.invoke('workspace:push-version', id, remote, kind, name),
+  pushWorkspaceVersion: (id, remote, kind, name, expected) =>
+    ipcRenderer.invoke('workspace:push-version', id, remote, kind, name, expected),
   checkoutVersion: (id, kind, name, remote, expectedCommit) =>
     ipcRenderer.invoke('workspace:checkout-version', id, kind, name, remote, expectedCommit),
+  commitFiles: (id, commit) => ipcRenderer.invoke('workspace:commit-files', id, commit),
+  commitDiff: (id, commit, file) => ipcRenderer.invoke('workspace:commit-diff', id, commit, file),
+  previewGitChange: (id, selection) => ipcRenderer.invoke('workspace:git-preview', id, selection),
+  applyGitChange: (id, change) => ipcRenderer.invoke('workspace:git-change', id, change),
   stageWorkspaceChanges: id => ipcRenderer.invoke('workspace:stage-changes', id),
-  commitWorkspaceVersion: (id, message, branch, tag) =>
-    ipcRenderer.invoke('workspace:commit-version', id, message, branch, tag),
+  commitWorkspaceVersion: (id, message, branch, tag, snapshot) =>
+    ipcRenderer.invoke('workspace:commit-version', id, message, branch, tag, snapshot),
   listTree: (id, directory) => ipcRenderer.invoke('workspace:list-tree', id, directory),
   listWorkflowFiles: id => ipcRenderer.invoke('workspace:list-workflows', id),
   createWorkflowFile: (id, file, content) => ipcRenderer.invoke('workspace:create-workflow', id, file, content),

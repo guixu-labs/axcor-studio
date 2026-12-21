@@ -485,30 +485,6 @@
     font-size: 1.65em;
     letter-spacing: -0.03em;
   }
-  .version-toolbar {
-    align-items: center;
-  }
-  .git-head {
-    margin: 0;
-    flex: 1 1 auto;
-    color: var(--muted);
-    overflow-wrap: anywhere;
-  }
-  .version-toolbar select {
-    max-width: 12em;
-    flex: 0 1 auto;
-  }
-  .version-views {
-    order: 1;
-    align-self: flex-start;
-    background: transparent;
-    padding: 0;
-  }
-  .version-views button {
-    flex: none;
-    font-size: 0.9em;
-    padding: 6px 12px;
-  }
   .sidebar-notice {
     font-size: 0.93em;
   }

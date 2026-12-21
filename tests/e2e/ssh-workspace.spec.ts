@@ -615,7 +615,7 @@ net.createServer(socket => {
     await rename(healthyController, controller);
     await retry.click();
     const page = await workbenchPage(app, false);
-    await page.getByRole('button', { name: 'Git', exact: true }).click();
+    await page.getByRole('button', { name: '版本', exact: true }).click();
     const versions = page.getByRole('complementary', { name: '版本', exact: true });
     await versions.getByRole('button', { name: '初始化 Git', exact: true }).click();
     await expect(versions.getByRole('status')).toContainText('当前分支还没有提交');
@@ -648,7 +648,7 @@ net.createServer(socket => {
       await expect(workbench).toHaveAttribute('aria-current', 'page');
       return page.evaluate(async () => (await window.workbench.getWorkspace())?.root);
     };
-    const switchToVersions = () => page.getByRole('button', { name: 'Git', exact: true }).click();
+    const switchToVersions = () => page.getByRole('button', { name: '版本', exact: true }).click();
     const versionRoot = await openVersion('remote-release');
     expect(versionRoot).toBeTruthy();
     expect(versionRoot).not.toBe(workspace);

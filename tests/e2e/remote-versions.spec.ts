@@ -9,7 +9,7 @@ function git(root: string, ...args: string[]): string {
   return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 
-const versions = (page: Page) => page.getByRole('button', { name: 'Git', exact: true });
+const versions = (page: Page) => page.getByRole('button', { name: '版本', exact: true });
 const pickVersion = (page: Page, name: string) => page.getByRole('radio', { name, exact: true });
 
 test('publishes versions in one Studio clone and fetches and reopens them in another', async () => {
@@ -140,6 +140,10 @@ test('publishes versions in one Studio clone and fetches and reopens them in ano
     await expect(editor).toHaveAttribute('aria-selected', 'true');
     await page.getByRole('button', { name: '查看详情', exact: true }).click();
     await expect(page.getByRole('tabpanel', { name: '版本详情' })).toContainText(commit);
+    const comparison = page.locator('.git-commit-diff');
+    await expect(comparison).toContainText('workflow: original');
+    await expect(comparison).toContainText('workflow: candidate');
+    await expect(comparison.getByRole('button')).toHaveCount(0);
     await page.getByRole('button', { name: '关闭 origin/candidate' }).click();
     await expect(editor).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('.view-lines')).toContainText('workflow: unsaved');
@@ -178,5 +182,79 @@ test('publishes versions in one Studio clone and fetches and reopens them in ano
     expect(await page.evaluate(async () => (await window.workbench.getWorkspace())?.root)).toBe(branchRoot);
   } finally {
     await reviewerApp.close();
+  }
+});
+
+test('pulls a matching branch, opens a new worktree and publishes without touching the original branch', async () => {
+  const folder = test.info().outputPath('sync');
+  await fs.mkdir(folder, { recursive: true });
+  const repo = path.join(folder, 'work');
+  const origin = path.join(folder, 'origin.git');
+  git(folder, 'init', '--bare', '--initial-branch=main', origin);
+  git(folder, 'clone', origin, repo);
+  git(repo, 'config', 'user.name', 'Test');
+  git(repo, 'config', 'user.email', 'test@example.org');
+  const file = path.join(repo, 'workflow.yaml');
+  await fs.writeFile(file, 'workflow: local\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-m', 'Initial');
+  git(repo, 'push', 'origin', 'main');
+  const other = path.join(folder, 'other');
+  git(folder, 'clone', origin, other);
+  await fs.writeFile(path.join(other, 'workflow.yaml'), 'workflow: remote\n');
+  git(other, '-c', 'user.email=test@example.org', '-c', 'user.name=Test', 'commit', '-am', 'Remote update');
+  git(other, 'push', 'origin', 'main');
+  const app = await launchWorkbench({
+    args: ['--no-sandbox', '--user-data-dir=' + test.info().outputPath('profile')],
+    workspace: repo,
+  });
+  try {
+    const page = await workbenchPage(app);
+    await page.getByRole('button', { name: '文件', exact: true }).click();
+    await page.locator('.file-list').getByRole('button', { name: 'workflow.yaml' }).click();
+    await expect(page.locator('.monaco-editor')).toContainText('local');
+    await versions(page).click();
+    const nativeWindow = await app.browserWindow(page);
+    const toolbar = page.locator('.version-toolbar');
+    const geometry = () =>
+      toolbar.evaluate(element => {
+        const rect = element.getBoundingClientRect();
+        const refresh = element.querySelector('.version-refresh')!.getBoundingClientRect();
+        const remote = element.querySelector('select')!.getBoundingClientRect();
+        return [rect.width, refresh.top, rect.right - refresh.right, remote.top - refresh.top];
+      });
+    let baseline;
+    for (const width of [1024, 1440]) {
+      await nativeWindow.evaluate((window, w) => window.setSize(w, 720), width);
+      await expect(toolbar).toBeVisible();
+      baseline ??= await geometry();
+      expect(baseline.slice(2)).toEqual([0, 0]);
+      for (const name of ['版本历史', '团队实验', '变更']) {
+        await page.getByRole('button', { name, exact: true }).click();
+        await expect.poll(geometry).toEqual(baseline);
+      }
+      await page.screenshot({ path: test.info().outputPath('git-' + width + '.png'), scale: 'css' });
+    }
+    await page.getByRole('button', { name: '获取远端更新' }).click();
+    await page.getByRole('button', { name: /拉取 ↓ 1/ }).click();
+    await page.getByRole('dialog', { name: '拉取' }).getByRole('button', { name: '拉取' }).click();
+    await expect(page.getByText('已完成拉取。')).toBeVisible();
+    expect(await fs.readFile(file, 'utf8')).toBe('workflow: remote\n');
+    await page.getByRole('button', { name: '文件', exact: true }).click();
+    await expect(page.locator('.monaco-editor')).toContainText('remote');
+    await versions(page).click();
+    await page.getByRole('button', { name: '切换分支' }).click();
+    await page.getByPlaceholder('搜索或输入新分支名称').fill('feat/new');
+    await page.getByRole('button', { name: '从 HEAD 新建并打开' }).click();
+    await expect(page.locator('.versions-content')).toHaveCount(0);
+    await versions(page).click();
+    await expect(page.locator('.git-head')).toContainText('feat/new');
+    await page.getByRole('button', { name: /推送 ↑/ }).click();
+    await page.getByRole('dialog', { name: '推送' }).getByRole('button', { name: '推送' }).click();
+    await expect(page.getByText('已推送所选版本。')).toBeVisible();
+    expect(git(origin, 'rev-parse', 'feat/new')).toBe(git(repo, 'rev-parse', 'HEAD'));
+    expect(git(repo, 'branch', '--show-current')).toBe('main');
+  } finally {
+    await app.close();
   }
 });

@@ -116,7 +116,7 @@ test('initializes a plain workspace and reuses its repository when opened from a
   const versions = await listWorkspaceVersions(repo);
   assert.equal(versions?.commit, null);
   assert.deepEqual(versions?.changes, [
-    { path: 'flows/workflow.yaml', staged: false, unstaged: true, inWorkspace: true },
+    { path: 'flows/workflow.yaml', status: '??', staged: false, unstaged: true, inWorkspace: true },
   ]);
   await initWorkspaceGit(workspace);
   assert.equal((await listWorkspaceVersions(workspace))?.workspacePrefix, 'flows/');
@@ -204,8 +204,8 @@ test('stages only the selected workspace and commits on a named branch after det
   await writeFile(path.join(repo, 'outside.md'), 'outside');
   await stageWorkspaceChanges(workspace);
   assert.deepEqual((await listWorkspaceVersions(workspace))?.changes, [
-    { path: 'flows/workflow.yaml', staged: true, unstaged: false, inWorkspace: true },
-    { path: 'outside.md', staged: false, unstaged: true, inWorkspace: false },
+    { path: 'flows/workflow.yaml', status: 'A ', staged: true, unstaged: false, inWorkspace: true },
+    { path: 'outside.md', status: '??', staged: false, unstaged: true, inWorkspace: false },
   ]);
   await commitWorkspaceVersion(workspace, 'first version');
   assert.equal(git(repo, 'tag', '--list'), '');

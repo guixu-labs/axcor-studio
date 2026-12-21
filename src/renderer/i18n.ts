@@ -187,6 +187,29 @@ export interface Messages {
     noChanges: string;
     staged: string;
     unstaged: string;
+    conflict: string;
+    conflictHelp: string;
+    stageFile: string;
+    unstageFile: string;
+    discardHunk: string;
+    discardHelp: string;
+    stageHunk: string;
+    unstageHunk: string;
+    index: string;
+    workingTree: string;
+    beforeCommit: string;
+    noDiff: string;
+    quickCommit: string;
+    summary: string;
+    switchBranch: string;
+    createBranch: string;
+    branchSearch: string;
+    worktreeHelp: string;
+    pull: string;
+    push: string;
+    pullHelp: string;
+    pushHelp: string;
+    pulled: string;
     stageWorkspace: string;
     commitMessage: string;
     commitMessageRequired: string;
@@ -865,6 +888,29 @@ export const messages: Record<LocaleId, Messages> = {
       noChanges: '没有已保存的变更。',
       staged: '已暂存',
       unstaged: '未暂存',
+      conflict: '冲突',
+      conflictHelp: '文件存在合并冲突，请先在编辑器中解决冲突，在终端确认解决后刷新。',
+      stageFile: '暂存文件',
+      unstageFile: '取消暂存文件',
+      discardHunk: '放弃此块',
+      discardHelp: '将此处恢复到暂存区内容，丢失的修改无法通过 Git 找回。其他改动和暂存区保持不变。',
+      stageHunk: '暂存此块',
+      unstageHunk: '取消暂存此块',
+      index: '暂存区',
+      workingTree: '工作区',
+      beforeCommit: '提交前',
+      noDiff: '无法显示文本差异。二进制、大文件或仅属性变更可按文件操作。',
+      quickCommit: '提交',
+      summary: '提交说明（⌘/Ctrl + Enter）',
+      switchBranch: '切换分支',
+      createBranch: '从 HEAD 新建并打开',
+      branchSearch: '搜索或输入新分支名称',
+      worktreeHelp: '分支在独立工作树中打开。当前工作树的暂存和未提交内容会留在原处。',
+      pull: '拉取',
+      push: '推送',
+      pullHelp: '获取同名远端分支，只有工作区干净且可以快进时才更新文件。分叉时停止。',
+      pushHelp: '将已提交的内容推送到同名远端分支。不会强制推送。',
+      pulled: '已完成拉取。',
       stageWorkspace: '暂存当前工作区',
       commitMessage: '提交说明',
       commitMessageRequired: '请填写提交说明。',
@@ -881,7 +927,7 @@ export const messages: Record<LocaleId, Messages> = {
     save: '保存',
     reviewRun: '核对运行配置',
     confirmRun: '确认启动',
-    openGit: '前往 Git',
+    openGit: '前往版本',
     runSource: '重跑来源',
     runLocation: '执行位置',
     currentWorkspace: '当前工作区',
@@ -1413,6 +1459,29 @@ export const messages: Record<LocaleId, Messages> = {
       noChanges: 'There are no workspace changes.',
       staged: 'Staged',
       unstaged: 'Unstaged',
+      conflict: 'Conflict',
+      conflictHelp: 'Resolve conflicts in the editor, mark them resolved in a terminal and refresh.',
+      stageFile: 'Stage file',
+      unstageFile: 'Unstage file',
+      discardHunk: 'Discard hunk',
+      discardHelp: 'Restore this hunk from the index. Git cannot undo this. Other edits and the index are preserved.',
+      stageHunk: 'Stage hunk',
+      unstageHunk: 'Unstage hunk',
+      index: 'Index',
+      workingTree: 'Working tree',
+      beforeCommit: 'Before commit',
+      noDiff: 'Text diff unavailable. Use file actions for binary, large or mode-only changes.',
+      quickCommit: 'Commit',
+      summary: 'Commit message (⌘/Ctrl + Enter)',
+      switchBranch: 'Switch branch',
+      createBranch: 'Create from HEAD and open',
+      branchSearch: 'Find a branch or enter a new name',
+      worktreeHelp: 'Branches open in separate worktrees. Staged and unstaged changes stay in the current worktree.',
+      pull: 'Pull',
+      push: 'Push',
+      pullHelp: 'Fetch the matching remote branch and fast-forward a clean worktree. Stop on divergence.',
+      pushHelp: 'Push committed changes to the matching remote branch without force.',
+      pulled: 'Pull completed.',
       stageWorkspace: 'Stage current workspace',
       commitMessage: 'Commit message',
       commitMessageRequired: 'Enter a commit message.',
@@ -1429,7 +1498,7 @@ export const messages: Record<LocaleId, Messages> = {
     save: 'Save',
     reviewRun: 'Review configuration',
     confirmRun: 'Confirm start',
-    openGit: 'Open Git',
+    openGit: 'Open Versions',
     runSource: 'Based on',
     runLocation: 'Run location',
     currentWorkspace: 'Current workspace',

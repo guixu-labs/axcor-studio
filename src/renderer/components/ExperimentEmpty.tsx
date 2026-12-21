@@ -32,7 +32,7 @@ export function ExperimentEmpty({
   const warning = team?.needsRepository
     ? labels.noRepository
     : team?.needsCommit
-      ? t('请先在「Git」中创建首次提交。', 'Create an initial commit in Git.')
+      ? t('请先在「版本」中创建首次提交。', 'Create an initial commit in Versions.')
       : team?.hasChanges
         ? messages.evidence.uncommitted
         : t(
