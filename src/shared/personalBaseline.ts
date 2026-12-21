@@ -29,3 +29,9 @@ export function readPersonalBaseline(storage: Pick<Storage, 'getItem'>, project:
   const { key, id, environment, score } = selected;
   return { key, id, environment, score } as FrozenBaseline;
 }
+
+// Bind the result card to the exact scores without putting model names or input hashes in chat history.
+export async function baselineFingerprint(before: ScoreSnapshot, after: ScoreSnapshot) {
+  const bytes = new TextEncoder().encode(JSON.stringify([before, after]));
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))).join('-');
+}

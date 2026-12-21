@@ -198,6 +198,13 @@ export function ExperimentFilters({
   };
   const storage = catalogKey(project);
   const [stored, setStored] = useState(() => loadWorkbenchState(storage, defaults()));
+  useEffect(() => {
+    function refreshBaseline(event: Event) {
+      if ((event as CustomEvent).detail === storage) setStored(loadWorkbenchState(storage, defaults()));
+    }
+    window.addEventListener('axcor:baseline-updated', refreshBaseline);
+    return () => window.removeEventListener('axcor:baseline-updated', refreshBaseline);
+  }, [storage]);
   const prefs = useMemo(() => numberRows(stored, rows), [stored, rows]);
   const [view, setView] = useState(() => {
     const saved = loadWorkbenchState(storage + ':columns', viewDefaults);

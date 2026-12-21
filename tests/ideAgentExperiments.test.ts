@@ -329,3 +329,20 @@ test('missing, foreign, corrupted or unavailable frozen scores cannot fall back 
   const result = await compare.execute({ before: 'baseline', after: row(2).experimentId }, signal);
   assert.ok(typeof result === 'object' && 'state' in result && result.state === 'failed');
 });
+
+test('only a direct improvement over the personal baseline offers an update', async () => {
+  for (const scenario of ['direct', 'reference', 'veto', 'tie', 'lower', 'ordinary', 'incompatible']) {
+    const { job, after, events } = verification();
+    if (scenario !== 'ordinary') job.control.baselineScoredAt = job.control.scoreSnapshot!.scoredAt;
+    const score = after.scoreSnapshot!;
+    if (scenario === 'reference') score.models = ['another'];
+    if (scenario === 'incompatible') score.config.scorerVersion = 'changed';
+    if (scenario === 'veto') score.vetoed = true;
+    if (scenario === 'tie') score.total = 71;
+    if (scenario === 'lower') score.total = 70;
+    await monitorOptimization(job);
+    assert.equal(events.at(-1)?.stage, 'done');
+    assert.equal(!!events.at(-1)?.promotion, scenario === 'direct', scenario);
+    assert.doesNotMatch(JSON.stringify(events), /sensitive|secret/);
+  }
+});

@@ -1,3 +1,4 @@
+import { baselineFingerprint } from '../shared/personalBaseline';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { BackendRun } from '../executionBackend/api';
 import type { RunEvidenceCollector } from '../executionBackend/runEvidence';
@@ -120,7 +121,32 @@ export async function monitorOptimization(job: Verification) {
             if (!active()) return stopped();
             if (!after || !scoreOf(after)) return emit({ stage: 'unscored' });
           }
-          return emit({ stage: 'done', comparison: compare(control, after, control.baselineScoredAt) });
+          const comparison = compare(control, after, control.baselineScoredAt);
+          const score = controlScore(after);
+          if (
+            control.baselineScoredAt &&
+            control.workflowPath &&
+            control.scoreSnapshot &&
+            comparison.comparability === 'direct' &&
+            (comparison.after_minus_before.score ?? 0) > 0 &&
+            score &&
+            !score.vetoed &&
+            Number.isFinite(Date.parse(score.scoredAt))
+          ) {
+            const fingerprint = await baselineFingerprint(control.scoreSnapshot, score);
+            if (!active()) return stopped();
+            return emit({
+              stage: 'done',
+              comparison,
+              promotion: {
+                workflow: control.workflowPath,
+                project: control.projectIdentity ?? control.workspaceRoot,
+                createdAt,
+                fingerprint,
+              },
+            });
+          }
+          return emit({ stage: 'done', comparison });
         }
       }
       await delay(job.interval ?? 3000, undefined, { signal });

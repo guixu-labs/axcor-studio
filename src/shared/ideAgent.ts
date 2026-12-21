@@ -16,6 +16,7 @@ export type OptimizationEvent = {
   stage:
     'waiting' | 'scoring' | 'failed' | 'cancelled' | 'interrupted' | 'timeout' | 'unavailable' | 'unscored' | 'done';
   comparison?: AgentExperimentComparison;
+  promotion?: { workflow: string; project: string; createdAt: string; fingerprint: string };
 };
 export type StartReview = {
   control?: { id: string; createdAt: string; score: number; baselineScoredAt?: string };
