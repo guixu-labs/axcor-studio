@@ -1566,10 +1566,6 @@ footer {
   padding: 28px;
   overflow: auto;
   background-color: var(--surface-1);
-  background-image: var(--empty-background-image, none);
-  background-size: var(--empty-background-size, cover);
-  background-position: center;
-  background-repeat: no-repeat;
 }
 .workspace-empty-hint {
   display: grid;
@@ -1594,21 +1590,6 @@ footer {
 .workspace-empty-hint p {
   margin: 0;
   font-size: 0.8125rem;
-}
-.settings-file-input {
-  display: none;
-}
-.settings-image-button {
-  min-height: 32px;
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--surface-3);
-  color: var(--text);
-  font-size: 0.6875rem;
-}
-.settings-image-button:hover {
-  border-color: var(--accent);
 }
 .sidebar-toggle-icon,
 .split-vertical-icon,

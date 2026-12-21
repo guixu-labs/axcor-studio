@@ -3,12 +3,6 @@
   container-type: inline-size;
   font-size: var(--chrome-font);
 }
-.home-surface[data-image='true'] .home-wrap {
-  background: color-mix(in srgb, var(--bg) 94%, transparent);
-  padding-inline: 2em;
-  border-radius: 14px;
-  margin-block: 2vh;
-}
 .home-wrap {
   width: min(89%, calc(920 * var(--s)));
   margin: 0 auto;

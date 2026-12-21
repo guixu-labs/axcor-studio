@@ -10,12 +10,11 @@ import { useReportError } from './WorkbenchErrorDialog';
 interface StartProps extends Omit<HomeProps, 'items' | 'show' | 'tab' | 'setTab' | 'lastRun'> {
   page: 'home' | 'library' | undefined;
   focused?: string;
-  background: boolean;
   isDirty: (file: string) => boolean;
   configure: (file: string) => void;
   create: (file: string, content: string, copyFrom?: string) => Promise<void>;
 }
-function WorkspaceStartView({ page, focused, background, configure, create, isDirty, ...props }: StartProps) {
+function WorkspaceStartView({ page, focused, configure, create, isDirty, ...props }: StartProps) {
   const { workspace, english, edit, inspect, runs, chat } = props;
   const key =
     'workbench.workflows:' +
@@ -121,7 +120,7 @@ function WorkspaceStartView({ page, focused, background, configure, create, isDi
       )}
       {page === 'home' && (
         <section className="workspace-grid single-panel">
-          <div className="empty-panel home-surface" data-image={background}>
+          <div className="empty-panel home-surface">
             <WorkspaceHome
               {...props}
               tab={tab}

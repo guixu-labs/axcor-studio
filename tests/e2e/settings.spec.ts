@@ -85,7 +85,7 @@ test.describe('settings', () => {
     await expect(window.getByRole('dialog', { name: /^(Settings|设置)$/ })).toBeHidden();
   });
 
-  test('shares the image and theme color between empty file and run views', async () => {
+  test('shares the theme color between empty file and run views', async () => {
     await window.evaluate(() => {
       localStorage.setItem('workbench.openFiles', JSON.stringify(['stale.md']));
       localStorage.setItem('workbench.activeFile', JSON.stringify('stale.md'));
@@ -101,36 +101,11 @@ test.describe('settings', () => {
     await window.getByLabel('主题', { exact: true }).click();
     await window.getByRole('option', { name: 'GitHub Light' }).click();
     await expect(emptyPanel).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-    const image = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j1ioAAAAASUVORK5CYII=';
-    const imageInput = window.getByLabel('背景图', { exact: true });
-    await imageInput.setInputFiles({
-      name: 'oversized.png',
-      mimeType: 'image/png',
-      buffer: Buffer.alloc(3 * 1024 * 1024 + 1),
-    });
-    const error = window.getByRole('dialog', { name: '操作失败', exact: true });
-    await expect(error).toHaveAccessibleDescription('请选择不超过 3 MB 的背景图。');
-    await error.getByRole('button', { name: '关闭', exact: true }).click();
-    await expect(emptyPanel).toHaveCSS('background-image', 'none');
-    await imageInput.setInputFiles({
-      name: 'background.png',
-      mimeType: 'image/png',
-      buffer: Buffer.from(image, 'base64'),
-    });
-    const expectedImage = `url("data:image/png;base64,${image}")`;
-    await expect(emptyPanel).toHaveCSS('background-image', expectedImage);
-    await window.getByLabel('背景图显示方式').click();
-    await window.getByRole('option', { name: '完整显示' }).click();
-    await expect(emptyPanel).toHaveCSS('background-size', 'contain');
     await window.locator('.modal-close').click();
 
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
     await window.getByRole('button', { name: '关闭 运行配置', exact: true }).click();
     await expect(window.locator('.single-panel .empty-panel')).toBeVisible();
-    await expect(emptyPanel).toHaveCSS('background-image', expectedImage);
-    await expect(emptyPanel).toHaveCSS('background-size', 'contain');
-    await window.locator('.rail-settings').click();
-    await window.getByRole('button', { name: '移除', exact: true }).click();
     await expect(emptyPanel).toHaveCSS('background-image', 'none');
     await expect(emptyPanel).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   });

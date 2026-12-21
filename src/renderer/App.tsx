@@ -338,10 +338,6 @@ export default function App(): JSX.Element {
     ),
   );
   const [locale, setLocale] = useState<LocaleId>(() => loadWorkbenchState('workbench.locale', 'zh-CN'));
-  const [backgroundImage, setBackgroundImage] = useState(() => loadWorkbenchState('workbench.backgroundImage', ''));
-  const [backgroundFit, setBackgroundFit] = useState<'cover' | 'contain'>(() =>
-    loadWorkbenchState<'cover' | 'contain'>('workbench.backgroundFit', 'cover'),
-  );
   const [runtime, setRuntime] = useState<RuntimeId>(() => {
     const stored = loadWorkbenchState<string>('workbench.runtime', 'workflow');
     return stored === 'session' || stored === 'opsbot-session' ? 'session' : 'workflow';
@@ -720,15 +716,8 @@ export default function App(): JSX.Element {
     document.documentElement.style.fontSize = typography.interfaceSize / 0.75 + 'px';
     document.documentElement.style.setProperty('--app-font', selectedFont.family);
     document.documentElement.style.setProperty('color-scheme', selectedTheme.colorScheme);
-    document.documentElement.style.setProperty(
-      '--empty-background-image',
-      backgroundImage ? `url("${backgroundImage}")` : 'none',
-    );
-    document.documentElement.style.setProperty('--empty-background-size', backgroundFit);
-  }, [backgroundFit, backgroundImage, selectedFont, selectedTheme, typography.interfaceSize]);
+  }, [selectedFont, selectedTheme, typography.interfaceSize]);
   useEffect(() => window.setNativeColorScheme(selectedTheme.colorScheme), [selectedTheme.colorScheme]);
-  useEffect(() => saveWorkbenchState('workbench.backgroundImage', backgroundImage), [backgroundImage]);
-  useEffect(() => saveWorkbenchState('workbench.backgroundFit', backgroundFit), [backgroundFit]);
   useEffect(() => saveWorkbenchState('workbench.runtime', runtime), [runtime]);
   const splitEditor = (direction: 'none' | 'horizontal' | 'vertical'): void => {
     commands.register('workbench.splitEditor', () => {
@@ -2092,7 +2081,6 @@ export default function App(): JSX.Element {
               page={currentPage === 'history' ? undefined : currentPage}
               focused={activeTab?.kind === 'file' ? file : undefined}
               style={homeStyle}
-              background={!!backgroundImage}
               isDirty={isFileDirty}
               agentOpen={agentOpen}
               chat={chat}
@@ -2678,10 +2666,6 @@ export default function App(): JSX.Element {
           theme={theme}
           typography={typography}
           locale={locale}
-          backgroundImage={backgroundImage}
-          backgroundFit={backgroundFit}
-          onBackgroundImageChange={setBackgroundImage}
-          onBackgroundFitChange={setBackgroundFit}
           onThemeChange={setTheme}
           onTypographyChange={setTypography}
           onLocaleChange={setLocale}

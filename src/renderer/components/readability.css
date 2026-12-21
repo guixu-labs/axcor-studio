@@ -78,14 +78,7 @@ dialog.settings-backdrop::backdrop {
   font-size: 0.875rem;
   line-height: 1.4;
 }
-.settings-modal
-  :is(
-    .settings-field-description,
-    .settings-field-icon,
-    .settings-title-glyph,
-    .settings-image-button,
-    .font-heading button
-  ) {
+.settings-modal :is(.settings-field-description, .settings-field-icon, .settings-title-glyph, .font-heading button) {
   font-size: 0.8125rem;
 }
 .settings-modal :is(.custom-select-group, .custom-select-tags em) {

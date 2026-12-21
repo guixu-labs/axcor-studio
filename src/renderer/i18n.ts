@@ -307,16 +307,6 @@ export interface Messages {
   workflowEvaluation: string;
   workflowProgress: Record<'export' | 'transfer' | 'import' | 'score', string>;
   noObservableSessions: string;
-  backgroundImage: string;
-  backgroundImageDescription: string;
-  backgroundImageTooLarge: string;
-  backgroundImageReadFailed: string;
-  backgroundFit: string;
-  backgroundFitDescription: string;
-  fitCover: string;
-  fitContain: string;
-  chooseImage: string;
-  removeImage: string;
   emptyWorkspace: string;
   openFile: string;
   folderNameInput: string;
@@ -1015,16 +1005,6 @@ export const messages: Record<LocaleId, Messages> = {
       import: 'Insight 导入中',
     },
     noObservableSessions: '该运行没有可观测的会话',
-    backgroundImage: '背景图',
-    backgroundImageDescription: '文件区和运行区空态共用的背景图，支持常见图片格式（不超过 3MB）。',
-    backgroundImageTooLarge: '请选择不超过 3 MB 的背景图。',
-    backgroundImageReadFailed: '无法读取背景图。',
-    backgroundFit: '背景图显示方式',
-    backgroundFitDescription: '选择背景图在文件区和运行区空态的显示方式。',
-    fitCover: '铺满',
-    fitContain: '完整显示',
-    chooseImage: '选择图片',
-    removeImage: '移除',
     emptyWorkspace: '工作区为空',
     openFile: '打开文件',
     folderNameInput: '文件夹名称',
@@ -1587,16 +1567,6 @@ export const messages: Record<LocaleId, Messages> = {
       import: 'Importing into Insight',
     },
     noObservableSessions: 'This run has no observable sessions',
-    backgroundImage: 'Background image',
-    backgroundImageDescription: 'Background image for empty file and run views. Common image formats, up to 3MB.',
-    backgroundImageTooLarge: 'Choose a background image no larger than 3 MB.',
-    backgroundImageReadFailed: 'Could not read the background image.',
-    backgroundFit: 'Background fit',
-    backgroundFitDescription: 'How the background image fits the empty file and run views.',
-    fitCover: 'Cover',
-    fitContain: 'Contain',
-    chooseImage: 'Choose image',
-    removeImage: 'Remove',
     emptyWorkspace: 'Workspace is empty',
     openFile: 'Open File',
     folderNameInput: 'Folder name',
