@@ -15,6 +15,60 @@ def save_json(file, value):
     os.replace(staging.name, file)
 
 
+def freeze_input(root, reviewed, base):
+    paths = reviewed['paths']
+    prefix = checkout_git(root, 'rev-parse', '--show-prefix')
+    changed = 'Workspace changed. Review the input files again.'
+
+    def check():
+        status = checkout_git(root, '--no-optional-locks', 'status', '--porcelain=v1', '-z',
+                              '--untracked-files=all', '--no-renames', '--', '.')
+        entries = [entry for entry in status.split('\0') if entry]
+        if len(entries) > 256:
+            raise ValueError('Input snapshot exceeds 256 changed files.')
+        if (base != reviewed['base'] or base != checkout_git(root, 'rev-parse', '--verify', 'HEAD')
+                or sorted(paths) != sorted(entry[3:] for entry in entries)
+                or any(re.search('U|AA|DD', entry[:2]) for entry in entries)):
+            raise ValueError(changed)
+
+    check()
+    if not paths:
+        return base
+    size = 0
+    sensitive = re.compile(r'(^|/)(\.env(\..*)?|\.ssh|\.aws|\.npmrc|\.netrc|credentials(\..*)?|'
+                           r'id_rsa|id_ed25519|.*\.(pem|key|p12|pfx))(/|$)', re.I)
+    for name in paths:
+        if not name.startswith(prefix) or sensitive.search(name) or any(ord(c) < 32 for c in name):
+            raise ValueError('Unsupported or sensitive input path: ' + name)
+        try:
+            info = os.lstat(os.path.join(root, name[len(prefix):]))
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError('Only regular files can be included: ' + name)
+        size += info.st_size
+        if size > 128 * 1024 * 1024:
+            raise ValueError('Input changes exceed 128 MiB.')
+
+    with tempfile.TemporaryDirectory() as temp:
+        env = dict(os.environ, GIT_INDEX_FILE=os.path.join(temp, 'index'))
+
+        def git(*args):
+            return checkout_git(root, *args, env=env, timeout=45)
+
+        git('read-tree', base)
+        git('add', '--all', '--', *(name[len(prefix):] for name in paths))
+        tree = git('write-tree')
+        names = git('diff', '--no-renames', '--name-only', '-z', base, tree, '--')
+        if any(name and name not in paths for name in names.split('\0')):
+            raise ValueError(changed)
+        check()
+        if tree == git('rev-parse', base + '^{tree}'):
+            return base
+        return git('-c', 'user.name=Axcor Studio', '-c', 'user.email=studio@axcor.invalid',
+                   'commit-tree', tree, '-p', base, '-m', 'Axcor Studio input snapshot')
+
+
 def snapshot(directory, source):
     with tempfile.TemporaryDirectory() as temp:
         env = dict(os.environ, GIT_INDEX_FILE=os.path.join(temp, 'index'))
@@ -81,7 +135,7 @@ def collect(root, file, lock, data):
 
 def experiment_summary(report):
     fields = ('projectIdentity', 'workspaceRoot', 'executionEnvironment', 'runId', 'runCreatedAt', 'experimentId',
-              'state', 'baselineAt', 'workflowPath', 'sourceCommit', 'snapshotTree', 'outcome', 'manual', 'runName', 'artifacts')
+              'state', 'baselineAt', 'workflowPath', 'sourceCommit', 'inputBaseCommit', 'snapshotTree', 'outcome', 'manual', 'runName', 'artifacts')
     result = {name: report[name] for name in fields if name in report}
     snapshot = report.get('experiment', {})
     if snapshot.get('state') in ('committed', 'ready'):
@@ -259,9 +313,13 @@ def experiment(root, request):
         return results
 
     if operation == 'prepare':
-        if checkout_git(root, 'status', '--porcelain', '--untracked-files=all'):
+        reviewed = request.get('input')
+        if not reviewed and checkout_git(root, 'status', '--porcelain', '--untracked-files=all'):
             raise ValueError('AXCOR_EVIDENCE_DIRTY_WORKSPACE')
         source = checkout_git(root, 'rev-parse', '--verify', 'HEAD')
+        base = source
+        if reviewed:
+            source = freeze_input(root, reviewed, base)
         token = secrets.token_hex(24)
         tree = str(store / ('worktree-' + token))
         directory_path = os.path.join(tree, checkout_git(root, 'rev-parse', '--show-prefix')).rstrip('/')
@@ -271,6 +329,8 @@ def experiment(root, request):
                                 baselineAt=now_iso(), sourceCommit=source))
         try:
             result = dict(directory=directory_path, token=token, source=source)
+            if source != base:
+                result['inputBaseCommit'] = data['report']['inputBaseCommit'] = base
             if request.get('runName'):
                 data['report']['runName'] = request['runName']
             if request.get('path'):

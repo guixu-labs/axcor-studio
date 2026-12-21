@@ -88,6 +88,11 @@ export interface SessionStartOptions {
   reviewer_thinking_budget_tokens?: number;
 }
 
+export interface InputSnapshot {
+  base: string;
+  paths: string[];
+}
+
 export interface CreateRunInput {
   workflowId: string;
   workspacePath?: string;
@@ -107,7 +112,7 @@ export interface CreateRunInput {
   maxIterations?: number;
   reviewerEnabled?: boolean;
   sessionOptions?: SessionStartOptions;
-  evidence?: Record<string, never>;
+  evidence?: { input?: InputSnapshot };
 }
 
 export interface RunEvent {

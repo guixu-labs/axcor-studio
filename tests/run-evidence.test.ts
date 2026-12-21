@@ -532,3 +532,37 @@ test('the first evaluation sticks across reloads in either save order until expl
     assert.equal((await reopened.listExperiments(root)).find(r => r.runId === runId)?.scoreSnapshot?.total, 84);
   }
 });
+
+test('freezes saved inputs inside a nested workspace without changing the index or branch', async t => {
+  const { freezeInput } = await import('../src/executionBackend/inputSnapshot');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'axcor-input-test-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const sub = path.join(root, 'sub');
+  await fs.mkdir(sub);
+  await fs.writeFile(path.join(root, 'outside'), 'original');
+  await fs.writeFile(path.join(sub, '.gitignore'), '*.ignore');
+  await fs.writeFile(path.join(sub, 'removed'), 'original');
+  const file = path.join(sub, 'workflow.yaml');
+  await fs.writeFile(file, 'original');
+  const base = commitFixture(root);
+  await fs.writeFile(file, 'staged');
+  git(root, 'add', '.');
+  await fs.writeFile(file, 'saved');
+  await fs.writeFile(path.join(root, 'outside'), 'not included');
+  await fs.writeFile(path.join(sub, 'local.ignore'), 'ignored');
+  await fs.writeFile(path.join(sub, 'new'), 'new input');
+  await fs.unlink(path.join(sub, 'removed'));
+  const paths = ['sub/new', 'sub/removed', 'sub/workflow.yaml'];
+  const index = git(root, 'write-tree');
+  const frozen = await freezeInput(sub, { base, paths });
+  assert.equal(git(root, 'rev-parse', frozen + '^'), base);
+  assert.equal(git(root, 'show', frozen + ':sub/workflow.yaml'), 'saved');
+  assert.equal(git(root, 'show', frozen + ':sub/new'), 'new input');
+  assert.equal(git(root, 'show', frozen + ':outside'), 'original');
+  assert.equal(git(root, 'ls-tree', frozen, 'sub/removed', 'sub/local.ignore'), '');
+  assert.equal(git(root, 'rev-parse', 'HEAD'), base);
+  assert.equal(git(root, 'write-tree'), index);
+  await fs.writeFile(path.join(sub, '.env'), 'sensitive');
+  await assert.rejects(freezeInput(sub, { base, paths }), /changed/);
+  await assert.rejects(freezeInput(sub, { base, paths: ['sub/.env', ...paths] }), /sensitive/);
+});

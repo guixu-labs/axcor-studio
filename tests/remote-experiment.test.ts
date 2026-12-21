@@ -50,6 +50,20 @@ test(
       assert.ok(!reply.error, reply.error);
       return reply.value;
     }
+    await writeFile(path.join(root, 'workflow.yml'), 'name: draft');
+    await writeFile(path.join(root, 'input.txt'), 'remote input');
+    const input = { base: source, paths: ['input.txt', 'workflow.yml'] };
+    assert.throws(() => request('prepare', { input: { ...input, paths: ['workflow.yml'] } }), /changed/);
+    const frozen = request('prepare', { path: 'workflow.yml', input });
+    assert.equal(frozen.program, 'name: draft');
+    assert.equal(frozen.inputBaseCommit, source);
+    assert.equal(git('rev-parse', frozen.source + '^'), source);
+    assert.equal(await readFile(path.join(frozen.directory, 'input.txt'), 'utf8'), 'remote input');
+    assert.equal(git('rev-parse', 'HEAD'), source);
+    assert.equal(git('diff', '--cached'), '');
+    request('discard', { token: frozen.token });
+    await rm(path.join(root, 'input.txt'));
+    await writeFile(path.join(root, 'workflow.yml'), 'name: test');
     const linked = path.join(home, 'linked');
     git('worktree', 'add', '--detach', linked, 'HEAD');
     const score = { ...run, total: 78 };
