@@ -12,7 +12,8 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
   const git = (...args: string[]) => execFileSync('git', ['-C', workspace, ...args]);
   git('init', '-b', 'main');
   for (const name of ['a.yaml', 'b.yaml']) await writeFile(workspace + '/' + name, 'private-source');
-  const graph = 'workflow: smoke\nnodes: [{ id: verify, task_type: bash, command: echo ok }]';
+  const graph = 'workflow: smoke\nnodes: [{ id: verify, task_type: bash, command: echo ok, prompt_file: note.md }]';
+  await writeFile(workspace + '/note.md', 'review sample\napi_key=do-not-share');
   await writeFile(workspace + '/b.yaml', graph + '\nwork_dir: /other');
   git('add', '.');
   git('-c', 'user.name=fixture', '-c', 'user.email=fixture@example.test', 'commit', '-m', 'Initial');
@@ -70,7 +71,36 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
       send({ tool_calls: [{ index: 0, id: 'abc', function: { name: 'ping', arguments: '{}' } }] }, 'tool_calls');
     } else {
       const last = input.messages.at(-1);
-      if (last.role === 'user' && last.content === 'patch draft') {
+      if (last.role === 'user' && last.content === 'read related') {
+        send(
+          { tool_calls: [{ index: 0, id: 'refs', function: { name: 'get_current_workflow', arguments: '{}' } }] },
+          'tool_calls',
+        );
+      } else if (
+        last.tool_call_id === 'refs' &&
+        last.content.includes('note.md') &&
+        !body.includes('review sample')
+      ) {
+        const args = { path: 'note.md', start_line: '1' };
+        send(
+          {
+            tool_calls: [
+              { index: 0, id: 'excerpt', function: { name: 'read_workspace_file', arguments: JSON.stringify(args) } },
+            ],
+          },
+          'tool_calls',
+        );
+      } else if (last.tool_call_id === 'excerpt') {
+        const ok = !body.includes('do-not-share');
+        const declined = last.content === 'declined' && !body.includes('review sample');
+        send(
+          {
+            content:
+              ok && declined ? '拒绝成功' : ok && last.content.includes('review sample') ? '已收到片段' : '内容错误',
+          },
+          'stop',
+        );
+      } else if (last.role === 'user' && last.content === 'patch draft') {
         const changes = JSON.stringify([{ op: 'update', id: 'verify', fields: { command: 'echo revised' } }]);
         send(
           {
@@ -155,6 +185,14 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await expect(log).toContainText('草稿检查成功');
     await expect(log).toContainText('工作流结构');
     await expect(log).toContainText('工作流检查');
+    await ask('read related');
+    await expect(log.locator('pre')).toContainText('review sample');
+    await expect(log).not.toContainText('do-not-share');
+    await button('拒绝').click();
+    await expect(log).toContainText('拒绝成功');
+    await ask('read related');
+    await button('发送片段').click();
+    await expect(log).toContainText('已收到片段');
     await ask('patch draft');
     await expect(log).toContainText('preview prepared');
     await expect(log.getByLabel('YAML 差异')).toContainText('echo revised');

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, link, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -116,6 +116,11 @@ test(
       assert.ok((await request('list', { path: 'renamed' })).error);
       assert.deepEqual(await request('list', { path: 'sibling' }), { value: [] });
       assert.ok((await request('list', { path: '../' })).error);
+      const related = { path: 'workflow.yml', related: true };
+      assert.equal((await request('read', related)).value.content, 'original');
+      await link(file, path.join(scratch, 'twice.yml'));
+      assert.ok((await request('read', related)).error);
+      await rm(path.join(scratch, 'twice.yml'));
       const { value: original } = await request('read', { path: 'workflow.yml' });
       assert.equal(original.content, 'original');
       const { value: saved } = await request('write', {

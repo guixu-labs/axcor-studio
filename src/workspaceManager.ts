@@ -289,9 +289,9 @@ export class WorkspaceManager {
     await mutateLocalWorkspaceEntry(workspace.root, { path: relative, type }, name);
   }
 
-  async read(id: string, file: string): Promise<WorkspaceFile> {
+  async read(id: string, file: string, related = false): Promise<WorkspaceFile> {
     const workspace = this.assertCurrent(id);
-    if (workspace.kind === 'ssh') return this.remote(id, 'read', { path: file });
+    if (workspace.kind === 'ssh') return this.remote(id, 'read', { path: file, related });
     return { content: await fs.readFile(this.localPath(workspace.root, file), 'utf8') };
   }
 
