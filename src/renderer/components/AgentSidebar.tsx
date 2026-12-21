@@ -18,6 +18,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import {
   isAgentWorkflow,
   type AgentEvent,
+  type AgentExperimentComparison,
   type AgentRun,
   type PatchReview,
   type StartOptions,
@@ -503,6 +504,8 @@ export function AgentSidebar({
               return (
                 <WorkflowRuns key={index} name={line.name} runs={line.result} english={english} openRun={openRun} />
               );
+            if (typeof line.result === 'object' && 'comparability' in line.result)
+              return <ExperimentResult key={index} result={line.result} english={english} />;
             if (typeof line.result === 'object' && 'verification' in line.result) {
               const result = line.result;
               const labels = english
@@ -634,6 +637,10 @@ export function AgentSidebar({
 
 function toolLabel(name: string, english: boolean) {
   switch (name) {
+    case 'list_workflow_experiments':
+      return english ? 'Recent experiments' : '最近实验';
+    case 'compare_workflow_experiments':
+      return english ? 'Compare experiments' : '对比实验';
     case 'list_workflow_runs':
       return english ? 'Recent runs' : '最近运行';
     case 'get_workflow_run':
@@ -659,6 +666,51 @@ function toolLabel(name: string, english: boolean) {
     default:
       return name;
   }
+}
+
+function ExperimentResult({ result, english }: { result: AgentExperimentComparison; english: boolean }) {
+  const { before, after, comparability, reasons, after_minus_before: delta } = result;
+  const grades = english
+    ? { direct: 'Direct', reference: 'Reference only', incompatible: 'Incompatible scores' }
+    : { direct: '可直接比较', reference: '仅供参考', incompatible: '评分不可比' };
+  const labels = {
+    missing_score: ['缺少评分', 'Missing score'],
+    different_or_unverified_scoring_rules: ['评分规则不同或无法核实', 'Scoring rules differ or are unverified'],
+    aggregate_score: ['包含成员均分', 'Includes member averages'],
+    missing_inputs: ['缺少输入信息', 'Missing input information'],
+    different_inputs: ['运行参数不同', 'Different inputs'],
+    missing_models: ['缺少模型信息', 'Missing model information'],
+    different_models: ['模型不同', 'Different models'],
+    different_environments: ['执行环境不同', 'Different environments'],
+    completion_not_confirmed: ['未确认双方均已完成', 'Completion not confirmed for both runs'],
+    snapshot_may_be_partial_run: ['输入快照可能来自局部重跑', 'Input snapshot may reflect a partial run'],
+    incomplete_evidence: ['运行证据不完整', 'Incomplete evidence'],
+  };
+  const signed = (n: number | null) => (n === null ? '—' : n > 0 ? '+' + n : String(n));
+  return (
+    <section className="agent-comparison">
+      <strong>
+        {english ? 'Experiments' : '对比实验'} · {grades[comparability]}
+      </strong>
+      {reasons.length > 0 && (
+        <small>{reasons.map(reason => labels[reason][english ? 1 : 0]).join(english ? ', ' : '、')}</small>
+      )}
+      {[before, after].map((row, i) => (
+        <div key={row.experiment_id}>
+          <small>
+            {(english ? ['Before', 'After'] : ['对照', '候选'])[i]} · {new Date(row.created_at).toLocaleString()}
+          </small>
+          <div>
+            {english ? 'Score' : '评分'} {row.score ?? '—'} · {row.duration_ms ?? '—'} ms · {row.tokens ?? '—'} Token
+          </div>
+        </div>
+      ))}
+      <div>
+        {english ? 'Change' : '变化'} · {signed(delta.score)} · {signed(delta.duration_ms)} ms ·{' '}
+        {signed(delta.tokens)} Token
+      </div>
+    </section>
+  );
 }
 
 function ToolProgress({

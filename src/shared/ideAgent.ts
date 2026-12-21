@@ -49,7 +49,36 @@ export type NodeVerification = {
   attempts: number;
   elapsed?: string;
 };
-export type ToolValue = NodeVerification | string | AgentRun[] | { accepted: string };
+interface ExperimentMetrics {
+  experiment_id: string;
+  created_at: string;
+  outcome: string;
+  snapshot_input: boolean;
+  score: number | null;
+  duration_ms: number | null;
+  tokens: number | null;
+  dimensions: Record<string, number | null>;
+}
+export interface AgentExperimentComparison {
+  comparability: 'direct' | 'reference' | 'incompatible';
+  reasons: (
+    | 'missing_score'
+    | 'different_or_unverified_scoring_rules'
+    | 'aggregate_score'
+    | 'missing_inputs'
+    | 'different_inputs'
+    | 'missing_models'
+    | 'different_models'
+    | 'different_environments'
+    | 'completion_not_confirmed'
+    | 'snapshot_may_be_partial_run'
+    | 'incomplete_evidence'
+  )[];
+  before: ExperimentMetrics;
+  after: ExperimentMetrics;
+  after_minus_before: Pick<ExperimentMetrics, 'score' | 'duration_ms' | 'tokens'>;
+}
+export type ToolValue = AgentExperimentComparison | NodeVerification | string | AgentRun[] | { accepted: string };
 export type ToolFailure = 'failed' | 'denied' | 'unknown' | 'invalid';
 export type ToolError = { state: 'failed'; error: ToolFailure; message?: string; action?: 'changes' };
 export type ToolOutcome = { state: 'done'; result: ToolValue } | ToolError;
