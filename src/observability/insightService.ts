@@ -1,5 +1,7 @@
+import { bundledBin } from '../bundledServices';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { accessSync, constants, readdirSync, statSync } from 'node:fs';
+import { mkdir, open } from 'node:fs/promises';
 import os from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -202,13 +204,23 @@ async function startInsight(onStarting?: () => void): Promise<void> {
   let startupError: ServiceStartupError | undefined;
   if (child) await stopCurrentInsight();
   const home = os.homedir();
-  const path = await insightLaunchPath(home);
+  const bin = await bundledBin();
+  if (bin) {
+    // Prisma migrate needs the SQLite file to exist on first launch.
+    const data = process.env.CONTEXT_INSIGHT_HOME || join(home, '.context-insight');
+    await mkdir(data, { recursive: true, mode: 0o700 });
+    await (await open(join(data, 'insight.db'), 'a', 0o600)).close();
+  }
+  const path = bin
+    ? [bin, process.env.PATH, '/usr/bin', '/bin'].filter(Boolean).join(delimiter)
+    : await insightLaunchPath(home);
   if (stopping) throw new Error('The workbench is closing');
-  const instance = spawn('context-insight', [], {
+  const instance = spawn(bin ? join(bin, 'context-insight') : 'context-insight', [], {
     cwd: home,
     env: {
       ...process.env,
       PATH: path,
+      ...(bin && { INSIGHT_DIST_DIR: undefined }),
       CONTEXT_INSIGHT_PORT: String(localInsightPort),
       CONTEXT_NO_BROWSER: '1',
     },
