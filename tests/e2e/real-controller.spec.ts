@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { confirmRun, launchWorkbench, workbenchPage } from './launch';
+import { confirmRun, expectEvidenceCleanup, launchWorkbench, workbenchPage } from './launch';
 
 const bin = path.resolve('.runtime/controller/bin');
 const command = path.join(bin, 'workflow-controller');
@@ -319,7 +319,7 @@ nodes:
     expect(git('rev-parse', 'HEAD')).toBe(head);
     expect(git('status', '--porcelain')).toBe('');
     expect(await readFile(path.join(workspace, 'test.yaml'), 'utf8')).toBe(source);
-    await expect.poll(() => git('worktree', 'list')).not.toContain('axcor-run-evidence');
+    await expectEvidenceCleanup(() => git('worktree', 'list'));
   } finally {
     model.close();
     await app.close();
