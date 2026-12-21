@@ -152,7 +152,15 @@ function Branch({
   );
 }
 
-export function RunSubagentTopology({ events, labels }: { events: RunEvent[]; labels: Labels }): JSX.Element | null {
+export function RunSubagentTopology({
+  events,
+  labels,
+  showRoot = true,
+}: {
+  events: RunEvent[];
+  labels: Labels;
+  showRoot?: boolean;
+}): JSX.Element | null {
   const { children, count } = useMemo(() => buildTopology(events), [events]);
   if (!count) return null;
   return (
@@ -161,9 +169,11 @@ export function RunSubagentTopology({ events, labels }: { events: RunEvent[]; la
         {labels.subagents} <span>{count}</span>
       </h3>
       <div className="run-agent-tree">
-        <div className="run-agent-node run-agent-root">
-          <strong>{labels.mainAgent}</strong>
-        </div>
+        {showRoot && (
+          <div className="run-agent-node run-agent-root">
+            <strong>{labels.mainAgent}</strong>
+          </div>
+        )}
         <Branch children={children} labels={labels} />
       </div>
     </section>

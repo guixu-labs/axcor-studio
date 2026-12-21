@@ -38,6 +38,7 @@ import {
   importSessionToInsight,
   injectSessionPrompt,
   listRuns,
+  getSessionRuntime,
   listSessionModels,
   sendSessionReply,
   setSessionPaused,
@@ -462,6 +463,7 @@ export function registerExecutionBackendIpc(
     return { running: await probeInsight(url), port: Number(new URL(url).port) };
   });
   ipcMain.handle('execution:list-providers', () => listProviders());
+  ipcMain.handle('execution:session-runtime', (_event, id: string) => getSessionRuntime(id));
   ipcMain.handle('execution:list-session-models', (_event, runtime?: string) => listSessionModels(runtime));
   ipcMain.handle('execution:save-providers', (_event, keys: ProviderKeyInput[]) => saveProviders(keys));
   ipcMain.handle('execution:delete-provider', (_event, providerIndex: number) => deleteProvider(providerIndex));

@@ -148,6 +148,7 @@ const executionBackend: ExecutionBackendBridge = {
   importToInsight: sessionId => ipcRenderer.invoke('execution:import-to-insight', sessionId),
   insightStatus: () => ipcRenderer.invoke('execution:insight-status'),
   listProviders: () => ipcRenderer.invoke('execution:list-providers'),
+  getSessionRuntime: id => ipcRenderer.invoke('execution:session-runtime', id),
   listSessionModels: runtime => ipcRenderer.invoke('execution:list-session-models', runtime),
   listReviewerModels: () => ipcRenderer.invoke('execution:list-session-models'),
   saveProviders: keys => ipcRenderer.invoke('execution:save-providers', keys),

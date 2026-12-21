@@ -51,7 +51,10 @@ function invalidateRequests(): void {
 }
 
 export function setRemoteBackend(active: boolean, url?: string, switched = false): void {
-  if (switched) sessionRunIds.clear();
+  if (switched) {
+    sessionRunIds.clear();
+    sessionRuntimes.clear();
+  }
   invalidateRequests();
   remote = active ? { url } : undefined;
 }
@@ -128,6 +131,7 @@ export async function backendRequest<T>(
 // Tracks which run ids were created as sessions so list/get/stop/events
 // dispatch to the session API instead of the run API.
 const sessionRunIds = new Set<string>();
+const sessionRuntimes = new Map<string, string>();
 
 export function isSessionRun(runId: string): boolean {
   return sessionRunIds.has(runId);
@@ -239,6 +243,7 @@ export async function startSessionRun(input: CreateRunInput, onAccepted?: (id: s
   onAccepted?.(started.session_id);
   context.throwIfAborted();
   sessionRunIds.add(started.session_id);
+  if (input.sessionRuntime) sessionRuntimes.set(started.session_id, input.sessionRuntime);
   return getRun(started.session_id).catch(() => {
     throw new ExecutionBackendApiError(0, 'Session was submitted, but its details could not be loaded.');
   });
@@ -416,8 +421,21 @@ export async function listProviders(): Promise<ProviderKey[]> {
   return result.keys ?? [];
 }
 
-export async function listSessionModels(runtime?: string): Promise<SessionModelOption[]> {
-  const result = await backendRequest<{
+// Older Controllers expose only a provider index. Resolve it outside the run polling path.
+export async function getSessionRuntime(id: string): Promise<string | undefined> {
+  const startedWith = sessionRuntimes.get(id);
+  if (startedWith) return startedWith;
+  const context = requests.signal;
+  const session = await getSessionRunDetails(id);
+  context.throwIfAborted();
+  if (session.runtime) return session.runtime;
+  if (session.provider_index == null || !session.model) return undefined;
+  const { providers } = await providerStatus();
+  return providers?.find(p => p.index === session.provider_index && p.model === session.model)?.runtime;
+}
+
+function providerStatus() {
+  return backendRequest<{
     providers?: Array<{
       index: number;
       runtime?: string;
@@ -428,6 +446,9 @@ export async function listSessionModels(runtime?: string): Promise<SessionModelO
       reviewer_validation?: ProviderValidation;
     }>;
   }>('GET', '/api/v1/auth/status');
+}
+export async function listSessionModels(runtime?: string): Promise<SessionModelOption[]> {
+  const result = await providerStatus();
   const models = new Map<string, SessionModelOption>();
   const reviewerModels: SessionModelOption[] = [];
   for (const provider of result.providers ?? []) {

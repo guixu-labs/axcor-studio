@@ -15,7 +15,7 @@ import type { Messages } from '../i18n';
 import { loadWorkbenchState, saveWorkbenchState } from '../workbench/storage';
 import { errorMessage, useReportError } from './WorkbenchErrorDialog';
 import { ProviderProblem, type Problem } from './ProviderProblem';
-import './providers.css';
+import { RuntimeIcon } from './RuntimeIcon';
 
 interface Props {
   messages: Messages;
@@ -196,7 +196,6 @@ export function ProvidersPanel({ messages: m, english, fromRun, onClose, leaveRe
       {result}
     </div>
   );
-  const icon = (runtime?: string) => <span className="pv-icon" data-runtime={runtime} aria-hidden="true" />;
   const select = (id?: number) => (draft.editing ? leave(() => visit(id)) : visit(id));
   return (
     <>
@@ -222,7 +221,7 @@ export function ProvidersPanel({ messages: m, english, fromRun, onClose, leaveRe
                     title={nameOf(p) + ' · #' + p.provider_index}
                     aria-pressed={current === p}
                   >
-                    {icon(p.runtime)}
+                    <RuntimeIcon runtime={p.runtime} />
                     <span>
                       <strong>{nameOf(p)}</strong>
                       <small>
@@ -281,7 +280,7 @@ export function ProvidersPanel({ messages: m, english, fromRun, onClose, leaveRe
                   <div>
                     {m.providerRuntime}
                     <div className="pv-runtime">
-                      {icon(draft.runtime)}
+                      <RuntimeIcon runtime={draft.runtime} />
                       {renderSelect({
                         items: runtimes,
                         selected: draft.runtime,
@@ -361,7 +360,7 @@ export function ProvidersPanel({ messages: m, english, fromRun, onClose, leaveRe
               current && (
                 <fieldset disabled={!!busy || stale || reading}>
                   <div className="pv-heading pv-row">
-                    {icon(current.runtime)}
+                    <RuntimeIcon runtime={current.runtime} />
                     <div>
                       <h3>{nameOf(current)}</h3>
                       <p>

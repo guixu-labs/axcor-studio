@@ -110,10 +110,10 @@
   height: 30px;
   flex: none;
   border-radius: 8px;
-  color: var(--ink);
+  color: var(--ink, var(--text));
   background: color-mix(in srgb, currentColor 8%, transparent);
 }
-.pv-icon::before {
+.pv-icon[data-runtime]::before {
   content: '';
   width: 68%;
   aspect-ratio: 1;

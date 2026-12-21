@@ -1,0 +1,313 @@
+.run-detail[data-session='true'] {
+  --session-accent: light-dark(#4353bc, #a2b5ff);
+  --inset: clamp(16px, 3vw, 44px);
+  .run-detail-header {
+    padding: 12px 18px;
+    background: var(--surface-0);
+  }
+  .run-detail-title h1 {
+    font-size: 17px;
+  }
+  .run-detail-title .status-running {
+    color: var(--session-accent);
+    border: none;
+    background: none;
+  }
+  .status-running i {
+    background: transparent;
+    box-shadow: none;
+    border: 1.5px solid currentColor;
+    border-right-color: transparent;
+    width: 13px;
+    height: 13px;
+    animation: session-spin 1s linear infinite;
+  }
+  .run-detail-body {
+    padding: 0;
+    gap: 1px;
+    background: var(--border);
+    grid-template-columns: minmax(0, 1fr) clamp(215px, 23%, 300px);
+  }
+  :is(.run-log-panel, .run-overview) {
+    border: 0;
+    border-radius: 0;
+    background: var(--surface-0);
+  }
+  .run-overview {
+    background: light-dark(var(--surface-2), var(--surface-0));
+  }
+  .run-detail-title .status-badge {
+    font-size: 14px;
+  }
+  .run-actions button {
+    font-size: 13px;
+    padding: 6px 10px;
+  }
+  .run-log-panel {
+    container-type: inline-size;
+  }
+  .run-pane-heading {
+    padding: 22px 20px 8px;
+    border: 0;
+  }
+  :is(.run-pane-heading h2, .run-context h3, .run-subagents h3) {
+    font-size: 14px;
+    color: var(--text);
+  }
+  .run-overview-content {
+    padding: 14px 20px;
+  }
+  .run-overview-stats {
+    font-size: 13px;
+    gap: 14px;
+  }
+  .run-overview-stats div:not(.run-overview-version-field) {
+    display: grid;
+    grid-template-columns: minmax(58px, 29%) minmax(0, 1fr);
+  }
+  .run-overview-stats dd {
+    text-align: left;
+  }
+  .run-context,
+  .run-subagents,
+  .session-members,
+  .session-record {
+    display: grid;
+    border-top: 1px solid var(--border);
+    margin-top: 22px;
+    padding-top: 18px;
+    gap: 12px;
+  }
+  .run-context-summary p,
+  .run-context-percent {
+    font-size: 13px;
+  }
+  .run-context-legend {
+    gap: 5px;
+    font-size: 12px;
+  }
+  .session-members > div {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .session-members small {
+    margin-left: auto;
+    white-space: nowrap;
+    color: var(--muted);
+  }
+
+  .session-members h3,
+  .session-record h3 {
+    font-size: 14px;
+    margin: 0;
+    color: var(--text);
+  }
+  .session-record {
+    line-height: 1.7;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .event-list {
+    font-size: 15px;
+    line-height: 1.7;
+    user-select: text;
+    padding: 30px var(--inset);
+    overflow-wrap: anywhere;
+  }
+  .event-list > * {
+    max-width: 960px;
+    margin-inline: auto;
+  }
+  .session-user {
+    display: grid;
+    justify-items: end;
+    gap: 6px;
+    margin-bottom: 26px;
+  }
+  .session-user:not(:first-child) {
+    margin-top: 26px;
+  }
+  .session-user > div {
+    max-width: 88%;
+    background: light-dark(#e9ebff, #272a45);
+    padding: 11px 17px;
+    border-radius: 15px 15px 3px;
+    white-space: pre-wrap;
+  }
+  .session-user > span,
+  time {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .session-user > span,
+  .session-answer header,
+  .session-progress,
+  .run-actions button,
+  .session-reply-actions button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .session-answer {
+    padding-left: 40px;
+    margin-bottom: 12px;
+  }
+  .session-answer:not(:first-child) {
+    margin-top: 24px;
+  }
+  .session-answer header {
+    margin-left: -40px;
+    gap: 11px;
+  }
+  .session-answer .agent-markdown {
+    margin: 10px 0;
+  }
+
+  .session-activity,
+  .session-progress {
+    color: var(--muted);
+    font-size: 13px;
+    padding-left: 40px;
+  }
+  .session-answer .session-activity {
+    padding-left: 0;
+  }
+  .session-activity > details,
+  .session-activity > div {
+    border-left: 1px solid var(--border);
+    padding-left: 18px;
+  }
+  .session-activity summary,
+  .session-activity > div {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 33px;
+    max-width: 540px;
+  }
+  .session-activity summary {
+    cursor: pointer;
+    list-style: none;
+  }
+  .session-activity summary:hover {
+    color: var(--text);
+  }
+  .session-activity svg {
+    flex: none;
+  }
+  .session-activity details[open] summary > svg:last-child {
+    transform: rotate(90deg);
+  }
+  .session-activity .event-kind {
+    max-width: 9em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .session-activity code {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 12px;
+  }
+  .session-activity .event-state {
+    display: flex;
+    margin-left: auto;
+    padding: 0;
+    background: none;
+  }
+  .event-state-returned {
+    color: light-dark(#118255, #6cdbb9);
+  }
+  .event-content {
+    color: var(--text);
+    max-height: 340px;
+    overflow: auto;
+  }
+  .session-activity[data-type='error'],
+  .session-activity[data-type='run_failed'] {
+    color: light-dark(#b12232, #ff9da9);
+  }
+  .session-progress {
+    margin-top: 24px;
+    color: var(--session-accent);
+    font-size: 14px;
+  }
+  .session-progress svg {
+    animation: session-spin 1s linear infinite;
+  }
+  .session-reply {
+    display: block;
+    margin: 10px auto 18px;
+    width: min(960px, 100% - 2 * var(--inset));
+    border: 1px solid color-mix(in srgb, var(--muted) 30%, var(--border));
+    background: var(--surface-2);
+    border-radius: 13px;
+    padding: 13px 15px;
+  }
+  .session-reply:focus-within {
+    border-color: var(--session-accent);
+  }
+  .session-reply-input {
+    width: 100%;
+    height: 58px;
+    background: none;
+    border: 0;
+    outline: none;
+    box-shadow: none;
+    padding: 0;
+    font-size: 15px;
+    line-height: 1.55;
+  }
+  .session-reply-actions {
+    color: var(--muted);
+    align-items: center;
+    gap: 9px;
+    font-size: 13px;
+  }
+  .session-reply-actions span {
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    flex: 1;
+  }
+  .session-reply-actions small {
+    margin-right: auto;
+    flex: 1;
+    font-size: 12px;
+  }
+  .session-reply-actions button {
+    padding: 0 16px;
+    justify-content: center;
+  }
+  .session-reply-actions .primary-button {
+    min-width: 102px;
+    background: light-dark(#4853c3, #afbaff);
+    color: light-dark(white, #191c30);
+  }
+  .session-reply-actions .primary-button:disabled {
+    background: light-dark(#e4e7f9, #24273e);
+    color: light-dark(#646a88, #959ec5);
+    border-color: transparent;
+  }
+}
+.session-members .pv-icon {
+  width: 23px;
+  height: 23px;
+}
+@keyframes session-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@container (max-width:580px) {
+  .run-detail[data-session='true'] .session-reply-actions small {
+    display: none;
+  }
+  .run-detail[data-session='true'] .run-log-panel > * {
+    --inset: 12px;
+  }
+}

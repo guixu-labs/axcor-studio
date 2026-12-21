@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
-import type { RunEvent } from '../../shared/protocol';
+import { SessionThread } from './SessionThread';
+import type { Run, RunEvent } from '../../shared/protocol';
 import { eventPayloadRecord as record, isSubagentTool, runEventKey, toolArgumentRecord } from '../../shared/run';
 import { contextNode, type GraphNode } from '../../shared/runGraph';
 import type { Messages } from '../i18n';
@@ -21,7 +22,8 @@ interface ToolCall {
   standaloneResult?: boolean;
   failed?: boolean;
 }
-interface LogEntry {
+export interface LogEntry {
+  target?: string;
   event: RunEvent;
   key: string;
   kind: string;
@@ -231,7 +233,30 @@ function buildLog(events: RunEvent[], labels: Labels, graph: boolean): LogEntry[
     if (input.trim()) blocks.push({ text: input, label: 'toolInput', code: true });
     if (row.result) blocks.push(row.result);
     const status = row.failed ? 'failed' : row.result ? 'returned' : undefined;
-    return { event: row.event, key: callKey(row.event), kind, preview, blocks, subagent, code: !subagent, status };
+    const target = !graph
+      ? [
+          fields?.file_path,
+          fields?.path,
+          fields?.command,
+          fields?.description,
+          fields?.pattern,
+          fields?.url,
+          fields ? undefined : row.argument,
+        ]
+          .map(nonempty)
+          .find(Boolean)
+      : undefined;
+    return {
+      target,
+      event: row.event,
+      key: callKey(row.event),
+      kind,
+      preview,
+      blocks,
+      subagent,
+      code: !subagent,
+      status,
+    };
   });
 }
 
@@ -325,6 +350,8 @@ function groupLog(rows: LogEntry[], events: RunEvent[], sessions: Map<string, st
 }
 
 export function RunLog({
+  session,
+  runtime,
   selectedNode,
   graphSessions,
   action,
@@ -334,6 +361,8 @@ export function RunLog({
 }: {
   events: RunEvent[];
   messages: Messages;
+  session?: Run;
+  runtime?: string;
   selectedNode?: GraphNode;
   graphSessions?: Map<string, string>;
   action?: ReactNode;
@@ -354,11 +383,13 @@ export function RunLog({
 
   return (
     <section className="run-log-panel">
-      <header className="run-pane-heading">
-        <h2 title={title}>{title}</h2>
-        {action}
-        <span>{messages.eventsCaptured(visibleRows.length)}</span>
-      </header>
+      {!session && (
+        <header className="run-pane-heading">
+          <h2 title={title}>{title}</h2>
+          {action}
+          <span>{messages.eventsCaptured(visibleRows.length)}</span>
+        </header>
+      )}
       {selectedNode && (selectedNode.detail || selectedNode.attempts > 1) && (
         <details className="graph-detail">
           <summary>
@@ -379,7 +410,9 @@ export function RunLog({
           following.current = target.scrollHeight - target.clientHeight - target.scrollTop <= 24;
         }}
       >
-        {!selectedNode && groups?.size ? (
+        {session ? (
+          <SessionThread runtime={runtime} rows={rows} run={session} labels={labels} />
+        ) : !selectedNode && groups?.size ? (
           [...groups].map(([node, entries]) => (
             <details className="node-log" key={node} open>
               <summary>
