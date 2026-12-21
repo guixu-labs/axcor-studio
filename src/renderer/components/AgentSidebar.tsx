@@ -19,6 +19,7 @@ import {
   isAgentWorkflow,
   type AgentEvent,
   type AgentRun,
+  type PatchReview,
   type StartOptions,
   type StartReview,
   type TurnStatus,
@@ -30,7 +31,8 @@ import type { LocaleId } from '../i18n';
 function isRunQuery(name: string) {
   return ['list_workflow_runs', 'get_workflow_run', 'get_workflow_nodes', 'get_node_logs'].includes(name);
 }
-type Line = Exclude<AgentEvent, StartReview> | { type: 'user'; text: string } | { type: 'stopped'; name: string };
+type Line =
+  Exclude<AgentEvent, StartReview | PatchReview> | { type: 'user'; text: string } | { type: 'stopped'; name: string };
 function finishTools(previous: Line[]): Line[] {
   return previous.map(line =>
     line.type === 'tool' && line.state === 'running' ? { type: 'stopped', name: line.name } : line,
@@ -45,6 +47,7 @@ export function useAgentChat(
   source: string,
   options: Omit<StartOptions, 'digest'>,
   runtime: string,
+  applyDraft: (file: string, before: string, after: string) => boolean,
 ) {
   const english = locale === 'en-US';
   const workspaceId = workspace?.id;
@@ -64,7 +67,9 @@ export function useAgentChat(
   const [status, setStatus] = useState<'failed' | TurnStatus | 'working' | 'idle'>('idle');
   const active = useRef('');
   const [review, setReview] = useState<StartReview>();
+  const [patch, setPatch] = useState<PatchReview>();
   const invalidated = useRef(false);
+  useLayoutEffect(() => setPatch(undefined), [workspaceId, workflow, source, remoteConnected]);
   const configuration = JSON.stringify(options);
   useLayoutEffect(() => {
     if (!active.current) return;
@@ -84,6 +89,10 @@ export function useAgentChat(
         return;
       }
       if (id !== active.current) return;
+      if (event.type === 'patch') {
+        if (!invalidated.current) setPatch(event);
+        return;
+      }
       if (event.type === 'review') {
         if (!invalidated.current) setReview(event);
         return;
@@ -138,6 +147,7 @@ export function useAgentChat(
     const prompt = (message ?? draft).trim();
     if (!workspaceId || active.current || !prompt) return false;
     const id = crypto.randomUUID();
+    setPatch(undefined);
     active.current = id;
     invalidated.current = false;
     failed.current = false;
@@ -194,6 +204,23 @@ export function useAgentChat(
     lines,
     report,
     review,
+    patch: status === 'done' ? patch : undefined,
+    resolvePatch(approve: boolean) {
+      if (!patch) return;
+      setPatch(undefined);
+      if (approve && (patch.workflow !== workflow || !applyDraft(patch.workflow, source, patch.next))) {
+        report(english ? 'Open the original file and request a fresh preview.' : '请打开原文件，重新生成修改预览。');
+        return;
+      }
+      const text = approve
+        ? english
+          ? 'Applied to draft. Save when ready.'
+          : '已应用到草稿，尚未保存。'
+        : english
+          ? 'Discarded preview.'
+          : '已放弃修改。';
+      setLines(previous => [...previous, { type: 'text', text }]);
+    },
     decide(approved: boolean) {
       if (!review) return;
       setReview(undefined);
@@ -262,7 +289,7 @@ export function AgentSidebar({
   }, [settingsOpen, english, report]);
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [chat.lines, chat.review, model]);
+  }, [chat.lines, chat.review, chat.patch, model]);
   const working = chat.status === 'working';
   const last = chat.lines.at(-1);
   const canContinue =
@@ -465,6 +492,7 @@ export function AgentSidebar({
             {english ? 'Continue answer' : '继续回答'}
           </button>
         )}
+        {chat.patch && <PatchPreview patch={chat.patch} english={english} resolve={chat.resolvePatch} />}
         {chat.review && (
           <Approval
             key={chat.review.token}
@@ -533,6 +561,8 @@ function toolLabel(name: string, english: boolean) {
       return english ? 'Recent runs' : '最近运行';
     case 'get_workflow_run':
       return english ? 'Run status' : '运行状态';
+    case 'propose_workflow_patch':
+      return english ? 'Propose changes' : '生成修改方案';
     case 'get_current_workflow':
       return english ? 'Workflow structure' : '工作流结构';
     case 'validate_workflow':
@@ -568,6 +598,63 @@ function ToolProgress({
     <small className="agent-progress" title={line.name}>
       {toolLabel(line.name, english)} · {detail}
     </small>
+  );
+}
+
+function PatchPreview({
+  patch,
+  english,
+  resolve,
+}: {
+  patch: PatchReview;
+  english: boolean;
+  resolve: (approve: boolean) => void;
+}) {
+  const labels = english
+    ? { add: 'Add', update: 'Update', remove: 'Remove' }
+    : { add: '新增', update: '修改', remove: '删除' };
+  return (
+    <section className="start-review agent-patch">
+      <strong>{english ? 'Review YAML changes' : '核对 YAML 修改'}</strong>
+      <div>{patch.workflow}</div>
+      <ul>
+        {patch.actions.map(({ op, id, added, removed }) => (
+          <li key={id}>
+            {labels[op]} <code>{id}</code>
+            {removed.length > 0 && (
+              <div data-change="-">
+                − {english ? 'Dependencies' : '依赖'} {removed.join(', ')}
+              </div>
+            )}
+            {added.length > 0 && (
+              <div data-change="+">
+                + {english ? 'Dependencies' : '依赖'} {added.join(', ')}
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div>
+        {english ? 'Static checks passed. Review commands before saving.' : '静态检查通过。保存前请核对命令和参数。'}
+      </div>
+      <pre tabIndex={0} aria-label={english ? 'YAML diff' : 'YAML 差异'}>
+        {patch.diff
+          .replace(/\n$/, '')
+          .split('\n')
+          .map((line, i) => (
+            <span key={i} data-change={i > 2 ? line[0] : undefined}>
+              {line}
+              {'\n'}
+            </span>
+          ))}
+      </pre>
+      <div className="agent-actions">
+        <button onClick={() => resolve(false)}>{english ? 'Discard' : '放弃修改'}</button>
+        <button className="primary-button" onClick={() => resolve(true)}>
+          {english ? 'Apply to draft' : '应用到草稿'}
+        </button>
+      </div>
+    </section>
   );
 }
 

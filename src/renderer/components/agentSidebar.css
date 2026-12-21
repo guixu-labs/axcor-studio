@@ -169,3 +169,27 @@
     display: none;
   }
 }
+
+.agent-patch {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.agent-patch ul {
+  margin: 8px 0;
+  padding-left: 18px;
+}
+.agent-patch pre {
+  max-height: 30vh;
+  overflow: auto;
+  white-space: pre;
+  background: var(--bg);
+  line-height: 1.6;
+  padding: 8px;
+  border-radius: 6px;
+}
+.agent-patch [data-change='+'] {
+  color: var(--green);
+}
+.agent-patch [data-change='-'] {
+  color: var(--red);
+}

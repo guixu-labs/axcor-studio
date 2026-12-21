@@ -7,7 +7,7 @@ import { display } from './ideAgentDisplay';
 const name = (value: unknown) => (typeof value === 'string' && value.trim() ? value : '');
 const safe = (value: unknown) => display(name(value)).slice(0, 120);
 
-function inspect(source: string, validate: boolean) {
+export function inspect(source: string, validate: boolean) {
   const doc = parseDocument(source, { prettyErrors: false });
   if (doc.errors.length) {
     return JSON.stringify({

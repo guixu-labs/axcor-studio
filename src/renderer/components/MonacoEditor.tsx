@@ -19,7 +19,9 @@ import './editorToolbar.css';
   },
 };
 
+export type ApplyDraft = (file: string, before: string, after: string) => boolean;
 interface EditorPanesProps {
+  applyDraft: React.MutableRefObject<ApplyDraft | undefined>;
   activeFile: string;
   openFiles: string[];
   contents: Record<string, string>;
@@ -104,6 +106,7 @@ function defineWorkbenchTheme(tokens: Record<string, string>, colorScheme: 'ligh
 }
 
 function MonacoEditor({
+  applyDraft,
   activeFile,
   active,
   contents,
@@ -156,6 +159,22 @@ function MonacoEditor({
     if (!editor.current || editor.current.getValue() === content) return;
     editor.current.setValue(content);
   }, [content]);
+
+  useEffect(() => {
+    if (!active || readOnly) return;
+    applyDraft.current = (file, before, after) => {
+      const view = editor.current;
+      const model = view?.getModel();
+      if (!view || !model || file !== activeFile || model.getValue() !== before) return false;
+      view.pushUndoStop();
+      const changed = view.executeEdits('agent-patch', [{ range: model.getFullModelRange(), text: after }]);
+      view.pushUndoStop();
+      return changed;
+    };
+    return () => {
+      applyDraft.current = undefined;
+    };
+  }, [active, activeFile, applyDraft, readOnly]);
 
   useEffect(() => {
     const model = editor.current?.getModel();

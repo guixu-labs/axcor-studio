@@ -70,7 +70,23 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
       send({ tool_calls: [{ index: 0, id: 'abc', function: { name: 'ping', arguments: '{}' } }] }, 'tool_calls');
     } else {
       const last = input.messages.at(-1);
-      if (last.role === 'user' && last.content === 'inspect draft') {
+      if (last.role === 'user' && last.content === 'patch draft') {
+        const changes = JSON.stringify([{ op: 'update', id: 'verify', fields: { command: 'echo revised' } }]);
+        send(
+          {
+            tool_calls: [
+              {
+                index: 0,
+                id: 'patch',
+                function: { name: 'propose_workflow_patch', arguments: JSON.stringify({ changes }) },
+              },
+            ],
+          },
+          'tool_calls',
+        );
+      } else if (last.tool_call_id === 'patch') {
+        send({ content: body.includes('echo ok') ? 'source leaked' : 'preview prepared' }, 'stop');
+      } else if (last.role === 'user' && last.content === 'inspect draft') {
         send(
           {
             tool_calls: ['get_current_workflow', 'validate_workflow'].map((name, index) => ({
@@ -139,6 +155,26 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await expect(log).toContainText('草稿检查成功');
     await expect(log).toContainText('工作流结构');
     await expect(log).toContainText('工作流检查');
+    await ask('patch draft');
+    await expect(log).toContainText('preview prepared');
+    await expect(log.getByLabel('YAML 差异')).toContainText('echo revised');
+    await button('放弃修改').click();
+    const code = page.locator('.monaco-editor .view-lines');
+    await expect(code).not.toContainText('revised');
+    await ask('patch draft');
+    await expect(button('应用到草稿')).toBeVisible();
+    await page.locator('.monaco-editor').click();
+    await page.keyboard.insertText('x');
+    await expect(button('应用到草稿')).toHaveCount(0);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(code).toContainText('verify');
+    await ask('patch draft');
+    await button('应用到草稿').click();
+    await expect(code).toContainText('revised');
+    expect(git('diff', '--name-only').toString()).toBe('');
+    await page.locator('.monaco-editor').click();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(code).not.toContainText('revised');
     await ask('run with unsaved changes');
     await expect(page.getByRole('dialog')).toContainText('请先保存');
     await page.getByRole('dialog').getByRole('button').click();

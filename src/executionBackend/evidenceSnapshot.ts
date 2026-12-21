@@ -88,7 +88,7 @@ function splitLines(text: string): string[] {
   return lines;
 }
 
-function diffText(name: string, before?: string, after?: string): string {
+export function diffText(name: string, before?: string, after?: string): string {
   const oldLines = splitLines(before ?? '');
   const newLines = splitLines(after ?? '');
   let prefix = 0;
