@@ -282,11 +282,13 @@ test.describe('run configuration', () => {
             max_parallel: null,
             pause_reason: null,
             created_at:
-              postedLabel === 'share-with-logs'
-                ? '2026-11-03T12:00:10+00:00'
-                : postedLabel === 'share-without-logs'
-                  ? '2026-11-03T12:00:20+00:00'
-                  : '2026-11-03T12:00:00+00:00',
+              (
+                {
+                  'share-with-logs': '2026-11-03T12:00:10+00:00',
+                  'share-without-logs': '2026-11-03T12:00:20+00:00',
+                  'saved-draft': '2026-11-03T12:00:30+00:00',
+                } as Record<string, string>
+              )[postedLabel ?? ''] ?? '2026-11-03T12:00:00+00:00',
             finished_at: isolated ? '2026-11-03T12:01:00+00:00' : null,
             reopened_at: null,
             error: null,
@@ -465,9 +467,10 @@ test.describe('run configuration', () => {
       await window.setViewportSize({ width, height });
       await expect.poll(() => window.evaluate(() => [innerWidth, innerHeight])).toEqual([width, height]);
       await expect(target.locator('strong')).toBeInViewport({ ratio: 1 });
-      await expect(setup.getByRole('checkbox', { name: '隔离工作区运行' })).toBeInViewport({ ratio: 1 });
+      await expect(setup.getByRole('radio', { name: '隔离工作区运行' })).toBeInViewport({ ratio: 1 });
       await expect(setup.getByRole('button', { name: '核对运行配置' })).toBeInViewport({ ratio: 1 });
     }
+    await window.getByRole('radio', { name: '当前工作区调试' }).check();
     await label.press('ControlOrMeta+Enter');
     const review = window.getByRole('dialog', { name: '确认启动', exact: true });
     await expect(review.getByRole('definition')).toContainText(['draft-check', file, workspaceDir]);
@@ -481,6 +484,7 @@ test.describe('run configuration', () => {
     const summary = review.locator('dl');
     expect(await summary.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await expect(review.getByRole('button', { name: '确认启动' })).toBeInViewport({ ratio: 1 });
+    await expect(review).toContainText('当前工作区调试');
     await review.getByRole('button', { name: '取消', exact: true }).click();
     await expect(review).toBeHidden();
     await expect(program).toHaveValue(file);
@@ -493,6 +497,8 @@ test.describe('run configuration', () => {
     await expect(window.getByRole('tab', { name: 'draft-check' })).toHaveAttribute('aria-selected', 'true');
     expect(capturedBodies).toHaveLength(1);
     expect(capturedBodies[0]).toMatchObject({ label: 'draft-check', program_path: 'workflow.yaml' });
+    await window.getByRole('button', { name: '运行配置', exact: true }).click();
+    await expect(window.getByRole('radio', { name: '隔离工作区运行' })).toBeChecked();
   });
 
   test('explains unsaved and uncommitted changes before starting an isolated run', async () => {
@@ -506,7 +512,7 @@ test.describe('run configuration', () => {
       await window.keyboard.press('ControlOrMeta+a');
       await window.keyboard.insertText('workflow: isolated-draft');
       await window.getByRole('button', { name: '运行配置', exact: true }).click();
-      await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
+      await expect(window.getByRole('radio', { name: '隔离工作区运行' })).toBeChecked();
       const run = window.getByRole('button', { name: '核对运行配置', exact: true });
       const warning = window.getByRole('dialog', { name: '无法启动隔离运行' });
       await run.click();
@@ -524,24 +530,22 @@ test.describe('run configuration', () => {
       await window.keyboard.press('ControlOrMeta+s');
       await expect.poll(() => fs.readFile(workflow, 'utf8')).toContain('workflow: isolated-draft');
       await window.getByRole('tab', { name: '运行配置' }).click();
-      await expect(window.getByRole('button', { name: '前往版本' })).toBeVisible();
+      await window.getByLabel('运行名称', { exact: true }).fill('saved-draft');
       await run.click();
-      await expect(warning).toContainText('工作区有未提交的改动');
-      await expect(warning).toBeInViewport();
-      await warning.getByRole('button', { name: '关闭', exact: true }).click();
-      await expect(warning).toBeHidden();
-      const isolation = window.getByRole('checkbox', { name: '隔离工作区运行' });
-      await expect(isolation).toBeFocused();
-      await expect(isolation).toBeChecked();
-      await window.getByLabel('运行名称', { exact: true }).fill('retry-after-git');
-      await run.click();
-      await warning.getByRole('button', { name: '前往版本' }).click();
-      await expect(window.getByRole('button', { name: '变更', exact: true })).toHaveAttribute('aria-pressed', 'true');
-      await expect(window.getByRole('button', { name: '保存版本', exact: true })).toBeEnabled();
-      await window.getByRole('button', { name: '运行配置', exact: true }).click();
-      await expect(isolation).toBeChecked();
-      await expect(window.getByLabel('运行名称', { exact: true })).toHaveValue('retry-after-git');
+      const review = window.getByRole('dialog', { name: '确认启动', exact: true });
+      await expect(review).toContainText('输入快照');
+      await expect(review.getByRole('listitem')).toHaveText('workflow.yaml');
+      await review.getByRole('button', { name: '取消', exact: true }).click();
       expect(capturedBodies).toHaveLength(0);
+      await confirmRun(window);
+      await expect(window.getByText('实验快照已保存', { exact: true })).toBeVisible();
+      const [saved] = await window.evaluate(() => globalThis.window.executionBackend.listLocalExperiments());
+      const git = (...args: string[]) =>
+        execFileSync('git', ['-C', workspaceDir, ...args], { encoding: 'utf8' }).trim();
+      expect(saved.inputBaseCommit).toBe(git('rev-parse', 'HEAD'));
+      expect(git('show', saved.sourceCommit + ':workflow.yaml')).toContain('workflow: isolated-draft');
+      expect(saved.changes?.map(change => change.path)).toEqual(['notes.md']);
+      expect(await fs.readFile(workflow, 'utf8')).toContain('workflow: isolated-draft');
     } finally {
       await fs.writeFile(workflow, original);
     }
@@ -560,7 +564,7 @@ test.describe('run configuration', () => {
     const nativeWindow = await app.browserWindow(window);
     await nativeWindow.evaluate(current => current.setSize(1024, 640));
     await expect.poll(() => window.evaluate(() => [outerWidth, outerHeight])).toEqual([1024, 640]);
-    const isolation = window.getByRole('checkbox', { name: '隔离工作区运行' });
+    const isolation = window.getByRole('radio', { name: '隔离工作区运行' });
     const help = window.getByRole('button', { name: '隔离工作区运行说明' });
     const isolationHelp = window.getByRole('dialog', { name: '隔离工作区运行说明' });
     await expect(isolationHelp).toBeHidden();
@@ -569,7 +573,7 @@ test.describe('run configuration', () => {
     await expect(isolationHelp).toBeInViewport();
     await expect(isolationHelp).toContainText('绝对路径会原样使用');
     await expect(isolationHelp).toContainText('相对路径从检出的项目目录解析');
-    await expect(isolationHelp).toContainText('请先提交或暂存工作区改动');
+    await expect(isolationHelp).toContainText('启动时纳入已核对路径的磁盘内容');
     await window.keyboard.press('Escape');
     await expect(isolationHelp).toBeHidden();
     await expect(help).toBeFocused();
@@ -577,8 +581,7 @@ test.describe('run configuration', () => {
     await expect(isolationHelp).toBeVisible();
     await isolationHelp.getByRole('button', { name: '关闭', exact: true }).click();
     await expect(isolationHelp).toBeHidden();
-    await expect(isolation).not.toBeChecked();
-    await isolation.check();
+    await expect(isolation).toBeChecked();
     await expect(window.getByRole('textbox', { name: /验收测试命令/ })).toHaveCount(0);
     lockSnapshot = true;
     await confirmRun(window);
@@ -722,7 +725,7 @@ test.describe('run configuration', () => {
         await window.getByRole('button', { name: '运行配置', exact: true }).click();
         await window.getByLabel('运行文件', { exact: true }).fill('workflow.yaml');
         await window.getByLabel('运行名称').fill('share-' + sharing);
-        await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
+        await expect(window.getByRole('radio', { name: '隔离工作区运行' })).toBeChecked();
         await confirmRun(window);
         const panel = window.getByRole('tabpanel', { name: '本地实验' });
         await window.getByRole('button', { name: '查看实验' }).click();
@@ -1227,6 +1230,7 @@ test.describe('run configuration', () => {
     await window.keyboard.insertText('workflow: edited-in-current-workspace');
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
     await expect(window.getByRole('textbox', { name: 'Git 提交或标签' })).toHaveCount(0);
+    await window.getByRole('radio', { name: '当前工作区调试' }).check();
     await confirmRun(window);
     await expect.poll(() => capturedBodies.length).toBe(1);
     expect(capturedBodies[0]).toMatchObject({
@@ -1256,6 +1260,7 @@ test.describe('run configuration', () => {
         await window.getByLabel('运行文件', { exact: true }).fill('workflow.yaml');
         await window.getByLabel('运行名称').fill('manual-save');
       }
+      await window.getByRole('radio', { name: '当前工作区调试' }).check();
       await confirmRun(window);
       const save = window.getByRole('button', { name: '保存实验', exact: true });
       await expect(save).toBeVisible();
@@ -1304,7 +1309,7 @@ test.describe('run configuration', () => {
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
     await expect(window.locator('.home-surface')).toHaveCount(0);
     await window.getByLabel('运行文件', { exact: true }).fill('historical/流程.yaml');
-    await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
+    await expect(window.getByRole('radio', { name: '隔离工作区运行' })).toBeChecked();
     await confirmRun(window);
     const overview = window.locator('.run-overview');
     await expect(overview.getByText('release-v1', { exact: true })).toHaveAttribute('title', fullCommit);
@@ -1317,7 +1322,7 @@ test.describe('run configuration', () => {
     await window.getByRole('tab', { name: /本地实验 · / }).click();
     await window.getByRole('button', { name: '复现实验', exact: true }).click();
     await expect(window.locator('.replay-notice')).toContainText(fullCommit.slice(0, 12));
-    await expect(window.getByRole('checkbox', { name: '隔离工作区运行' })).toBeChecked();
+    await expect(window.getByRole('radio', { name: '隔离工作区运行' })).toBeChecked();
     expect(capturedBodies).toHaveLength(1);
   });
 
@@ -1351,6 +1356,7 @@ test.describe('run configuration', () => {
     await window.locator('.cfg-groups summary').filter({ hasText: 'Reviewer' }).click();
     await window.getByLabel('Reviewer', { exact: true }).selectOption('false');
     await window.getByLabel('评估器', { exact: true }).fill('max_iteration');
+    await window.getByRole('radio', { name: '当前工作区调试' }).check();
     await confirmRun(window);
     await expect(window.getByRole('option', { name: /release-check/ })).toBeVisible();
     expect(capturedBodies).toHaveLength(1);
@@ -1480,6 +1486,7 @@ test.describe('run configuration', () => {
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
     await expect(programPath).toHaveAttribute('placeholder', '');
     await programPath.fill('other/workflow.yaml');
+    await window.getByRole('radio', { name: '当前工作区调试' }).check();
     await confirmRun(window);
     await expect.poll(() => capturedBodies.length).toBe(1);
     expect(capturedBodies[0]['program_path']).toBe('other/workflow.yaml');
@@ -1493,7 +1500,7 @@ test.describe('run configuration', () => {
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
     const programPath = window.getByLabel('运行文件', { exact: true });
     await expect(programPath).toHaveAttribute('placeholder', '');
-    await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
+    await expect(window.getByRole('radio', { name: '隔离工作区运行' })).toBeChecked();
     const run = window.getByRole('button', { name: '核对运行配置', exact: true });
     await run.click();
     const error = window.getByRole('dialog', { name: '无法启动运行' });
@@ -1524,6 +1531,7 @@ test.describe('run configuration', () => {
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
     const label = window.getByLabel('运行名称', { exact: true });
     await label.fill('retry-run');
+    await window.getByRole('radio', { name: '当前工作区调试' }).check();
     await confirmRun(window);
     const error = window.getByRole('dialog', { name: '无法启动运行' });
     await expect(error).toHaveAccessibleDescription(new RegExp(invalidWorkflowError));
@@ -1547,7 +1555,7 @@ test.describe('run configuration', () => {
     await window.getByRole('tab', { name: 'Workflow Controller Session', exact: true }).click();
     await window.getByLabel('提示词', { exact: true }).fill('采集两轮会话的最终证据');
     await window.getByLabel('模型', { exact: true }).selectOption('claude-sonnet-4-6');
-    await window.getByRole('checkbox', { name: '隔离工作区运行' }).check();
+    await expect(window.getByRole('radio', { name: '隔离工作区运行' })).toBeChecked();
     await confirmRun(window);
 
     const actions = window.locator('.run-actions');
@@ -1649,6 +1657,7 @@ test.describe('run configuration', () => {
     expect(capturedBodies).toHaveLength(0);
     reviewerAvailable = true;
     await reopen();
+    await window.getByRole('radio', { name: '当前工作区调试' }).check();
     await confirmRun(window);
     await expect(window.getByRole('option', { name: /整理当前项目结构/ })).toBeVisible();
     await expect.poll(() => capturedBodies.length).toBe(1);

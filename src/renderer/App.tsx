@@ -20,6 +20,7 @@ import type { SessionModelOption } from '../shared/executionBackendIpc';
 import {
   GRAPH_WORKFLOW_FORMAT,
   type GraphRunParams,
+  type InputSnapshot,
   type Run,
   type RunEvent,
   type RuntimeId,
@@ -146,7 +147,7 @@ export default function App(): JSX.Element {
     setPendingFileAction(current => (current === pendingFileAction ? undefined : current));
   };
   const [startingRun, setStartingRun] = useState(false);
-  const [exclusiveRun, setExclusiveRun] = useState(false);
+  const [exclusiveRun, setExclusiveRun] = useState(true);
   const [experimentsFullWidth, setExperimentsFullWidth] = useState(false);
   const runInFlight = useRef(false);
   const [reviewRuns, setReviewRuns] = useState(false);
@@ -920,6 +921,7 @@ export default function App(): JSX.Element {
       const name = typeof version === 'string' ? version : await version();
       const next = await window.workbench.checkoutVersion(target.id, kind, name, remote, expectedCommit);
       setReplay(undefined);
+      setExclusiveRun(true);
       if (next.id === target.id) {
         setActiveNavigation('workbench');
         return;
@@ -1255,14 +1257,17 @@ export default function App(): JSX.Element {
   const isolationRef = useRef<HTMLInputElement>(null);
   const [gitWarning, setGitWarning] = useState<string>();
   const gitRequest = useRef<symbol>();
-  const readGitWarning = useCallback(
+  const [reviewedInput, setReviewedInput] = useState<InputSnapshot>();
+  const readGitInput = useCallback(
     async (id: string) => {
       const version = await window.workbench.listVersions(id);
       if (!version) return t.versionPage.noRepository;
-      if (version.changes.length) return t.evidence.uncommitted;
       if (!version.commit) return t.versionPage.noCurrentCommit;
+      const paths = version.changes.filter(change => change.inWorkspace).map(change => change.path);
+      if (replay?.commit && paths.length) return t.evidence.uncommitted;
+      return { base: version.commit, paths };
     },
-    [t],
+    [t, replay?.commit],
   );
   useEffect(() => {
     setGitWarning(undefined);
@@ -1272,9 +1277,9 @@ export default function App(): JSX.Element {
       const request = Symbol();
       gitRequest.current = request;
       // A failed background check is retried and reported when the user requests a review.
-      void readGitWarning(workspace.id).then(
+      void readGitInput(workspace.id).then(
         warning => {
-          if (request === gitRequest.current) setGitWarning(warning);
+          if (request === gitRequest.current) setGitWarning(typeof warning === 'string' ? warning : undefined);
         },
         () => {},
       );
@@ -1285,7 +1290,7 @@ export default function App(): JSX.Element {
       gitRequest.current = undefined;
       window.removeEventListener('focus', refresh);
     };
-  }, [configuring, exclusiveRun, workspace, disconnected, checkingOut, hasDrafts, readGitWarning]);
+  }, [configuring, exclusiveRun, workspace, disconnected, checkingOut, hasDrafts, readGitInput]);
   const reportIsolationConflict = (warning: string) => {
     setGitWarning(warning);
     reportError(warning, t.evidence.isolationBlocked, { label: t.openGit, run: openChanges });
@@ -1337,9 +1342,10 @@ export default function App(): JSX.Element {
       if (showReview && isolated) {
         const request = Symbol();
         gitRequest.current = request;
-        const warning = await readGitWarning(workspace.id);
+        const reviewed = await readGitInput(workspace.id);
         if (scope !== generation.current || request !== gitRequest.current) return;
-        if (warning) return reportIsolationConflict(warning);
+        if (typeof reviewed === 'string') return reportIsolationConflict(reviewed);
+        setReviewedInput(reviewed);
         setGitWarning(undefined);
       }
       if (runtime === 'session') {
@@ -1374,7 +1380,7 @@ export default function App(): JSX.Element {
         submitted = true;
         created = await create({
           workflowId: '',
-          ...(isolated ? { evidence: {} } : {}),
+          ...(isolated ? { evidence: { input: reviewedInput } } : {}),
           workspacePath: workspace.root,
           workspaceId: workspace.id,
           runtime,
@@ -1407,7 +1413,7 @@ export default function App(): JSX.Element {
           workflowId: relativeProgram,
           programPath: remote ? relativeProgram : programPath,
           format: GRAPH_WORKFLOW_FORMAT,
-          ...(isolated ? { evidence: {} } : {}),
+          ...(isolated ? { evidence: { input: reviewedInput } } : {}),
           workspacePath: workspace.root,
           workspaceId: workspace.id,
           content: contents[relativeProgram],
@@ -1436,6 +1442,7 @@ export default function App(): JSX.Element {
     }
     if (scope !== generation.current) return;
     setReplay(undefined);
+    setExclusiveRun(true);
     runReadId.current++;
     setRunRead('ready');
     setRuns(previous => [created, ...previous.filter(run => run.id !== created.id)]);
@@ -1591,6 +1598,7 @@ export default function App(): JSX.Element {
   };
   const configure = (mode: RuntimeId, path?: string) => {
     setRuntime(mode);
+    setExclusiveRun(true);
     setReplay(undefined);
     if (path) setRunProgramPath(remote || !workspace ? path : workspace.root + '/' + path);
     openConfig();
@@ -2129,6 +2137,7 @@ export default function App(): JSX.Element {
                 void selectFile(path.startsWith(root) ? path.slice(root.length) : path);
               }}
               replaySource={replay?.origin.name}
+              inputSnapshot={reviewedInput}
               isolationRef={isolationRef}
               isolationWarning={exclusiveRun ? (hasDrafts ? t.evidence.unsaved : gitWarning) : undefined}
               openChanges={openChanges}

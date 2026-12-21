@@ -525,7 +525,15 @@ function ExperimentDetail({
             <dd>{localRunTime(runCreatedAt)}</dd>
             <dt>{labels.workflowFile}</dt>
             <dd>{workflowPath || missing}</dd>
-            <dt>{labels.version}</dt>
+            {record.inputBaseCommit && (
+              <>
+                <dt>{zh ? '基准提交' : 'Base commit'}</dt>
+                <dd>
+                  <CommitReference commit={record.inputBaseCommit} copyLabel={copyLabel} />
+                </dd>
+              </>
+            )}
+            <dt>{record.inputBaseCommit ? messages.runDetail.inputSnapshot : labels.version}</dt>
             <dd>{sourceCommit ? <CommitReference commit={sourceCommit} copyLabel={copyLabel} /> : missing}</dd>
             <dt>{labels.snapshot}</dt>
             <dd>

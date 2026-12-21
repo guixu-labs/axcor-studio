@@ -197,7 +197,7 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     expect(posts).toHaveLength(0);
     await page.getByLabel('运行名称', { exact: true }).fill('review-demo');
     await page.getByLabel('询问 Agent').fill('');
-    await page.getByRole('checkbox', { name: '隔离工作区运行' }).check();
+    await page.getByRole('radio', { name: '隔离工作区运行' }).check();
     await expect(page.getByRole('textbox', { name: /验收测试命令/ })).toHaveCount(0);
     await page.getByLabel('Agent 运行时', { exact: true }).selectOption('opencode');
     await page.getByLabel('模型', { exact: true }).selectOption('graph-demo');

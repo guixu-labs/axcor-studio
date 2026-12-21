@@ -358,7 +358,7 @@ test('offers isolated setup without starting a run and retries a failed experime
     await expect(button('效果趋势')).toBeDisabled();
     await configure.click();
     await expect(page.getByRole('tab', { name: 'Graph', exact: true })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('checkbox', { name: '隔离工作区运行' })).toBeChecked();
+    await expect(page.getByRole('radio', { name: '隔离工作区运行' })).toBeChecked();
     await expect(button('核对运行配置')).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.locator('.run-detail')).toHaveCount(0);

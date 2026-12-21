@@ -131,6 +131,7 @@ test.describe('monaco editor', () => {
     await panes.first().getByRole('button', { name: '运行配置 · review.yaml' }).click();
     await expect(target).toHaveValue(path.join(workspaceDir, 'review.yaml'));
     await expect(tab('运行配置')).toHaveCount(1);
+    await window.getByRole('radio', { name: '当前工作区调试' }).check();
     await window.getByRole('button', { name: '核对运行配置' }).click();
     await window.getByRole('dialog', { name: '确认启动' }).getByRole('button', { name: '取消' }).click();
     await tab('review.yaml').click();

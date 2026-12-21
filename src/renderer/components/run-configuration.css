@@ -272,7 +272,11 @@
   color: var(--muted);
 }
 .run-setup .cfg-isolation {
+  flex-wrap: wrap;
   gap: 0.3em;
+}
+.cfg-isolation .cfg-check {
+  white-space: nowrap;
 }
 .cfg-check {
   cursor: pointer;

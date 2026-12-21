@@ -112,6 +112,7 @@ test('real Controller loads Graph, survives reuse and releases both ports when t
     await expect(page.getByRole('heading', { name: 'workflow.yaml', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '运行配置', exact: true }).click();
     await page.getByLabel('运行名称').fill('real-controller');
+    await page.getByRole('radio', { name: '当前工作区调试' }).check();
     await confirmRun(page);
     await expect
       .poll(() => page.evaluate(() => window.executionBackend.listRuns()), { timeout: 20000 })
@@ -204,6 +205,7 @@ test('a home sample waits for confirmation and opens its real Controller run fro
     await page.getByRole('button', { name: /创建示例工作流/ }).click();
     await button('创建并编辑').click();
     await button('运行配置 · verify.yaml').click();
+    await page.getByRole('radio', { name: '当前工作区调试' }).check();
     await button('核对运行配置').click();
     expect(await page.evaluate(() => window.executionBackend.listRuns())).toEqual([]);
     await button('确认启动').click();

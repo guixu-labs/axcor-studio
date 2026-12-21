@@ -5,6 +5,7 @@
 | 何时查阅                   | 现有约定                                                         | 已确认的目标                                      |
 | -------------------------- | ---------------------------------------------------------------- | ------------------------------------------------- |
 | 工作流注册、改名、版本关联 | [版本来源](../workflow-version-management.md)                    | [0004 稳定身份](../adr/0004-workflow-identity.md) |
+| 运行和调试的默认行为       | [0007 默认隔离运行](../adr/0007-default-isolated-runs.md)        | [0006 执行输入](../adr/0006-execution-inputs.md)  |
 | 实验保存、检出、跨环境复跑 | [0002 延后创建分支](../adr/0002-defer-experiment-branches.md)    | [0006 执行输入](../adr/0006-execution-inputs.md)  |
 | 共享评分、原始证据权限     | [0001 评分快照](../adr/0001-share-experiment-score-snapshots.md) | 保持证据权限边界                                  |
 | 基线、历史实验、批量评测   | [0003 冻结个人基线](../adr/0003-freeze-baseline-score.md)        | [0005 实验组](../adr/0005-experiment-variants.md) |

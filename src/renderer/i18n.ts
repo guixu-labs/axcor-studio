@@ -450,6 +450,7 @@ export interface Messages {
     id: string;
     workflowVersion: string;
     versionCommitted: string;
+    inputSnapshot: string;
     versionDraft: string;
     versionUnverified: string;
     versionUnrecorded: string;
@@ -604,9 +605,9 @@ export const messages: Record<LocaleId, Messages> = {
       isolationBlocked: '无法启动隔离运行',
       isolationDirectory: '本次运行会在独立 Git 工作树中执行，相对路径从检出的项目目录解析。',
       isolationPaths: '绝对路径会原样使用，可能找不到文件，也可能访问原工作区或其他目录。',
-      isolationSource: '隔离运行从当前工作区的 HEAD 创建工作树。请先提交或暂存工作区改动。',
-      unsaved: '编辑器中有未保存的改动。请先保存，再提交或暂存改动后重试。',
-      uncommitted: '工作区有未提交的改动。请先提交，或使用 git stash -u 暂存改动后重试。',
+      isolationSource: '隔离运行以 HEAD 为基准，启动时纳入已核对路径的磁盘内容。',
+      unsaved: '编辑器中有未保存的改动。请先保存，再核对输入快照。',
+      uncommitted: '工作区有未提交的改动。请提交、运行 git stash -u 或选择「当前工作区调试」。',
       isolationLimit: '文件快照上限为 10,000 项和 128 MiB。',
       isolationGraph: 'Graph 的 work_dir 必须留空或设为 .，工作流文件必须在工作区内。',
       isolationOutput: '工作树中的改动可在运行产物中查看，应用不会自动合并回原工作区。',
@@ -685,6 +686,7 @@ export const messages: Record<LocaleId, Messages> = {
       id: '运行 ID',
       workflowVersion: '工作流版本',
       versionCommitted: 'Git 提交',
+      inputSnapshot: '输入快照',
       versionDraft: '未提交草稿',
       versionUnverified: '版本未验证',
       versionUnrecorded: '未记录',
@@ -1170,9 +1172,9 @@ export const messages: Record<LocaleId, Messages> = {
         'This run starts in a separate Git worktree. Relative paths resolve from the checked-out project directory.',
       isolationPaths:
         'Absolute paths remain literal. They can fail or reach the original workspace or another directory.',
-      isolationSource: 'Isolated runs use the current HEAD. Commit or stash workspace changes first.',
-      unsaved: 'Some edits are unsaved. Save them, then commit or stash your changes before retrying.',
-      uncommitted: 'The workspace has uncommitted changes. Commit them or run git stash -u before retrying.',
+      isolationSource: 'Isolated runs use HEAD plus the saved contents of reviewed paths.',
+      unsaved: 'Some edits are unsaved. Save them before reviewing the input snapshot.',
+      uncommitted: 'The workspace has uncommitted changes. Commit or stash them, or debug in the current workspace.',
       isolationLimit: 'File snapshots are limited to 10,000 entries and 128 MiB.',
       isolationGraph:
         'Leave the Graph work_dir empty or set it to a dot. Keep the workflow file inside the workspace.',
@@ -1255,6 +1257,7 @@ export const messages: Record<LocaleId, Messages> = {
       id: 'Run ID',
       workflowVersion: 'Workflow version',
       versionCommitted: 'Git commit',
+      inputSnapshot: 'Input snapshot',
       versionDraft: 'Uncommitted draft',
       versionUnverified: 'Unverified version',
       versionUnrecorded: 'Not recorded',

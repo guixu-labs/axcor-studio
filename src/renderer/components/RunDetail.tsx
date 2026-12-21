@@ -157,7 +157,7 @@ function RunVersion({ version, labels }: { version?: WorkflowVersion; labels: Me
   return (
     <>
       <div className="run-overview-version">
-        <dt>{labels.workflowVersion}</dt>
+        <dt>{version?.baseCommit && commit ? labels.inputSnapshot : labels.workflowVersion}</dt>
         <dd className="run-overview-version-value">
           {commit ? (
             <code title={commit}>{version?.tags?.join(', ') || commit.slice(0, 12)}</code>
