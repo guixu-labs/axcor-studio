@@ -1,3 +1,4 @@
+import { nodeRevision, planNodeRun } from './ideAgentRerun';
 import { display } from './ideAgentDisplay';
 import { InvalidWorkDirectory, parseExclusiveWorkflow } from '../executionBackend/runEvidence';
 import { SubmissionUnknown } from '../executionBackend/http';
@@ -10,7 +11,12 @@ import { GRAPH_WORKFLOW_FORMAT, type CreateRunInput } from '../shared/protocol';
 import type { Workspace } from '../shared/workspace';
 import type { AgentTool } from './ideAgentTurn';
 
-type Submit = (input: CreateRunInput, commit: string, valid: () => Promise<boolean>) => Promise<string>;
+type Submit = (
+  input: CreateRunInput,
+  commit: string,
+  valid: () => Promise<boolean>,
+  base?: string,
+) => Promise<string>;
 
 async function snapshot(root: string, workflow: string, digest: string) {
   const commit = await git(root, ['rev-parse', '--verify', 'HEAD^{commit}']).catch(() => '');
@@ -73,7 +79,7 @@ export function workflowStart(
       'Request Studio approval for an isolated local run of the active workflow. Only on explicit request.',
     parameters: {},
     effect: 'confirm',
-    async execute(_, signal) {
+    async execute({ node_id }, signal) {
       if (consumed) return { state: 'failed', error: 'denied' };
       consumed = true;
       if (workspace.kind !== 'local')
@@ -114,7 +120,21 @@ export function workflowStart(
           '工作空间有未提交的变更。请先提交或用 Git stash 收起变更，再重新请求启动。',
           'Commit or stash changes and check the working tree.',
         );
-      const { label, params, maxParallel } = start;
+      let plan: ReturnType<typeof planNodeRun> | undefined;
+      if (node_id !== undefined) {
+        try {
+          plan = planNodeRun(request.source ?? '', start.digest, node_id);
+        } catch {
+          return block(
+            '无法确定局部运行范围。请检查目标节点、依赖和回滚配置，动态子图或别名请使用完整运行。',
+            'Check the target, dependencies and rollback settings. Use a full run for subgraphs or aliases.',
+          );
+        }
+      }
+      const { params, maxParallel } = start;
+      const label = plan
+        ? (english ? 'Verify · ' : '验证 · ') + plan.scope.target + ' · ' + workflow.split('/').pop()
+        : start.label;
       const input: CreateRunInput = {
         workflowId: workflow,
         workspacePath: root,
@@ -140,7 +160,7 @@ export function workflowStart(
       const approved = await new Promise<boolean>(resolve => {
         answer = resolve;
         signal.addEventListener('abort', () => decide(token, false), { once: true });
-        emit({ type: 'review', token, root, workflow, commit, parameters });
+        emit({ type: 'review', token, root, workflow, commit, parameters, scope: plan?.scope });
       });
       if (signal.aborted || !current()) return 'cancelled';
       if (stale) return expired();
@@ -148,8 +168,11 @@ export function workflowStart(
       const valid = async () => (await check()) === commit && !stale && !signal.aborted && current();
       if (!(await valid())) return expired();
       try {
-        const runId = await submit(input, commit, valid);
-        emit({ type: 'receipt', workspaceId: workspace.id, runId });
+        const revision = plan ? await nodeRevision(root, workflow, commit, request.source!, plan.yaml) : commit;
+        if (plan && !(await valid())) return expired();
+        const runId = await submit(input, revision, valid, revision !== commit ? commit : undefined);
+        emit({ type: 'receipt', workspaceId: workspace.id, runId, nodeId: plan?.scope.target });
+        if (plan) return JSON.stringify({ accepted: runId, node_id: node_id, verification: 'pending' });
         return { accepted: runId };
       } catch (error) {
         if (error instanceof InvalidWorkDirectory)
@@ -169,8 +192,18 @@ export function workflowStart(
       }
     },
   };
+  const rerun: AgentTool = {
+    ...tool,
+    name: 'rerun_workflow_node',
+    parameters: { node_id: { type: 'string' } },
+    description:
+      'Only on explicit request, verify one node from the committed active Graph in a fresh isolated run. ' +
+      'Reruns all transitive prerequisites, no old outputs or downstream nodes. Requires approval. ' +
+      'Never fall back to a full run. Acceptance is pending, use verify_workflow_node to check the result.',
+  };
   return {
     tool,
+    rerun,
     decide,
     invalidate() {
       stale = true;

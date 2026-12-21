@@ -229,3 +229,99 @@ test('a home sample waits for confirmation and opens its real Controller run fro
     await app.close();
   }
 });
+
+test('Agent verifies a node with its upstream inputs in an isolated real Graph run', async () => {
+  const home = test.info().outputPath('home');
+  const workspace = path.join(home, 'workspace');
+  await mkdir(workspace, { recursive: true });
+  const source = `workflow: smoke
+nodes:
+  - id: prepare
+    task_type: bash
+    command: echo ready > input.txt
+  - id: verify
+    task_type: bash
+    command: grep ready input.txt
+    depends_on: [prepare]
+  - id: publish
+    task_type: bash
+    command: exit 1
+    depends_on: [verify]
+`;
+  await writeFile(path.join(workspace, 'test.yaml'), source);
+  const git = (...args: string[]) => execFileSync('git', ['-C', workspace, ...args], { encoding: 'utf8' }).trim();
+  git('init');
+  git('add', 'test.yaml');
+  git('-c', 'user.name=test', '-c', 'user.email=test@example.test', 'commit', '-m', 'test');
+  const head = git('rev-parse', 'HEAD');
+  const { api, hook } = await freePorts();
+  const app = await launch(home, 'node', api, hook);
+  let id = '';
+  let modelRequests = 0;
+  const model = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    modelRequests++;
+    const input = JSON.parse(body);
+    const last = input.messages.at(-1);
+    const name = input.tool_choice ? 'ping' : id ? 'verify_workflow_node' : 'rerun_workflow_node';
+    const args = input.tool_choice ? {} : id ? { node_id: 'verify', run_id: id } : { node_id: 'verify' };
+    const call = { index: 0, id: name, function: { name, arguments: JSON.stringify(args) } };
+    const reply = last.role === 'tool';
+    const delta = reply ? { content: 'done' } : { tool_calls: [call] };
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end(
+      'data: ' +
+        JSON.stringify({ choices: [{ delta, finish_reason: reply ? 'stop' : 'tool_calls' }] }) +
+        '\n\ndata: [DONE]\n\n',
+    );
+  });
+  try {
+    await new Promise<void>(resolve => model.listen(0, host, resolve));
+    const page = await workbenchPage(app);
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    await button('文件').click();
+    await page
+      .locator('.file-list')
+      .getByRole('button', { name: /test\.yaml/ })
+      .click();
+    await button('Agent').click();
+    await button('配置模型').click();
+    await page
+      .getByLabel('地址', { exact: true })
+      .fill('http://127.0.0.1:' + (model.address() as AddressInfo).port + '/v1');
+    await page.getByLabel('模型', { exact: true }).fill('fixture');
+    await button('测试并保存').click();
+    await expect(page.getByText('连接成功，已保存。')).toBeVisible();
+    await page.locator('.modal-close').click();
+    await page.getByLabel('询问 Agent').fill('重跑 verify');
+    await button('发送').click();
+    const review = page.locator('.start-review');
+    await expect(review).toContainText('prepare, verify');
+    await expect(review).toContainText('排除节点数 1');
+    expect(await page.evaluate(() => window.executionBackend.listRuns())).toEqual([]);
+    await button('确认重跑').click();
+    await expect(button('查看验证结果 · verify')).toBeVisible({ timeout: 15000 });
+    const runs = () => page.evaluate(() => window.executionBackend.listRuns());
+    await expect.poll(runs, { timeout: 20000 }).toEqual([expect.objectContaining({ status: 'completed' })]);
+    id = (await runs())[0].id;
+    const state = await page.evaluate(run => window.executionBackend.getRunGraph(run), id);
+    expect(state.nodes.map(n => n.id).sort()).toEqual(['prepare', 'verify']);
+    await expect(button('查看验证结果 · verify')).toBeEnabled();
+    const requests = modelRequests;
+    await button('查看验证结果 · verify').click();
+    await expect(page.getByRole('log', { name: 'Agent' })).toContainText('验证通过 · verify');
+    expect(modelRequests).toBe(requests);
+    await page.getByLabel('询问 Agent').fill('再核对一次 verify 节点结果');
+    await button('发送').click();
+    await expect(page.getByRole('button', { name: /验证通过 · verify/ })).toHaveCount(2);
+    expect(await runs()).toHaveLength(1);
+    expect(git('rev-parse', 'HEAD')).toBe(head);
+    expect(git('status', '--porcelain')).toBe('');
+    expect(await readFile(path.join(workspace, 'test.yaml'), 'utf8')).toBe(source);
+    await expect.poll(() => git('worktree', 'list')).not.toContain('axcor-run-evidence');
+  } finally {
+    model.close();
+    await app.close();
+  }
+});

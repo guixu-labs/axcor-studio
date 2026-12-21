@@ -1,3 +1,4 @@
+import type { NodeVerification } from '../shared/ideAgent';
 import { mapEvent, type BackendEventPage, type BackendRun } from '../executionBackend/api';
 import { backendRequest } from '../executionBackend/http';
 import { eventPayloadRecord as record } from '../shared/run';
@@ -42,7 +43,27 @@ export async function diagnose(run: BackendRun, input: Record<string, string>, c
     return diagnosticRows(meta, 'nodes', nodes);
   }
   const { node_id, attempt, offset } = input;
-  if (!graph.nodes.some(n => n.id === node_id)) return 'Node not found in run';
+  const target = graph.nodes.find(n => n.id === node_id);
+  if (!target) return 'Node not found in run';
+  if (attempt === undefined) {
+    const verification: NodeVerification['verification'] =
+      target.status === 'failed'
+        ? 'failed'
+        : run.status === 'completed' && target.status === 'passed'
+          ? 'passed'
+          : ['pending', 'running', 'paused'].includes(run.status)
+            ? 'pending'
+            : 'inconclusive';
+    return {
+      verification,
+      run_id: run.run_id,
+      node_id: display(node_id).slice(0, 120),
+      run_status: run.status,
+      node_status: display(target.status).slice(0, 64),
+      attempts: target.attempts,
+      elapsed: target.elapsed,
+    };
+  }
   if (!/^(all|\d{1,6})$/.test(attempt) || !/^\d{1,6}$/.test(offset)) return 'Invalid attempt or offset';
   const sessions = new Map(graph.sessions);
   const rows: object[] = [];

@@ -24,6 +24,7 @@ export function runQueries(workspace: Workspace, evidence: Evidence, previous: s
     getWorkflowRun(workspace, evidence, displayed),
     getWorkflowRun(workspace, evidence, displayed, 'get_workflow_nodes'),
     getWorkflowRun(workspace, evidence, displayed, 'get_node_logs'),
+    getWorkflowRun(workspace, evidence, displayed, 'verify_workflow_node'),
   ];
 }
 function requireConnection(workspace: Workspace) {
@@ -90,17 +91,21 @@ export function getWorkflowRun(
   workspace: Workspace,
   evidence: Evidence,
   displayedRunIds: string[] = [],
-  name: 'get_workflow_run' | 'get_workflow_nodes' | 'get_node_logs' = 'get_workflow_run',
+  name: 'get_workflow_run' | 'get_workflow_nodes' | 'get_node_logs' | 'verify_workflow_node' = 'get_workflow_run',
 ): AgentTool {
   const missing = name === 'get_workflow_run' ? [] : 'Run not found in workspace';
   const parameters: AgentTool['parameters'] = { run_id: { type: 'string' } };
   const descriptions = {
+    verify_workflow_node:
+      'Check node_id in one run. Only passed confirms this node, not downstream or other runs. ' +
+      'Use get_node_logs for failures. Never resubmit the run to check its result.',
     get_workflow_run: 'Read current workflow status.',
     get_workflow_nodes: 'Inspect executed Graph nodes, failures, attempts and elapsed time.',
     get_node_logs:
       'Read filtered Graph events for node_id, newest first. attempt="all" or explicit number ' +
       '(excludes untagged events). offset="0" initially, then skip returned matches. partial means scan incomplete.',
   };
+  if (name === 'verify_workflow_node') parameters.node_id = { type: 'string' };
   if (name === 'get_node_logs')
     for (const key of ['node_id', 'attempt', 'offset']) parameters[key] = { type: 'string' };
   return {

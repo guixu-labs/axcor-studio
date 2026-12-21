@@ -21,6 +21,7 @@ interface Turn {
   stream(messages: unknown[], tools: unknown[], signal: AbortSignal): AsyncIterable<AgentChunk>;
   tools: AgentTool[];
   start?: AgentTool;
+  rerun?: AgentTool;
   file?: AgentTool;
   signal: AbortSignal;
   emit(event: AgentEvent): void;
@@ -31,7 +32,8 @@ async function executeTool(call: Call, turn: Turn): Promise<ToolOutcome> {
   const tool = tools.find(item => item.name === call.name);
   const failure = (error: ToolFailure) => ({ state: 'failed' as const, error });
   if (!tool) return failure('unknown');
-  if ((tool.effect !== 'read' && turn.start !== tool && turn.file !== tool) || !current()) return failure('denied');
+  if ((tool.effect !== 'read' && ![turn.start, turn.file, turn.rerun].includes(tool)) || !current())
+    return failure('denied');
   let input;
   try {
     input = JSON.parse(call.arguments);
@@ -70,7 +72,12 @@ export async function runAgentTurn(prompt: string, turn: Turn) {
       loop(prompt, {
         ...turn,
         signal,
-        tools: [...turn.tools, ...(turn.start ? [turn.start] : []), ...(turn.file ? [turn.file] : [])],
+        tools: [
+          ...turn.tools,
+          ...(turn.start ? [turn.start] : []),
+          ...(turn.rerun ? [turn.rerun] : []),
+          ...(turn.file ? [turn.file] : []),
+        ],
       }),
     ]);
   } finally {

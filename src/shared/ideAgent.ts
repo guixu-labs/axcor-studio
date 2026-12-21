@@ -16,6 +16,7 @@ export type StartReview = {
   workflow: string;
   commit: string;
   parameters: string;
+  scope?: { target: string; included: string[]; excluded: number };
 };
 export type AgentRequest = {
   start?: StartOptions;
@@ -29,6 +30,7 @@ export type AgentRequest = {
 };
 export type TurnStatus = AgentFailure | 'done' | 'cancelled' | 'limit' | 'busy' | 'duplicate' | 'truncated';
 export interface AgentSettingsBridge {
+  verifyNode(workspaceId: string, runId: string, nodeId: string): Promise<NodeVerification>;
   decide(id: string, token: string, approved: boolean): Promise<void>;
   invalidate(id: string): Promise<void>;
   send(request: AgentRequest): Promise<TurnStatus>;
@@ -38,7 +40,16 @@ export interface AgentSettingsBridge {
   revealKey(endpoint: string): Promise<string>;
   testAndSave(draft: AgentDraft): Promise<AgentSettings | AgentFailure>;
 }
-export type ToolValue = string | AgentRun[] | { accepted: string };
+export type NodeVerification = {
+  verification: 'passed' | 'failed' | 'pending' | 'inconclusive';
+  run_id: string;
+  node_id: string;
+  run_status: string;
+  node_status: string;
+  attempts: number;
+  elapsed?: string;
+};
+export type ToolValue = NodeVerification | string | AgentRun[] | { accepted: string };
 export type ToolFailure = 'failed' | 'denied' | 'unknown' | 'invalid';
 export type ToolError = { state: 'failed'; error: ToolFailure; message?: string; action?: 'changes' };
 export type ToolOutcome = { state: 'done'; result: ToolValue } | ToolError;
@@ -63,7 +74,7 @@ export type AgentEvent =
   | FileReview
   | PatchReview
   | StartReview
-  | { type: 'receipt'; workspaceId: string; runId?: string }
+  | { type: 'receipt'; workspaceId: string; runId?: string; nodeId?: string }
   | { type: 'text'; text: string }
   | ({ type: 'tool'; id: string; name: string } & ({ state: 'running' } | ToolOutcome));
 
