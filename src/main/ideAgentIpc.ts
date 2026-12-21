@@ -1,3 +1,5 @@
+import { workflowPatch } from './ideAgentPatch';
+import type { PatchReview } from '../shared/ideAgent';
 import { workflowQueries } from './ideAgentWorkflow';
 import { runQueries } from './ideAgentRuns';
 import type { WorkspaceManager } from '../workspaceManager';
@@ -109,6 +111,10 @@ export function registerAgent(
     owner.once('destroyed', cancel);
     owner.once('did-start-loading', cancel);
     try {
+      let patch: PatchReview | undefined;
+      const proposal = workflowPatch(request, value => {
+        patch = value;
+      });
       const next = await runAgentTurn(prompt, {
         history: histories.get(target.id),
         context: {
@@ -118,13 +124,14 @@ export function registerAgent(
         },
         signal: controller.signal,
         current,
-        tools: [...runQueries(target, evidence, request.displayedRunIds), ...workflowQueries(request)],
+        tools: [...runQueries(target, evidence, request.displayedRunIds), ...workflowQueries(request), proposal],
         stream: agentModel.stream,
         emit,
         start: start.tool,
       });
       if (!current()) return 'cancelled';
       histories.set(target.id, next);
+      if (patch) emit(patch);
       // The invoke reply may overtake the last streamed events. Mark their end on the same IPC channel.
       owner.send('ide-agent:drained', id);
       return 'done';

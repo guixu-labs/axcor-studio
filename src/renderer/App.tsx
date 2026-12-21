@@ -63,7 +63,7 @@ import {
 } from './components/WorkspaceVersionsPanel';
 import { GitCommitChanges } from './components/GitCommitChanges';
 import { WorkspaceExplorer } from './components/WorkspaceExplorer';
-import { EditorPanes } from './components/MonacoEditor';
+import { EditorPanes, type ApplyDraft } from './components/MonacoEditor';
 import { editorLanguage } from './components/editorLanguage';
 import { WorkspaceFileDialog } from './components/WorkspaceFileDialog';
 import { RunDetail } from './components/RunDetail';
@@ -403,6 +403,7 @@ export default function App(): JSX.Element {
   }
   const parsedMaxParallel = Number.parseInt(maxParallel, 10);
 
+  const applyDraft = useRef<ApplyDraft>();
   const chat = useAgentChat(
     workspace,
     editor,
@@ -417,6 +418,13 @@ export default function App(): JSX.Element {
       maxParallel: parsedMaxParallel >= 1 ? parsedMaxParallel : undefined,
     },
     runtime,
+    (file, before, after) =>
+      !checkingOut &&
+      !changingWorkspace.current &&
+      !configuring &&
+      activeTab?.kind === 'file' &&
+      activeTab.resource === file &&
+      !!applyDraft.current?.(file, before, after),
   );
   const reviewerModel = Array.isArray(reviewerModels)
     ? reviewerModels.find(option => option.providerIndex === sessionOptions.reviewer_provider_index)
@@ -2280,6 +2288,7 @@ export default function App(): JSX.Element {
               aria-label={fileName(file)}
             >
               <EditorPanes
+                applyDraft={applyDraft}
                 activeFile={file}
                 openFiles={contentTabs.filter(tab => tab.kind === 'file').map(tab => tab.resource)}
                 contents={contents}

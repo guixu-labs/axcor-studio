@@ -42,7 +42,15 @@ export type ToolValue = string | AgentRun[] | { accepted: string };
 export type ToolFailure = 'failed' | 'denied' | 'unknown' | 'invalid';
 export type ToolError = { state: 'failed'; error: ToolFailure; message?: string; action?: 'changes' };
 export type ToolOutcome = { state: 'done'; result: ToolValue } | ToolError;
+export type PatchReview = {
+  type: 'patch';
+  workflow: string;
+  next: string;
+  diff: string;
+  actions: { op: 'add' | 'update' | 'remove'; id: string; added: string[]; removed: string[] }[];
+};
 export type AgentEvent =
+  | PatchReview
   | StartReview
   | { type: 'receipt'; workspaceId: string; runId?: string }
   | { type: 'text'; text: string }
