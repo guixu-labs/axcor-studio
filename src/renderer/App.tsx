@@ -60,6 +60,7 @@ import {
   type VersionSection,
   type VersionSummary,
 } from './components/WorkspaceVersionsPanel';
+import { GitCommitChanges } from './components/GitCommitChanges';
 import { WorkspaceExplorer } from './components/WorkspaceExplorer';
 import { EditorPanes } from './components/MonacoEditor';
 import { editorLanguage } from './components/editorLanguage';
@@ -277,6 +278,7 @@ export default function App(): JSX.Element {
     closeContentTab(tab);
   };
   const [wideNav, setWideNav] = useState(true);
+  const [gitWidth, setGitWidth] = useState(300);
   const [explorerWidth, setExplorerWidth] = useState(220);
   const [layout, setLayout] = useState(() => loadWorkbenchState('workbench.layout', createWorkbenchLayout()));
   const [versionSection, setVersionSection] = useState<VersionSection>('changes');
@@ -1508,7 +1510,8 @@ export default function App(): JSX.Element {
           ? activeNavigation
           : undefined;
   const sidebarEntry = navigationSchema.find(entry => entry.id === activeNavigation);
-  const gitPage = showSidebar && activeNavigation === 'versions' && versionSection === 'changes';
+  const gitPanel = showSidebar && activeNavigation === 'versions';
+  const gitPage = gitPanel && versionSection === 'changes';
   const showPanel = showSidebar && activeNavigation !== 'runs';
   const workspaceMenu = useRef<HTMLDivElement>(null);
   const [previousLocal, setPreviousLocal] = useState<string>();
@@ -1780,10 +1783,54 @@ export default function App(): JSX.Element {
             });
           }}
           openExperiment={openTeamExperiment}
+          pull={(remote, branch, head) =>
+            withSavedWorkspace(async target => {
+              await window.workbench.pullWorkspaceBranch(target.id, remote, branch, head);
+              const scope = generation.current;
+              await refreshRemoteDirectories(target, scope, [...workspaceDirectories.current.keys()]);
+              if (scope !== generation.current) return;
+              await Promise.all(
+                Object.keys(contents).map(async path => {
+                  try {
+                    await readFile(target, path, scope, true);
+                  } catch (error) {
+                    if (scope !== generation.current) return;
+                    if (!errorMessage(error).includes('ENOENT')) reportError(error);
+                    delete versions.current[path];
+                    setContents(previous => {
+                      const next = { ...previous };
+                      delete next[path];
+                      return next;
+                    });
+                    setSavedContents(previous => {
+                      const next = { ...previous };
+                      delete next[path];
+                      return next;
+                    });
+                    setContentTabs(previous => previous.filter(tab => tab.kind !== 'file' || tab.resource !== path));
+                    if (file === path) {
+                      setFile('');
+                      if (activeTab?.kind === 'file') setActiveTabKey(undefined);
+                    }
+                  }
+                }),
+              );
+            })
+          }
           checkout={checkoutToEditor}
+          applyChange={(change, prefix) =>
+            withSavedWorkspace(async target => {
+              await window.workbench.applyGitChange(target.id, change);
+              const path = change.path.slice(prefix?.length ?? 0);
+              if (change.discard && Object.hasOwn(contents, path))
+                await readFile(target, path, generation.current, true);
+            })
+          }
           stage={() => withSavedWorkspace(target => window.workbench.stageWorkspaceChanges(target.id))}
-          commit={(message, branch, tag) =>
-            withSavedWorkspace(target => window.workbench.commitWorkspaceVersion(target.id, message, branch, tag))
+          commit={(message, branch, tag, snapshot) =>
+            withSavedWorkspace(target =>
+              window.workbench.commitWorkspaceVersion(target.id, message, branch, tag, snapshot),
+            )
           }
         />
       ),
@@ -1799,7 +1846,7 @@ export default function App(): JSX.Element {
       data-theme={selectedTheme.id}
       data-wide-nav={wideNav}
       data-agent={agentOpen}
-      style={{ '--ui-ratio': typography.interfaceSize / 12 } as React.CSSProperties}
+      style={{ '--ui-ratio': typography.interfaceSize / 12, '--git-width': gitWidth + 'px' } as React.CSSProperties}
       onKeyDownCapture={event => {
         if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's')
           return;
@@ -1899,7 +1946,11 @@ export default function App(): JSX.Element {
         className="left-workbench"
         data-git-page={gitPage}
         data-sidebar-open={showSidebar}
-        style={showPanel ? { gridTemplateColumns: `var(--rail-width) ${explorerWidth}px 4px` } : undefined}
+        style={
+          showPanel
+            ? { gridTemplateColumns: `var(--rail-width) ${gitPanel ? 'var(--git-width)' : explorerWidth + 'px'} 4px` }
+            : undefined
+        }
       >
         <NavigationRail
           active={activeRail}
@@ -1934,7 +1985,10 @@ export default function App(): JSX.Element {
         {showPanel && !gitPage && (
           <ResizeHandle
             direction="horizontal"
-            onResize={delta => setExplorerWidth(Math.max(180, Math.min(360, explorerWidth + delta)))}
+            onResize={delta => {
+              if (gitPanel) setGitWidth(Math.max(260, Math.min(360, gitWidth + delta)));
+              else setExplorerWidth(Math.max(180, Math.min(360, explorerWidth + delta)));
+            }}
           />
         )}
       </div>
@@ -2389,6 +2443,14 @@ export default function App(): JSX.Element {
                         </>
                       )}
                     </dl>
+                    {workspace?.kind === 'local' && version.commit && (
+                      <GitCommitChanges
+                        key={workspace.id + version.commit}
+                        id={workspace.id}
+                        commit={version.commit}
+                        messages={t}
+                      />
+                    )}
                   </article>
                 </section>
               );

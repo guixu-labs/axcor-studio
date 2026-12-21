@@ -415,13 +415,13 @@ test.describe('execution runs', () => {
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
     await expect(entries).toHaveCount(4);
     await window.getByRole('button', { name: '文件', exact: true }).click();
-    for (const name of ['Git', '实验', '首页', '文件']) {
+    for (const name of ['版本', '实验', '首页', '文件']) {
       await expect(label).toBeVisible();
       await rail.getByRole('button', { name, exact: true }).click();
     }
     await expect(label).toBeVisible();
     await toggle.click();
-    for (const name of ['首页', '工作流', 'Git', '实验', '文件']) {
+    for (const name of ['首页', '工作流', '版本', '实验', '文件']) {
       await rail.getByRole('button', { name, exact: true }).click();
       await expect(label).toBeHidden();
     }
@@ -435,7 +435,7 @@ test.describe('execution runs', () => {
     await expect(entries).toHaveText(order);
     await window.keyboard.press('Escape');
     await expect(entries).toHaveCount(0);
-    await window.getByRole('button', { name: 'Git', exact: true }).click();
+    await window.getByRole('button', { name: '版本', exact: true }).click();
     await expect(window.locator('.run-detail')).toBeHidden();
     await recent.click();
     await window.getByRole('option', { name: /workflow\.md/ }).click();

@@ -83,7 +83,7 @@ export function NavigationRail({
       <small>{english ? 'Develop' : '开发'}</small>
       {item(english ? 'Workflows' : '工作流', <TreeStructure />, workflows, openWorkflows)}
       {destination('workbench', files)}
-      {destination('versions', 'Git')}
+      {destination('versions')}
       <small>{english ? 'Execute' : '执行'}</small>
       {destination('runs')}
       {item(historyLabel, <PlayCircle />, historyOpen || (active === 'runs' && !!selectedRunId), showAll)}

@@ -1,3 +1,4 @@
+import { commitFiles, commitDiff, previewGitChange, applyGitChange } from './gitChanges';
 import { projectIdentity as localProjectIdentity } from './experimentProject';
 import type { RemoteWorkflowTransfer } from './observability/workflowImport';
 import { getFetchedSharedExperiment, listSharedExperiments, readSharedExperimentFile } from './sharedExperiments';
@@ -13,6 +14,8 @@ import {
   DEFAULT_REMOTE_INSIGHT_PORT,
   type RemoteWorkspaceConfig,
   type SshHostEntry,
+  type GitChangeRequest,
+  type GitSelection,
   type Workspace,
   type WorkspaceCommitResult,
   type WorkspaceFile,
@@ -43,6 +46,7 @@ import {
   fetchProjectGitRemote,
   initWorkspaceGit,
   listWorkspaceVersions,
+  pullWorkspaceBranch,
   pushProjectGitRef,
   stageWorkspaceChanges,
   tagsForCommit,
@@ -484,6 +488,35 @@ export class WorkspaceManager {
         } else await initWorkspaceGit(workspace.root);
       });
     });
+    const localRoot = (id: string) => {
+      const workspace = this.assertCurrent(id);
+      if (workspace.kind !== 'local') throw new Error('Select a local workspace.');
+      return workspace.root;
+    };
+    ipcMain.handle('workspace:commit-files', (event, id: string, sha: string) => {
+      guard(event);
+      return commitFiles(localRoot(id), sha);
+    });
+    ipcMain.handle('workspace:commit-diff', (event, id: string, sha: string, file: string) => {
+      guard(event);
+      return commitDiff(localRoot(id), sha, file);
+    });
+    ipcMain.handle('workspace:git-preview', async (event, id: string, selection: GitSelection) => {
+      guard(event);
+      const workspace = this.assertCurrent(id);
+      if (workspace.kind !== 'local') throw new Error('Select a local workspace.');
+      const result = await previewGitChange(workspace.root, selection);
+      this.assertCurrent(id);
+      return result;
+    });
+    ipcMain.handle('workspace:git-change', (event, id: string, change: GitChangeRequest) => {
+      guard(event);
+      return this.change(async () => {
+        const workspace = this.assertCurrent(id);
+        if (workspace.kind !== 'local') throw new Error('Select a local workspace.');
+        await applyGitChange(workspace.root, change);
+      });
+    });
     ipcMain.handle('workspace:stage-changes', (event, id: string) => {
       guard(event);
       return this.change(async () => {
@@ -494,13 +527,13 @@ export class WorkspaceManager {
     });
     ipcMain.handle(
       'workspace:commit-version',
-      (event, id: string, message: string, branch?: string, tag?: string) => {
+      (event, id: string, message: string, branch?: string, tag?: string, snapshot?: string) => {
         guard(event);
         return this.change(async () => {
           const workspace = this.assertCurrent(id);
           if (workspace.kind === 'ssh')
             return this.remote<WorkspaceCommitResult>(id, 'commit-version', { message, branch, tag });
-          return commitWorkspaceVersion(workspace.root, message, branch, tag);
+          return commitWorkspaceVersion(workspace.root, message, branch, tag, snapshot);
         });
       },
     );
@@ -535,14 +568,25 @@ export class WorkspaceManager {
         await fetchProjectGitRemote(workspace.kind === 'ssh' ? this.remoteEvidence().git : workspace.root, remote);
       });
     });
-    ipcMain.handle('workspace:push-version', (event, id: string, remote: string, kind: string, name: string) => {
+    ipcMain.handle('workspace:pull-branch', (event, id: string, remote: string, branch: string, head: string) => {
       guard(event);
       return this.change(async () => {
         const workspace = this.assertCurrent(id);
-        if (workspace.kind !== 'local') throw new Error('Git remote sync requires a local project clone.');
-        await pushProjectGitRef(workspace.root, remote, kind, name);
+        if (workspace.kind !== 'local') throw new Error('Select a local workspace.');
+        await pullWorkspaceBranch(workspace.root, remote, branch, head);
       });
     });
+    ipcMain.handle(
+      'workspace:push-version',
+      (event, id: string, remote: string, kind: string, name: string, expected?: string) => {
+        guard(event);
+        return this.change(async () => {
+          const workspace = this.assertCurrent(id);
+          if (workspace.kind !== 'local') throw new Error('Git remote sync requires a local project clone.');
+          await pushProjectGitRef(workspace.root, remote, kind, name, expected);
+        });
+      },
+    );
     ipcMain.handle(
       'workspace:checkout-version',
       (event, id: string, kind: string, name: string, remote?: string, expectedCommit?: string) => {
@@ -550,7 +594,7 @@ export class WorkspaceManager {
         return this.change(async () => {
           const workspace = this.assertCurrent(id);
           let experimentCommit: string | undefined;
-          if (kind === 'remote-commit' && workspace.kind !== 'local') {
+          if ((kind === 'remote-commit' || kind === 'new-branch') && workspace.kind !== 'local') {
             throw new Error('Git remote sync requires a local project clone.');
           }
           if (kind === 'local-experiment') {

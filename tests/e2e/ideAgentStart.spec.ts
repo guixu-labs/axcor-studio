@@ -222,7 +222,7 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await expect.poll(() => git('worktree', 'list').toString()).not.toContain('axcor-run-evidence');
     expect(posts).toHaveLength(2);
     async function checkout(name: string) {
-      await button('Git').click();
+      await button('版本').click();
       await button('版本历史').click();
       await page.getByRole('radio', { name, exact: true }).check();
       await button('检出到编辑区').click();

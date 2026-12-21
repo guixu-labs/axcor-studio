@@ -367,7 +367,7 @@ test('offers isolated setup without starting a run and retries a failed experime
     await git(workspace, ['remote', 'add', 'origin', remote]);
     await page.getByRole('tab', { name: '实验列表' }).click();
     await expect(fetch).toBeEnabled();
-    await expect(page.getByText('请先在「Git」中创建首次提交。')).toBeVisible();
+    await expect(page.getByText('请先在「版本」中创建首次提交。')).toBeVisible();
     await fetch.click();
     const failure = page.getByRole('dialog', { name: '操作失败' });
     await expect(failure).toContainText('team.git');

@@ -55,7 +55,7 @@ test('Agent scopes active files, pending turns and follow-ups to the selected Gi
       await button('发送').click();
     }
     async function checkout(name: string) {
-      await button('Git').click();
+      await button('版本').click();
       await button('版本历史').click();
       await page.getByRole('radio', { name, exact: true }).check();
       await button('检出到编辑区').click();

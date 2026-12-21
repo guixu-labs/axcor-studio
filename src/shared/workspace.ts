@@ -53,6 +53,7 @@ export interface WorkspaceFileChange {
 }
 
 export type WorkspaceVersionKind =
+  | 'new-branch'
   | 'branch'
   | 'tag'
   | 'commit'
@@ -68,15 +69,37 @@ export interface FetchedProjectGitRef {
   commit: string;
 }
 
+export interface GitSelection {
+  path: string;
+  staged: boolean;
+}
+
+export type GitChangeRequest = GitSelection &
+  ({ hunk?: undefined; discard?: never } | { hunk: number; fingerprint: string; discard?: boolean });
+
+export interface GitPreview {
+  hunks: string[];
+  fingerprint: string;
+  partial: boolean;
+}
+
 export interface WorkspaceVersions {
   projectIdentity?: string;
   commit: string | null;
   branch?: string;
   refs: Array<{ kind: 'branch' | 'tag'; name: string; commit?: string }>;
-  remotes?: Array<{ name: string; refs: FetchedProjectGitRef[] }>;
+  remotes?: Array<{ name: string; refs: FetchedProjectGitRef[]; ahead?: number; behind?: number }>;
   commits: Array<{ commit: string; subject: string; committedAt?: string }>;
   workspacePrefix?: string;
-  changes: Array<{ path: string; staged: boolean; unstaged: boolean; inWorkspace: boolean }>;
+  stagedSnapshot?: string;
+  changes: Array<{
+    path: string;
+    status?: string;
+    conflict?: boolean;
+    staged: boolean;
+    unstaged: boolean;
+    inWorkspace: boolean;
+  }>;
 }
 
 export interface WorkspaceCommitResult {
@@ -114,8 +137,15 @@ export interface WorkspaceBridge {
   ): Promise<string | undefined>;
   listVersions(id: string, identifyProject?: boolean): Promise<WorkspaceVersions | null>;
   initWorkspaceGit(id: string): Promise<void>;
+  pullWorkspaceBranch(id: string, remote: string, branch: string, head: string): Promise<void>;
   fetchWorkspaceVersions(id: string, remote: string): Promise<void>;
-  pushWorkspaceVersion(id: string, remote: string, kind: 'branch' | 'tag', name: string): Promise<void>;
+  pushWorkspaceVersion(
+    id: string,
+    remote: string,
+    kind: 'branch' | 'tag',
+    name: string,
+    expected?: string,
+  ): Promise<void>;
   checkoutVersion(
     id: string,
     kind: WorkspaceVersionKind,
@@ -123,8 +153,18 @@ export interface WorkspaceBridge {
     remote?: string,
     expectedCommit?: string,
   ): Promise<Workspace>;
+  commitFiles(id: string, commit: string): Promise<string[]>;
+  commitDiff(id: string, commit: string, file: string): Promise<string[] | null>;
+  previewGitChange(id: string, selection: GitSelection): Promise<GitPreview | null>;
+  applyGitChange(id: string, change: GitChangeRequest): Promise<void>;
   stageWorkspaceChanges(id: string): Promise<void>;
-  commitWorkspaceVersion(id: string, message: string, branch?: string, tag?: string): Promise<WorkspaceCommitResult>;
+  commitWorkspaceVersion(
+    id: string,
+    message: string,
+    branch?: string,
+    tag?: string,
+    snapshot?: string,
+  ): Promise<WorkspaceCommitResult>;
   listSshHosts(): Promise<string[]>;
   listDockerContainers(target: { host: string; sshPort?: number }, password?: string): Promise<DockerContainer[]>;
   saveSshHost(entry: SshHostEntry): Promise<string>;

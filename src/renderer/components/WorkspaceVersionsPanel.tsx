@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type {
+  GitChangeRequest,
   Workspace,
   WorkspaceCommitResult,
   WorkspaceVersionKind,
@@ -9,6 +10,8 @@ import type { SharedExperiment } from '../../shared/sharedExperiment';
 import type { Messages } from '../i18n';
 import { SharedExperimentsSection } from './SharedExperimentPanel';
 import { useReportError } from './WorkbenchErrorDialog';
+import { GitBranchActions } from './GitBranchActions';
+import { GitChanges } from './GitChanges';
 import { SidebarSection } from './SidebarFrame';
 
 const SHORT_COMMIT_LENGTH = 12;
@@ -32,8 +35,10 @@ interface Props {
   changesRequest?: number;
   workspace?: Workspace;
   checkout: (kind: WorkspaceVersionKind, name: string, remote?: string, expectedCommit?: string) => Promise<void>;
+  pull: (remote: string, branch: string, head: string) => Promise<void>;
+  applyChange: (change: GitChangeRequest, prefix?: string) => Promise<void>;
   stage: () => Promise<void>;
-  commit: (message: string, branch?: string, tag?: string) => Promise<WorkspaceCommitResult>;
+  commit: (message: string, branch?: string, tag?: string, snapshot?: string) => Promise<WorkspaceCommitResult>;
   messages: Messages['versionPage'];
   experimentMessages: Messages;
   checkingOut: boolean;
@@ -49,6 +54,8 @@ export function WorkspaceVersionsPanel({
   changesRequest,
   workspace,
   checkout,
+  pull,
+  applyChange,
   stage,
   commit,
   messages,
@@ -68,8 +75,8 @@ export function WorkspaceVersionsPanel({
   const [selected, setSelected] = useState('');
   const [remoteCommit, setRemoteCommit] = useState('');
   const [selectedRemote, setSelectedRemote] = useState('');
-  const [syncOperation, setSyncOperation] = useState<'fetch' | 'push'>();
-  const [syncResult, setSyncResult] = useState<'fetch' | 'push'>();
+  const [syncOperation, setSyncOperation] = useState<'fetch' | 'push' | 'pull'>();
+  const [syncResult, setSyncResult] = useState<'fetch' | 'push' | 'pull'>();
   const [pending, setPending] = useState(false);
   const [commitMessage, setCommitMessage] = useState('');
   const [commitBranch, setCommitBranch] = useState('');
@@ -98,6 +105,16 @@ export function WorkspaceVersionsPanel({
       current = false;
     };
   }, [workspace, refresh, reportError]);
+
+  useEffect(() => {
+    if (workspace?.kind !== 'local' || section !== 'changes' || loading || pending || checkingOut || syncOperation)
+      return;
+    const refreshLocal = () => {
+      if (!document.querySelector('dialog[open]')) setRefresh(n => n + 1);
+    };
+    window.addEventListener('focus', refreshLocal);
+    return () => window.removeEventListener('focus', refreshLocal);
+  }, [workspace, section, loading, pending, checkingOut, syncOperation]);
 
   const tagsByCommit = new Map<string, string[]>();
   for (const ref of versions?.refs ?? []) {
@@ -153,6 +170,19 @@ export function WorkspaceVersionsPanel({
     if (item.kind === 'commit') return item.subject || item.name.slice(0, SHORT_COMMIT_LENGTH);
     return item.name;
   };
+  const showCommit = (commit: string) => {
+    const subject = versions?.commits.find(item => item.commit === commit)?.subject;
+    setSelected('commit:' + commit);
+    setSection('history');
+    openVersion({
+      kind: 'commit',
+      name: commit,
+      commit,
+      subject,
+      label: subject || commit.slice(0, SHORT_COMMIT_LENGTH),
+      source: messages.commits,
+    });
+  };
   const selectedGroup = rows.find(row => row.items.some(item => item.kind + ':' + item.name === selected));
   const checkoutTarget = selectedGroup?.items.find(item => item.kind + ':' + item.name === selected);
   const currentBranchSelected = checkoutTarget?.kind === 'branch' && checkoutTarget.name === versions?.branch;
@@ -192,7 +222,8 @@ export function WorkspaceVersionsPanel({
   };
   const hasStaged = versions?.changes.some(change => change.staged);
   const hasUnstaged = versions?.changes.some(change => change.unstaged && change.inWorkspace);
-  const canSubmit = !disabled && hasStaged;
+  const conflicted = versions?.changes.some(c => c.conflict);
+  const canSubmit = !disabled && hasStaged && !conflicted;
   const missingFields = {
     message: !commitMessage.trim(),
     branch: !versions?.branch && !commitBranch.trim(),
@@ -222,14 +253,31 @@ export function WorkspaceVersionsPanel({
       setPending(false);
     }
   };
-  const sync = async (operation: 'fetch' | 'push', run: () => Promise<void>): Promise<void> => {
+  const quickCommit = () => {
+    if (!canSubmit) return;
+    if (!versions?.branch || createTag || versions.changes.some(c => c.staged && !c.inWorkspace)) {
+      saveDialog.current?.showModal();
+    } else if (missingFields.message) {
+      reportError(messages.commitMessageRequired);
+    } else {
+      void writeGit(() => commit(commitMessage, undefined, undefined, versions.stagedSnapshot), true);
+    }
+  };
+  const sync = async (operation: 'fetch' | 'push' | 'pull', run: () => Promise<void>): Promise<void> => {
     setSyncOperation(operation);
     setSyncResult(undefined);
     try {
       await run();
       setSyncResult(operation);
     } catch (error) {
-      reportError(error, operation === 'fetch' ? messages.fetchRemoteFailed : messages.pushVersionFailed);
+      reportError(
+        error,
+        operation === 'pull'
+          ? messages.pull
+          : operation === 'fetch'
+            ? messages.fetchRemoteFailed
+            : messages.pushVersionFailed,
+      );
     } finally {
       setRefresh(value => value + 1);
       setSyncOperation(undefined);
@@ -240,19 +288,19 @@ export function WorkspaceVersionsPanel({
     const timer = window.setTimeout(() => setSyncResult(undefined), 4000);
     return () => window.clearTimeout(timer);
   }, [syncResult]);
-  const syncStatus = (operation: 'fetch' | 'push'): JSX.Element | undefined => {
+  const syncStatus = (operation: 'fetch' | 'push' | 'pull'): JSX.Element | undefined => {
     const fetching = operation === 'fetch';
     if (syncOperation === operation) {
       return (
         <p className="sidebar-notice" role="status">
-          {fetching ? messages.fetchingRemote : messages.pushingVersion}
+          {operation === 'pull' ? messages.pull + '…' : fetching ? messages.fetchingRemote : messages.pushingVersion}
         </p>
       );
     }
     if (syncResult !== operation) return undefined;
     return (
       <p className="sidebar-notice" role="status">
-        {fetching ? messages.fetchedRemote : messages.pushedVersion}
+        {operation === 'pull' ? messages.pulled : fetching ? messages.fetchedRemote : messages.pushedVersion}
       </p>
     );
   };
@@ -264,10 +312,10 @@ export function WorkspaceVersionsPanel({
   return (
     <div
       className="versions-content"
-
+      data-review={workspace?.kind === 'local' && activeSection === 'changes' && Boolean(versions)}
       aria-busy={loading || pending || Boolean(syncOperation)}
     >
-      {activeSection === 'changes' && <h1>Git</h1>}
+      {!versions && activeSection === 'changes' && <h1>Git</h1>}
       {loading && !versions && (
         <p className="sidebar-notice" role="status">
           {messages.refreshing}
@@ -306,6 +354,7 @@ export function WorkspaceVersionsPanel({
       {versions && (
         <>
           <div className="version-toolbar">
+            <h1>Git</h1>
             {activeSection === 'changes' ? (
               <p className="git-head" title={versions.commit ?? undefined}>
                 {versions.branch ?? messages.detachedHead}
@@ -373,7 +422,6 @@ export function WorkspaceVersionsPanel({
               </span>
             </button>
           </div>
-          {syncStatus('fetch')}
           <div className="version-views" role="group" aria-label={messages.views}>
             {sections.map(({ id, label }) => (
               <button key={id} type="button" aria-pressed={activeSection === id} onClick={() => setSection(id)}>
@@ -384,6 +432,34 @@ export function WorkspaceVersionsPanel({
               </button>
             ))}
           </div>
+          {activeSection === 'changes' && workspace?.kind === 'local' && (
+            <>
+              <GitBranchActions
+                versions={versions}
+                remote={teamRemote}
+                disabled={disabled}
+                messages={messages}
+                cancel={experimentMessages.cancel}
+                refresh={() => setRefresh(n => n + 1)}
+                switchBranch={(kind, name, sha) => void checkoutVersion(kind, name, undefined, sha)}
+                sync={action => {
+                  const { branch, commit: head } = versions;
+                  if (!teamRemote || !branch || !head) return;
+                  const remoteName = teamRemote.name;
+                  void sync(action, async () => {
+                    if (action === 'pull') return pull(remoteName, branch, head);
+                    await window.workbench.pushWorkspaceVersion(workspace.id, remoteName, 'branch', branch, head);
+                    await window.workbench
+                      .fetchWorkspaceVersions(workspace.id, remoteName)
+                      .catch(error => reportError(error, messages.fetchRemoteFailed));
+                  });
+                }}
+              />
+              {syncStatus('pull')}
+              {syncStatus('push')}
+            </>
+          )}
+          {syncStatus('fetch')}
           {activeSection === 'experiments' && workspace && teamRemote && (
             <SharedExperimentsSection
               key={teamRemote.name}
@@ -397,41 +473,106 @@ export function WorkspaceVersionsPanel({
           )}
           {activeSection === 'changes' &&
             (versions.changes.length === 0 ? (
-              <p className="sidebar-notice">{messages.noChanges}</p>
+              <div className="version-changes">
+                <p className="sidebar-notice">{messages.noChanges}</p>
+                {workspace?.kind === 'local' && (
+                  <div className="git-preview git-clean">
+                    <h2>{messages.commits}</h2>
+                    {versions.commits.map(item => (
+                      <button type="button" key={item.commit} onClick={() => showCommit(item.commit)}>
+                        <code>{item.commit.slice(0, 8)}</code>
+                        <span>{item.subject}</span>
+                        <small>{item.committedAt && new Date(item.committedAt).toLocaleDateString()}</small>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             ) : (
               <div className="version-changes">
-                <ul className="sidebar-list git-files">
-                  {versions.changes.map(change => (
-                    <li key={change.path}>
+                {workspace?.kind === 'local' ? (
+                  <>
+                    <textarea
+                      className="git-message"
+                      aria-label={messages.summary}
+                      placeholder={messages.summary}
+                      value={commitMessage}
+                      disabled={pending}
+                      onChange={event => setCommitMessage(event.target.value)}
+                      onKeyDown={event => {
+                        if (
+                          (event.metaKey || event.ctrlKey) &&
+                          event.key === 'Enter' &&
+                          !event.nativeEvent.isComposing
+                        ) {
+                          event.preventDefault();
+                          quickCommit();
+                        }
+                      }}
+                    />
+                    <div className="git-submit">
+                      <button type="button" className="primary-button" disabled={!canSubmit} onClick={quickCommit}>
+                        {messages.quickCommit}
+                      </button>
                       <button
                         type="button"
-                        className="sidebar-row"
-                        disabled={!change.inWorkspace || disabled}
-                        onClick={() => openFile(change.path.slice(versions.workspacePrefix?.length ?? 0))}
+                        className="secondary-button"
+                        disabled={disabled}
+                        onClick={() => saveDialog.current?.showModal()}
                       >
-                        <span className="workspace-glyph" aria-hidden="true">
-                          {'\uea7b'}
-                        </span>
-                        <code className="sidebar-row-label" title={change.path}>
-                          {change.path}
-                        </code>
-                        <small>
-                          {[change.staged && messages.staged, change.unstaged && messages.modified]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </small>
+                        {messages.saveVersion}
                       </button>
-                    </li>
-                  ))}
-                </ul>
-                <button
-                  type="button"
-                  className="primary-button"
-                  disabled={disabled}
-                  onClick={() => saveDialog.current?.showModal()}
-                >
-                  {messages.saveVersion}
-                </button>
+                    </div>
+                    <GitChanges
+                      id={workspace.id}
+                      versions={versions}
+                      disabled={disabled}
+                      messages={messages}
+                      update={change => void writeGit(() => applyChange(change, versions.workspacePrefix))}
+                      openFile={openFile}
+                      noNewline={experimentMessages.evidence.noNewline}
+                      cancel={experimentMessages.cancel}
+                      openLabel={experimentMessages.openFile}
+                      stageAll={() => void writeGit(stage)}
+                      selectCommit={showCommit}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <ul className="sidebar-list git-files">
+                      {versions.changes.map(change => (
+                        <li key={change.path}>
+                          <button
+                            type="button"
+                            className="sidebar-row"
+                            disabled={!change.inWorkspace || disabled}
+                            onClick={() => openFile(change.path.slice(versions.workspacePrefix?.length ?? 0))}
+                          >
+                            <span className="workspace-glyph" aria-hidden="true">
+                              {'\uea7b'}
+                            </span>
+                            <code className="sidebar-row-label" title={change.path}>
+                              {change.path}
+                            </code>
+                            <small>
+                              {[change.staged && messages.staged, change.unstaged && messages.modified]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </small>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    <button
+                      type="button"
+                      className="primary-button"
+                      disabled={disabled}
+                      onClick={() => saveDialog.current?.showModal()}
+                    >
+                      {messages.saveVersion}
+                    </button>
+                  </>
+                )}
                 <dialog
                   ref={saveDialog}
                   className="workbench-dialog git-save"
@@ -464,6 +605,7 @@ export function WorkspaceVersionsPanel({
                             commitMessage,
                             versions.branch ? undefined : commitBranch.trim(),
                             createTag ? tagName.trim() : undefined,
+                            versions.stagedSnapshot,
                           ),
                         true,
                       );
@@ -488,7 +630,7 @@ export function WorkspaceVersionsPanel({
                       <button
                         className="secondary-button sidebar-button version-stage-button"
                         type="button"
-                        disabled={disabled || !hasUnstaged}
+                        disabled={disabled || !hasUnstaged || conflicted}
                         onClick={() => void writeGit(stage)}
                       >
                         <span aria-hidden="true">+</span>
@@ -592,8 +734,13 @@ export function WorkspaceVersionsPanel({
                                   }
                                   checked={selected === value}
                                   disabled={disabled}
+                                  onClick={() => {
+                                    // A checked radio won't fire change when its detail tab was closed.
+                                    if (item.kind === 'commit' && selected === value) showCommit(item.name);
+                                  }}
                                   onChange={() => {
-                                    setSelected(value);
+                                    if (item.kind === 'commit') showCommit(item.name);
+                                    else setSelected(value);
                                     if (syncResult === 'push') setSyncResult(undefined);
                                   }}
                                 />
