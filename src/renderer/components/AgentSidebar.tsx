@@ -1,3 +1,4 @@
+import { AgentBaselinePromotion } from './AgentBaselinePromotion';
 import {
   ArrowUp,
   ArrowUpRight,
@@ -68,7 +69,8 @@ function isRunQuery(name: string) {
 }
 type Preview = PatchReview | RelatedPatchReview;
 type Line =
-  | Exclude<AgentEvent, StartReview | Preview | FileReview>
+  | Exclude<AgentEvent, StartReview | Preview | FileReview | OptimizationEvent>
+  | (OptimizationEvent & { promoted?: boolean })
   | { type: 'user'; text: string }
   | { type: 'stopped'; name: string };
 function finishTools(previous: Line[]): Line[] {
@@ -269,6 +271,11 @@ export function useAgentChat(
     report,
     review,
     patch: status === 'done' ? patch : undefined,
+    promoted(event: OptimizationEvent) {
+      setLines(previous =>
+        previous.map(line => (line === event ? { ...event, promotion: undefined, promoted: true } : line)),
+      );
+    },
     async verifyNode(runId: string, nodeId: string) {
       if (!workspaceId) return;
       try {
@@ -546,6 +553,19 @@ export function AgentSidebar({
                   {optimizationLabel(line.stage, english)}
                 </small>
                 {line.comparison && <ExperimentResult result={line.comparison} english={english} />}
+                {line.promoted && (
+                  <small>
+                    {english ? 'Personal baseline updated' : '已更新个人基线'} · {line.comparison?.after.score}
+                  </small>
+                )}
+                {line.promotion && workspace?.kind === 'local' && chat.workflow === line.promotion.workflow && (
+                  <AgentBaselinePromotion
+                    key={line.workspaceId + ':' + line.runId}
+                    event={line}
+                    english={english}
+                    onSaved={() => chat.promoted(line)}
+                  />
+                )}
               </div>
             );
           if (line.type === 'receipt') {
