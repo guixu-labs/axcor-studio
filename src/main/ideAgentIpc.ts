@@ -1,4 +1,6 @@
 import { experimentQueries } from './ideAgentExperiments';
+import type { RelatedProposal } from './ideAgentRelatedPatch';
+import type { AgentTool } from './ideAgentTurn';
 import { fileReader } from './ideAgentRelated';
 import { workflowPatch } from './ideAgentPatch';
 import type { PatchReview } from '../shared/ideAgent';
@@ -33,6 +35,14 @@ export function registerAgent(
   function authorize(event: IpcMainInvokeEvent) {
     if (event.sender !== sender() || event.senderFrame !== event.sender.mainFrame) throw Error('Forbidden');
   }
+  let pendingPatch: RelatedProposal | undefined;
+  ipcMain.handle('ide-agent:resolve-related-patch', async (event, token) => {
+    authorize(event);
+    const proposal = pendingPatch;
+    if (!proposal || proposal.review.token !== token) throw Error('Preview expired');
+    pendingPatch = undefined;
+    return proposal.resolve();
+  });
   ipcMain.handle('ide-agent:verify-node', async (event, workspaceId, runId, nodeId) => {
     authorize(event);
     const target = workspace();
@@ -58,6 +68,7 @@ export function registerAgent(
     if (typeof saved !== 'string') {
       active?.controller.abort();
       histories.clear();
+      pendingPatch = undefined;
     }
     return saved;
   });
@@ -95,6 +106,7 @@ export function registerAgent(
     )
       return 'invalid';
     if (active) return 'busy';
+    pendingPatch = undefined;
     const controller = new AbortController();
     const { id, prompt } = request;
 
@@ -134,20 +146,19 @@ export function registerAgent(
       },
       current,
     );
-    const files = fileReader(
-      target,
-      request,
-      async file => (await manager.read(target.id, file, true)).content,
-      emit,
-      current,
-    );
+    const files = fileReader(target, request, file => manager.read(target.id, file, true), emit, current);
     active = { id, controller, start, files };
     owner.once('destroyed', cancel);
     owner.once('did-start-loading', cancel);
     try {
       let patch: PatchReview | undefined;
-      const proposal = workflowPatch(request, value => {
-        patch = value;
+      let related: RelatedProposal | undefined;
+      const singlePreview = (tool: AgentTool): AgentTool => ({
+        ...tool,
+        async execute(input, signal) {
+          if (patch || related) return 'A preview already exists for this turn.';
+          return tool.execute(input, signal);
+        },
       });
       const next = await runAgentTurn(prompt, {
         history: histories.get(target.id),
@@ -162,7 +173,16 @@ export function registerAgent(
           ...runQueries(target, evidence, request.displayedRunIds),
           ...workflowQueries(request, files.allowed),
           ...experimentQueries(target, request, evidence),
-          proposal,
+          singlePreview(
+            workflowPatch(request, value => {
+              patch = value;
+            }),
+          ),
+          singlePreview(
+            files.patch(value => {
+              related = value;
+            }),
+          ),
         ],
         stream: agentModel.stream,
         emit,
@@ -173,6 +193,10 @@ export function registerAgent(
       if (!current()) return 'cancelled';
       histories.set(target.id, next);
       if (patch) emit(patch);
+      if (related) {
+        pendingPatch = related;
+        emit(related.review);
+      }
       // The invoke reply may overtake the last streamed events. Mark their end on the same IPC channel.
       owner.send('ide-agent:drained', id);
       return 'done';

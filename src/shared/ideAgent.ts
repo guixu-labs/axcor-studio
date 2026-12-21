@@ -30,6 +30,7 @@ export type AgentRequest = {
 };
 export type TurnStatus = AgentFailure | 'done' | 'cancelled' | 'limit' | 'busy' | 'duplicate' | 'truncated';
 export interface AgentSettingsBridge {
+  resolveRelatedPatch(token: string): Promise<RelatedDraft>;
   verifyNode(workspaceId: string, runId: string, nodeId: string): Promise<NodeVerification>;
   decide(id: string, token: string, approved: boolean): Promise<void>;
   invalidate(id: string): Promise<void>;
@@ -89,6 +90,14 @@ export type PatchReview = {
   diff: string;
   actions: { op: 'add' | 'update' | 'remove'; id: string; added: string[]; removed: string[] }[];
 };
+export type RelatedDraft = { file: string; before: string; next: string; version?: string };
+export type RelatedPatchReview = {
+  type: 'related-patch';
+  workflow: string;
+  file: string;
+  diff: string;
+  token: string;
+};
 export type FileReview = {
   type: 'file-review';
   token: string;
@@ -100,6 +109,7 @@ export type FileReview = {
   next_line: number | null;
 };
 export type AgentEvent =
+  | RelatedPatchReview
   | FileReview
   | PatchReview
   | StartReview

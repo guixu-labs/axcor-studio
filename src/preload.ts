@@ -190,6 +190,7 @@ contextBridge.exposeInMainWorld('insight', {
 });
 
 const ideAgent: Window['ideAgent'] = {
+  resolveRelatedPatch: token => ipcRenderer.invoke('ide-agent:resolve-related-patch', token),
   verifyNode: (workspaceId, runId, nodeId) => ipcRenderer.invoke('ide-agent:verify-node', workspaceId, runId, nodeId),
   read: () => ipcRenderer.invoke('ide-agent:read'),
   revealKey: endpoint => ipcRenderer.invoke('ide-agent:reveal-key', endpoint),
