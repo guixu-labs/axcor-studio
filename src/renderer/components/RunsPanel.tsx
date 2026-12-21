@@ -1,6 +1,12 @@
 import { useId, useRef, type ReactNode, type Ref } from 'react';
 import type { SessionModelOption } from '../../shared/executionBackendIpc';
-import type { GraphRunParams, ReviewerThinkingMode, RuntimeId, SessionStartOptions } from '../../shared/protocol';
+import type {
+  GraphRunParams,
+  InputSnapshot,
+  ReviewerThinkingMode,
+  RuntimeId,
+  SessionStartOptions,
+} from '../../shared/protocol';
 import { RUNTIMES } from '../../shared/protocol';
 import type { Messages } from '../i18n';
 
@@ -44,6 +50,7 @@ export function supportsCpx(runtime: string): boolean {
 
 interface RunConfigurationProps {
   workspacePath: string;
+  inputSnapshot?: InputSnapshot;
   isolationWarning?: string;
   isolationRef?: Ref<HTMLInputElement>;
   openChanges: () => void;
@@ -135,6 +142,7 @@ export function RunConfiguration({
   onOpenFile,
   workflowFiles = [],
   english = false,
+  inputSnapshot,
   isolationWarning,
   isolationRef,
   openChanges,
@@ -181,6 +189,8 @@ export function RunConfiguration({
 }: RunConfigurationProps): JSX.Element {
   const isolationHelpDialog = useRef<HTMLDialogElement>(null);
   const isolationHelpId = useId();
+  const modeName = useId();
+  const debugLabel = english ? 'Debug in current workspace' : '当前工作区调试';
   const thinkingModes = reviewerModel?.thinkingModes ?? [];
   const thinkingLabels: Record<ReviewerThinkingMode, string> = {
     disabled: messages.disabled,
@@ -736,12 +746,13 @@ export function RunConfiguration({
               <div className="cfg-isolation">
                 <label className="cfg-check">
                   <input
-                    type="checkbox"
+                    type="radio"
+                    name={modeName}
                     ref={isolationRef}
                     checked={evidenceConfig.enabled}
                     aria-describedby={hintId}
                     disabled={evidenceConfig.pending}
-                    onChange={event => evidenceConfig.setEnabled(event.target.checked)}
+                    onChange={() => evidenceConfig.setEnabled(true)}
                   />
                   {evidenceConfig.labels.isolatedRun}
                 </label>
@@ -753,16 +764,27 @@ export function RunConfiguration({
                 >
                   <Info />
                 </button>
+                <label className="cfg-check">
+                  <input
+                    type="radio"
+                    name={modeName}
+                    checked={!evidenceConfig.enabled}
+                    aria-describedby={hintId}
+                    disabled={evidenceConfig.pending}
+                    onChange={() => evidenceConfig.setEnabled(false)}
+                  />
+                  {debugLabel}
+                </label>
               </div>
               <p id={hintId} role="status" className={isolationWarning ? 'cfg-warning' : undefined}>
                 {isolationWarning ||
                   (evidenceConfig.enabled
                     ? english
-                      ? 'Use a clean checkout and save an experiment automatically.'
-                      : '从已提交版本创建独立工作树，结束后自动保存实验。'
+                      ? 'Review saved changes before launch. An experiment is saved automatically.'
+                      : '核对已保存的改动后在独立工作树运行，结束后自动保存实验。'
                     : english
-                      ? 'Use the current workspace and save an experiment manually.'
-                      : '使用当前工作区已保存的文件，结束后可手动保存实验。')}
+                      ? 'Changes are written directly to this workspace. No automatic snapshot.'
+                      : '运行可能直接修改当前工作区文件，不会自动保存快照。')}
                 {isolationWarning && isolationWarning !== evidenceConfig.labels.unsaved && (
                   <button type="button" onClick={openChanges}>
                     {messages.openGit}
@@ -794,7 +816,7 @@ export function RunConfiguration({
                 <strong>{target}</strong>
                 <span>
                   {graph ? project : agent + ' · ' + detail} ·{' '}
-                  {evidenceConfig?.enabled ? 'HEAD' : messages.currentWorkspace}
+                  {evidenceConfig?.enabled ? (english ? 'Isolated' : '隔离') : messages.currentWorkspace}
                 </span>
               </div>
             </div>
@@ -823,6 +845,24 @@ export function RunConfiguration({
         </div>
         <div className="cfg-review-body">
           <dl className="cfg-summary">
+            {evidenceConfig?.enabled && inputSnapshot && inputSnapshot.paths.length > 0 && (
+              <div>
+                <dt>{messages.runDetail.inputSnapshot}</dt>
+                <dd>
+                  <code>{inputSnapshot.base.slice(0, 12)}</code>
+                  <p>
+                    {english
+                      ? 'Saved changes, including untracked files, will be retained in Git. Check for secrets.'
+                      : '以下已保存的改动（含未跟踪文件）将保留在 Git 中。请确认不含敏感信息。'}
+                  </p>
+                  <ul>
+                    {inputSnapshot.paths.map(file => (
+                      <li key={file}>{file}</li>
+                    ))}
+                  </ul>
+                </dd>
+              </div>
+            )}
             <div>
               <dt>{graph ? messages.runLabel : messages.runtime}</dt>
               <dd>{graph ? runLabel.trim() || target : RUNTIMES.find(item => item.id === runtime)?.label}</dd>
@@ -845,7 +885,7 @@ export function RunConfiguration({
             </div>
             <div>
               <dt>{messages.runLocation}</dt>
-              <dd>{evidenceConfig?.enabled ? evidenceConfig.labels.isolatedRun : messages.currentWorkspace}</dd>
+              <dd>{evidenceConfig?.enabled ? evidenceConfig.labels.isolatedRun : debugLabel}</dd>
             </div>
             <div>
               <dt>{messages.agentRuntime}</dt>

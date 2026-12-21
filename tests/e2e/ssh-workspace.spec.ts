@@ -669,8 +669,8 @@ net.createServer(socket => {
     await page.getByRole('button', { name: '运行配置', exact: true }).click();
     const configuration = page.getByRole('button', { name: '运行配置', exact: true });
     await expect(configuration).toHaveAttribute('aria-expanded', 'true');
-    const isolation = page.getByRole('checkbox', { name: '隔离工作区运行' });
-    await isolation.check();
+    const isolation = page.getByRole('radio', { name: '隔离工作区运行' });
+    await expect(isolation).toBeChecked();
     await expect(page.getByRole('textbox', { name: /验收测试命令/ })).toHaveCount(0);
     await confirmRun(page);
     await expect(page.getByText('实验快照已保存', { exact: true })).toBeVisible();
@@ -685,7 +685,7 @@ net.createServer(socket => {
     expect(record.test).toBeUndefined();
     expect(workspaceGit('show', record.snapshotTree + ':generated.txt')).toBe('generated');
     await configuration.click();
-    await isolation.uncheck();
+    await page.getByRole('radio', { name: '当前工作区调试' }).check();
     await page.getByRole('tab', { name: 'workflow.yaml' }).click();
     await workbench.click();
     await folder.click();
@@ -807,6 +807,7 @@ net.createServer(socket => {
     await writeFile(file, 'name: external edit');
     await notifyFileChange(['workflow.yaml'], false);
     await configuration.click();
+    await page.getByRole('radio', { name: '当前工作区调试' }).check();
     await confirmRun(page);
     const startError = page.getByRole('dialog', { name: '无法启动运行' });
     await expect(startError).toHaveAccessibleDescription(/File changed on the server/);
@@ -906,6 +907,7 @@ net.createServer(socket => {
     await page.getByRole('tab', { name: 'Workflow Controller Session', exact: true }).click();
     await page.getByLabel('提示词', { exact: true }).fill('Run on the server');
     await page.getByLabel('模型', { exact: true }).selectOption('fixture-model');
+    await page.getByRole('radio', { name: '当前工作区调试' }).check();
     await confirmRun(page);
     await expect.poll(() => posts[1]).toMatchObject({ project_dir: workspace, prompt: 'Run on the server' });
     await expect(page.getByRole('tab', { name: 'Remote session' })).toBeVisible();
