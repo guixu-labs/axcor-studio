@@ -96,9 +96,7 @@ for (const theme of ['Axcor Dark', 'Axcor Light']) {
       await expect(modal.getByLabel('编辑器字体', { exact: true })).toBeFocused();
       await press('Tab');
       await expect(modal.getByLabel('编辑器字号')).toBeFocused();
-      await press('Tab');
-      await expect(modal.locator('.settings-image-button')).toBeFocused();
-      await expect(modal.locator('.settings-image-button')).toBeInViewport();
+      await expect(modal.getByLabel('编辑器字号')).toBeInViewport();
       await press('Escape');
       await expect(settings).toBeFocused();
     } finally {

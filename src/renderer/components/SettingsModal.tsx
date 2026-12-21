@@ -15,7 +15,6 @@ import {
 } from '../settings';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { localeOptions, type LocaleId, type Messages } from '../i18n';
-import { useReportError } from './WorkbenchErrorDialog';
 
 export type ThemeId = string;
 
@@ -30,84 +29,8 @@ interface SettingsModalProps {
   onTypographyChange: (value: Typography) => void;
   locale: LocaleId;
   onLocaleChange: (locale: LocaleId) => void;
-  backgroundImage: string;
-  backgroundFit: 'cover' | 'contain';
-  onBackgroundImageChange: (dataUrl: string) => void;
-  onBackgroundFitChange: (fit: 'cover' | 'contain') => void;
   messages: Messages;
   onClose: () => void;
-}
-
-const MAX_BACKGROUND_IMAGE_BYTES = 3 * 1024 * 1024;
-
-interface BackgroundImageFieldProps {
-  title: string;
-  description: string;
-  icon: string;
-  hasImage: boolean;
-  chooseLabel: string;
-  removeLabel: string;
-  tooLargeError: string;
-  readError: string;
-  onChange: (dataUrl: string) => void;
-}
-
-function BackgroundImageField({
-  title,
-  description,
-  icon,
-  hasImage,
-  chooseLabel,
-  removeLabel,
-  tooLargeError,
-  readError,
-  onChange,
-}: BackgroundImageFieldProps): JSX.Element {
-  const input = useRef<HTMLInputElement>(null);
-  const reportError = useReportError();
-  return (
-    <div className="settings-field">
-      <span className="settings-field-icon" aria-hidden="true">
-        {icon}
-      </span>
-      <div className="settings-field-main">
-        <div className="settings-field-title">{title}</div>
-        <p className="settings-field-description">{description}</p>
-        <div className="settings-field-control">
-          <input
-            ref={input}
-            className="settings-file-input"
-            type="file"
-            accept="image/*"
-            aria-label={title}
-            onChange={event => {
-              const file = event.target.files?.[0];
-              event.target.value = '';
-              if (!file) return;
-              if (file.size > MAX_BACKGROUND_IMAGE_BYTES) {
-                reportError(tooLargeError);
-                return;
-              }
-              const reader = new FileReader();
-              reader.onload = () => {
-                if (typeof reader.result === 'string') onChange(reader.result);
-              };
-              reader.onerror = () => reportError(reader.error ?? readError);
-              reader.readAsDataURL(file);
-            }}
-          />
-          <button className="settings-image-button" type="button" onClick={() => input.current?.click()}>
-            {chooseLabel}
-          </button>
-          {hasImage && (
-            <button className="settings-image-button" type="button" onClick={() => onChange('')}>
-              {removeLabel}
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  );
 }
 
 interface CustomSelectProps {
@@ -251,10 +174,6 @@ export function SettingsModal({
   onThemeChange,
   onTypographyChange,
   onLocaleChange,
-  backgroundImage,
-  backgroundFit,
-  onBackgroundImageChange,
-  onBackgroundFitChange,
   onClose,
   messages,
 }: SettingsModalProps): JSX.Element {
@@ -424,30 +343,6 @@ export function SettingsModal({
                     })}
                   </div>
                 </div>
-                <BackgroundImageField
-                  title={messages.backgroundImage}
-                  description={messages.backgroundImageDescription}
-                  icon="▧"
-                  hasImage={backgroundImage !== ''}
-                  chooseLabel={messages.chooseImage}
-                  removeLabel={messages.removeImage}
-                  tooLargeError={messages.backgroundImageTooLarge}
-                  readError={messages.backgroundImageReadFailed}
-                  onChange={onBackgroundImageChange}
-                />
-                <SelectField
-                  title={messages.backgroundFit}
-                  description={messages.backgroundFitDescription}
-                  icon="⇱"
-                  items={[
-                    { id: 'cover', label: messages.fitCover },
-                    { id: 'contain', label: messages.fitContain },
-                  ]}
-                  selected={backgroundFit}
-                  defaultId="cover"
-                  defaultBadge={messages.defaultBadge}
-                  onSelect={value => onBackgroundFitChange(value as 'cover' | 'contain')}
-                />
               </div>
             ) : activeCategory === 'general' ? (
               <div className="settings-fields">
