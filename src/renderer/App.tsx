@@ -10,6 +10,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import './studio.css';
+import { readSessionDefaults, sessionConfigFile, sessionDefaults, type SessionForm } from './sessionDefaults';
 import { WorkspaceStart } from './components/WorkspaceStart';
 import { RunHistory, type RunReadState } from './components/RunHistory';
 import { MagicBar } from './components/MagicBar';
@@ -24,7 +25,6 @@ import {
   type Run,
   type RunEvent,
   type RuntimeId,
-  type SessionStartOptions,
 } from '../shared/protocol';
 import { isTerminalRun, runEventKey } from '../shared/run';
 import { EVIDENCE_DIRTY_WORKSPACE } from '../shared/runEvidence';
@@ -354,15 +354,21 @@ export default function App(): JSX.Element {
   const [graphModel, setGraphModel] = useState<SessionModelOption>();
   const [maxParallel, setMaxParallel] = useState('');
   const [runPrompt, setRunPrompt] = useState('');
-  const [sessionPrompt, setSessionPrompt] = useState('');
-  const [sessionRuntime, setSessionRuntime] = useState('claude_sdk');
-  const [sessionModel, setSessionModel] = useState('');
+  const [defaults, setDefaults] = useState(() => sessionDefaults(''));
+  const [sessionEdits, setSessionEdits] = useState<Partial<SessionForm>>({});
+  const editSession = (patch: Partial<SessionForm>) => setSessionEdits(current => ({ ...current, ...patch }));
+  const {
+    runtime: sessionRuntime,
+    model: sessionModel,
+    prompt: sessionPrompt,
+    systemPrompt: sessionSystemPrompt,
+    maxIterations: sessionMaxIterations,
+    reviewerEnabled: sessionReviewerEnabled,
+    ...sessionOptions
+  } = { ...defaults, ...sessionEdits };
+  const [loadingDefaults, setLoadingDefaults] = useState(false);
   const [sessionModels, setSessionModels] = useState<SessionModelOption[] | 'loading' | 'unavailable'>('loading');
   const [loadedModelRuntime, setLoadedModelRuntime] = useState<string>();
-  const [sessionSystemPrompt, setSessionSystemPrompt] = useState('');
-  const [sessionMaxIterations, setSessionMaxIterations] = useState('');
-  const [sessionReviewerEnabled, setSessionReviewerEnabled] = useState(false);
-  const [sessionOptions, setSessionOptions] = useState<SessionStartOptions>({});
   const [reviewerModels, setReviewerModels] = useState<SessionModelOption[] | 'loading' | 'unavailable'>('loading');
   const [insightPath, setInsightPath] = useState('/');
   const [insightFailed, setInsightFailed] = useState(false);
@@ -385,6 +391,35 @@ export default function App(): JSX.Element {
   const remoteCopy = remoteWorkspaceCopy(english);
   const remote = workspace?.kind === 'ssh';
   const disconnected = remote && !workspace.connected;
+  const workspaceId = workspace?.id;
+  const savedConfig = savedContents[sessionConfigFile];
+  useEffect(() => {
+    setSessionEdits({});
+    setDefaults(sessionDefaults(''));
+  }, [workspaceId]);
+  useEffect(() => {
+    if (!workspaceId || runtime !== 'session' || !configuring || disconnected || replay) return;
+    let cancelled = false;
+    setLoadingDefaults(true);
+    void readSessionDefaults(workspaceId)
+      .then(
+        values => {
+          if (!cancelled) setDefaults(values);
+        },
+        error => {
+          if (cancelled) return;
+          setDefaults(sessionDefaults(''));
+          reportError(error, english ? 'Cannot read workflow-controller.yaml' : '无法读取 workflow-controller.yaml');
+        },
+      )
+      .finally(() => {
+        if (!cancelled) setLoadingDefaults(false);
+      });
+    return () => {
+      cancelled = true;
+      setLoadingDefaults(false);
+    };
+  }, [workspaceId, runtime, configuring, disconnected, replay, savedConfig, reportError, english]);
   const modelRuntime = runtime === 'workflow' ? graphOptions.runtime : sessionRuntime;
   const sessionModelOptions =
     modelRuntime === loadedModelRuntime && Array.isArray(sessionModels) ? sessionModels : [];
@@ -427,17 +462,20 @@ export default function App(): JSX.Element {
       !!applyDraft.current?.(file, before, after),
   );
   const reviewerModel = Array.isArray(reviewerModels)
-    ? reviewerModels.find(option => option.providerIndex === sessionOptions.reviewer_provider_index)
+    ? reviewerModels.find(option =>
+        sessionOptions.reviewer_provider_index !== undefined
+          ? option.providerIndex === sessionOptions.reviewer_provider_index
+          : option.model === sessionOptions.reviewer_model,
+      )
     : undefined;
+  const hasReviewerModel = sessionOptions.reviewer_provider_index !== undefined || !!sessionOptions.reviewer_model;
   const thinkingMode = sessionOptions.reviewer_thinking_mode;
   const reviewerThinkingMode =
     thinkingMode && reviewerModel?.thinkingModes?.includes(thinkingMode) ? thinkingMode : undefined;
   const loadingSelection =
     runtime === 'workflow'
       ? !!modelRuntime && sessionModels === 'loading'
-      : sessionReviewerEnabled &&
-        sessionOptions.reviewer_provider_index !== undefined &&
-        reviewerModels === 'loading';
+      : loadingDefaults || (sessionReviewerEnabled && hasReviewerModel && reviewerModels === 'loading');
   const sessionModelPlaceholder =
     sessionModels === 'loading'
       ? t.sessionModelsLoading
@@ -551,7 +589,7 @@ export default function App(): JSX.Element {
           const requested = replayModel.current;
           replayModel.current = undefined;
           setGraphModel(current => options.find(option => option.model === (requested ?? current?.model)));
-        } else setSessionModel(current => (options.some(option => option.model === current) ? current : ''));
+        }
       } catch (error) {
         if (cancelled) return;
         reportError(error, t.sessionModelsUnavailable);
@@ -559,7 +597,7 @@ export default function App(): JSX.Element {
         if (runtime === 'workflow') {
           replayModel.current = undefined;
           setGraphModel(undefined);
-        } else setSessionModel('');
+        }
       }
     })();
     return () => {
@@ -1203,8 +1241,7 @@ export default function App(): JSX.Element {
     saveChangesDialog.current?.close();
   };
   const changeSessionRuntime = (value: string): void => {
-    setSessionRuntime(value);
-    setSessionModel('');
+    editSession({ runtime: value, model: '' });
     setSessionModels('loading');
   };
   const changeGraphOptions = (options: GraphRunParams): void => {
@@ -1247,13 +1284,18 @@ export default function App(): JSX.Element {
     setGraphModel(match);
     setMaxParallel(recipe?.parallel?.toString() ?? '');
     setRunPrompt(starting_prompt ?? '');
-    setSessionRuntime(engine === 'session' ? (recipe?.engine ?? 'claude_sdk') : 'claude_sdk');
-    setSessionModel(draft?.model ?? recipe?.model ?? '');
-    setSessionPrompt(draft?.prompt ?? '');
-    setSessionSystemPrompt(draft?.systemPrompt ?? '');
-    setSessionMaxIterations(draft?.maxIterations?.toString() ?? '');
-    setSessionReviewerEnabled(!!draft?.reviewerEnabled);
-    setSessionOptions(draft?.sessionOptions ?? {});
+    if (engine === 'session') {
+      setSessionEdits({
+        ...sessionDefaults(''),
+        runtime: recipe?.engine ?? 'claude_sdk',
+        model: draft?.model ?? recipe?.model ?? '',
+        prompt: draft?.prompt ?? '',
+        systemPrompt: draft?.systemPrompt ?? '',
+        maxIterations: draft?.maxIterations?.toString() ?? '',
+        reviewerEnabled: !!draft?.reviewerEnabled,
+        ...draft?.sessionOptions,
+      });
+    }
     setExclusiveRun(true);
     setReplay({
       origin: { id: 'id' in record ? record.id : record.experimentId, name, runId: record.runId },
@@ -1367,7 +1409,7 @@ export default function App(): JSX.Element {
         }
         if (
           sessionReviewerEnabled &&
-          sessionOptions.reviewer_provider_index !== undefined &&
+          hasReviewerModel &&
           (!reviewerModel || (thinkingMode && !reviewerThinkingMode))
         ) {
           reportError(t.reviewerSelectionUnavailable, t.runStartFailed);
@@ -2177,7 +2219,7 @@ export default function App(): JSX.Element {
               runPrompt={runPrompt}
               onRunPromptChange={setRunPrompt}
               sessionPrompt={sessionPrompt}
-              onSessionPromptChange={setSessionPrompt}
+              onSessionPromptChange={prompt => editSession({ prompt })}
               sessionRuntime={sessionRuntime}
               onSessionRuntimeChange={changeSessionRuntime}
               sessionModel={selectedModel?.model ?? ''}
@@ -2186,16 +2228,16 @@ export default function App(): JSX.Element {
               onSessionModelChange={
                 runtime === 'workflow'
                   ? model => setGraphModel(sessionModelOptions.find(option => option.model === model))
-                  : setSessionModel
+                  : model => editSession({ model })
               }
               sessionSystemPrompt={sessionSystemPrompt}
-              onSessionSystemPromptChange={setSessionSystemPrompt}
+              onSessionSystemPromptChange={systemPrompt => editSession({ systemPrompt })}
               sessionMaxIterations={sessionMaxIterations}
-              onSessionMaxIterationsChange={setSessionMaxIterations}
+              onSessionMaxIterationsChange={maxIterations => editSession({ maxIterations })}
               sessionReviewerEnabled={sessionReviewerEnabled}
-              onSessionReviewerEnabledChange={setSessionReviewerEnabled}
+              onSessionReviewerEnabledChange={reviewerEnabled => editSession({ reviewerEnabled })}
               sessionOptions={sessionOptions}
-              onSessionOptionsChange={setSessionOptions}
+              onSessionOptionsChange={editSession}
               reviewerModels={reviewerModels}
               reviewerModel={reviewerModel}
               reviewerThinkingMode={reviewerThinkingMode}

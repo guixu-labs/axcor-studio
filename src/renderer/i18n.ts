@@ -336,7 +336,7 @@ export interface Messages {
   cliWrapper: string;
   cpxCapture: string;
   sessionAdvanced: string;
-  sessionDefault: string;
+  sessionUnset: string;
   reviewerModelsEmpty: string;
   reviewerThinkingAdaptive: string;
   reviewerThinkingOmitted: string;
@@ -370,7 +370,6 @@ export interface Messages {
   sessionModel: string;
   sessionSystemPrompt: string;
   sessionMaxIterations: string;
-  sessionReviewerEnabled: string;
   evidence: {
     title: string;
     details: string;
@@ -748,7 +747,7 @@ export const messages: Record<LocaleId, Messages> = {
     cliWrapper: 'CLI 包装命令',
     cpxCapture: '通过 cpx 捕获',
     sessionAdvanced: '高级设置',
-    sessionDefault: '使用项目配置',
+    sessionUnset: '未设置',
     reviewerModelsEmpty: '没有可用的 Reviewer 模型',
     reviewerThinkingAdaptive: '自适应',
     reviewerThinkingOmitted: '省略',
@@ -1064,7 +1063,6 @@ export const messages: Record<LocaleId, Messages> = {
     sessionModelsEmpty: '该运行时没有可用模型',
     sessionSystemPrompt: '系统提示词',
     sessionMaxIterations: '最大迭代',
-    sessionReviewerEnabled: '启用 Reviewer',
     prompt: '提示词',
     promptPlaceholder: '可选的工作流初始提示词',
     providers: '模型供应商',
@@ -1320,7 +1318,7 @@ export const messages: Record<LocaleId, Messages> = {
     cliWrapper: 'CLI wrapper',
     cpxCapture: 'Capture through cpx',
     sessionAdvanced: 'Advanced settings',
-    sessionDefault: 'Use project configuration',
+    sessionUnset: 'Not set',
     reviewerModelsEmpty: 'No reviewer models available',
     reviewerThinkingAdaptive: 'Adaptive',
     reviewerThinkingOmitted: 'Omitted',
@@ -1636,7 +1634,6 @@ export const messages: Record<LocaleId, Messages> = {
     sessionModelsEmpty: 'No models available for this runtime',
     sessionSystemPrompt: 'System prompt',
     sessionMaxIterations: 'Max iterations',
-    sessionReviewerEnabled: 'Enable reviewer',
     prompt: 'Prompt',
     promptPlaceholder: 'Optional initial prompt for the workflow',
     providers: 'Providers',
