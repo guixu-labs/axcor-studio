@@ -62,6 +62,7 @@ export interface RunEvidence {
   retryable?: boolean;
   experimentId?: string;
   sourceCommit?: string;
+  inputBaseCommit?: string;
   snapshotTree?: string;
   experiment?: RunExperiment;
   workflowPath?: string;

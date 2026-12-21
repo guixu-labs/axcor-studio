@@ -30,6 +30,7 @@ interface Checkout {
   token: string;
   directory: string;
   source: string;
+  inputBaseCommit?: string;
   program?: string;
 }
 
@@ -174,6 +175,7 @@ export class RemoteEvidence {
     const workflow = input.runtime === 'workflow';
     if (workflow && !input.programPath) throw new Error('A workflow file is required.');
     const checkout = await this.request<Checkout>('prepare', {
+      input: input.evidence?.input,
       path: workflow ? input.programPath : undefined,
       runName: customRunName(input.label, input.programPath),
     });
@@ -182,6 +184,7 @@ export class RemoteEvidence {
     const version: WorkflowVersion = {
       kind: 'commit',
       commit: source,
+      baseCommit: checkout.inputBaseCommit,
       path: input.programPath,
       sourceDirectory: this.root,
       executionDirectory: directory,

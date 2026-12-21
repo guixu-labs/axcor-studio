@@ -1,3 +1,4 @@
+import { freezeInput } from './inputSnapshot';
 import { customRunName, readArtifactRules } from '../shared/artifactRules';
 import { projectIdentity } from '../experimentProject';
 import type { ScoreSnapshot } from '../shared/workflowScore';
@@ -53,6 +54,7 @@ interface Capture {
   before: Snapshot;
   worktree?: GitWorktree;
   baseCommit?: string;
+  inputBaseCommit?: string;
   workflowPath?: string;
 }
 
@@ -110,13 +112,16 @@ export class RunEvidenceCollector {
     if (!input.workspacePath || !input.evidence) throw new Error('Run evidence requires a local workspace.');
     const root = await fs.realpath(input.workspacePath);
     if (input.runtime === 'workflow' && !input.programPath) throw new Error('A workflow file is required.');
-    await assertCleanWorkspace(root, `${EVIDENCE_DIRTY_WORKSPACE}: Commit or stash workspace changes first.`);
+    const snapshot = revision === 'HEAD' ? input.evidence.input : undefined;
+    if (snapshot) revision = await freezeInput(root, snapshot);
+    else await assertCleanWorkspace(root, `${EVIDENCE_DIRTY_WORKSPACE}: Commit or stash workspace changes first.`);
     const checkout = await prepareGitCheckout(
       input.workspacePath,
       input.runtime === 'workflow' ? input.programPath : undefined,
       revision,
       RUN_EVIDENCE_WORKTREES,
     );
+    if (snapshot && revision !== snapshot.base) checkout.version.baseCommit = snapshot.base;
     const directory = checkout.workspacePath;
     let acceptedId: string | undefined;
     let submitted = false;
@@ -133,6 +138,7 @@ export class RunEvidenceCollector {
         baselineAt: new Date().toISOString(),
         worktree: checkout.worktree,
         baseCommit: checkout.version.commit,
+        inputBaseCommit: checkout.version.baseCommit,
         workflowPath: checkout.version.path,
         runName: customRunName(input.label, input.programPath),
         artifacts: program?.artifacts,
@@ -686,6 +692,7 @@ export class RunEvidenceCollector {
       ...pending,
       experimentId: key,
       sourceCommit: capture.baseCommit,
+      ...(capture.inputBaseCommit && { inputBaseCommit: capture.inputBaseCommit }),
       ...(capture.runName && { runName: capture.runName }),
       ...(capture.artifacts && { artifacts: capture.artifacts }),
       state: 'incomplete',
