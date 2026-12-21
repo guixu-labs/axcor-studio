@@ -730,6 +730,8 @@ def dispatch(root, root_path, request):
             return create_workflow(parent, parts, request['content'])
         if action == 'read':
             data, info = read_file(parent, name)
+            if request.get('related') and (info.st_nlink != 1 or len(data) > 256 * 1024):
+                raise ValueError('Unsupported related file')
             return {'content': data.decode('utf-8'), 'version': version(data, info)}
         if action == 'write':
             return save_file(parent, name, request['content'], request['version'])

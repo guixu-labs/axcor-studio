@@ -49,7 +49,18 @@ export type PatchReview = {
   diff: string;
   actions: { op: 'add' | 'update' | 'remove'; id: string; added: string[]; removed: string[] }[];
 };
+export type FileReview = {
+  type: 'file-review';
+  token: string;
+  workflow: string;
+  file: string;
+  start: number;
+  end: number;
+  excerpt: string;
+  next_line: number | null;
+};
 export type AgentEvent =
+  | FileReview
   | PatchReview
   | StartReview
   | { type: 'receipt'; workspaceId: string; runId?: string }

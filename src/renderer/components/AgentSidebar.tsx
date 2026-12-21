@@ -22,6 +22,7 @@ import {
   type PatchReview,
   type StartOptions,
   type StartReview,
+  type FileReview,
   type TurnStatus,
 } from '../../shared/ideAgent';
 import { remoteWorkspaceLabel, type Workspace } from '../../shared/workspace';
@@ -32,7 +33,9 @@ function isRunQuery(name: string) {
   return ['list_workflow_runs', 'get_workflow_run', 'get_workflow_nodes', 'get_node_logs'].includes(name);
 }
 type Line =
-  Exclude<AgentEvent, StartReview | PatchReview> | { type: 'user'; text: string } | { type: 'stopped'; name: string };
+  | Exclude<AgentEvent, StartReview | PatchReview | FileReview>
+  | { type: 'user'; text: string }
+  | { type: 'stopped'; name: string };
 function finishTools(previous: Line[]): Line[] {
   return previous.map(line =>
     line.type === 'tool' && line.state === 'running' ? { type: 'stopped', name: line.name } : line,
@@ -66,7 +69,7 @@ export function useAgentChat(
   const failed = useRef(false);
   const [status, setStatus] = useState<'failed' | TurnStatus | 'working' | 'idle'>('idle');
   const active = useRef('');
-  const [review, setReview] = useState<StartReview>();
+  const [review, setReview] = useState<StartReview | FileReview>();
   const [patch, setPatch] = useState<PatchReview>();
   const invalidated = useRef(false);
   useLayoutEffect(() => setPatch(undefined), [workspaceId, workflow, source, remoteConnected]);
@@ -93,7 +96,7 @@ export function useAgentChat(
         if (!invalidated.current) setPatch(event);
         return;
       }
-      if (event.type === 'review') {
+      if (event.type === 'review' || event.type === 'file-review') {
         if (!invalidated.current) setReview(event);
         return;
       }
@@ -493,7 +496,27 @@ export function AgentSidebar({
           </button>
         )}
         {chat.patch && <PatchPreview patch={chat.patch} english={english} resolve={chat.resolvePatch} />}
-        {chat.review && (
+        {chat.review?.type === 'file-review' && (
+          <section className="start-review agent-patch" key={chat.review.token}>
+            <strong>{english ? 'Share this excerpt with the model?' : '将以下片段发送给模型？'}</strong>
+            <div>
+              {chat.review.workflow} → {chat.review.file}
+            </div>
+            <div>
+              {english ? 'Saved file · lines ' : '已保存版本 · 行 '}
+              {chat.review.start}–{chat.review.end}
+            </div>
+            <pre tabIndex={0}>{chat.review.excerpt}</pre>
+            <div>{english ? 'Check for sensitive content before sending.' : '发送前请核对是否还有敏感内容。'}</div>
+            <div className="agent-actions">
+              <button onClick={() => chat.decide(false)}>{english ? 'Decline' : '拒绝'}</button>
+              <button className="primary-button" onClick={() => chat.decide(true)}>
+                {english ? 'Send excerpt' : '发送片段'}
+              </button>
+            </div>
+          </section>
+        )}
+        {chat.review?.type === 'review' && (
           <Approval
             key={chat.review.token}
             review={chat.review}
@@ -561,6 +584,8 @@ function toolLabel(name: string, english: boolean) {
       return english ? 'Recent runs' : '最近运行';
     case 'get_workflow_run':
       return english ? 'Run status' : '运行状态';
+    case 'read_workspace_file':
+      return english ? 'Related file' : '关联文件';
     case 'propose_workflow_patch':
       return english ? 'Propose changes' : '生成修改方案';
     case 'get_current_workflow':

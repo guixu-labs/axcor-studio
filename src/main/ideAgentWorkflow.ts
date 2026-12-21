@@ -1,3 +1,4 @@
+import { relatedFiles } from './ideAgentRelated';
 import { parseDocument } from 'yaml';
 import { eventPayloadRecord as record } from '../shared/run';
 import type { AgentRequest } from '../shared/ideAgent';
@@ -7,7 +8,7 @@ import { display } from './ideAgentDisplay';
 const name = (value: unknown) => (typeof value === 'string' && value.trim() ? value : '');
 const safe = (value: unknown) => display(name(value)).slice(0, 120);
 
-export function inspect(source: string, validate: boolean) {
+export function inspect(source: string, validate: boolean, workflow?: string) {
   const doc = parseDocument(source, { prettyErrors: false });
   if (doc.errors.length) {
     return JSON.stringify({
@@ -35,8 +36,10 @@ export function inspect(source: string, validate: boolean) {
     if (deps !== undefined && (!Array.isArray(deps) || !deps.every(name))) errors.push(at + ' invalid depends_on');
     const dependencies: string[] = Array.isArray(deps) ? deps.filter(name) : [];
     if (id) edges.set(id, dependencies);
+    const files = workflow && graph && node && id && name(graph.workflow) ? relatedFiles(workflow, graph, node) : [];
     return {
       id: safe(id),
+      related_files: files.length ? files : undefined,
       type: safe(node?.task_type),
       depends_on: dependencies.slice(0, 50).map(safe),
       ...(dependencies.length > 50 && { dependencyCount: dependencies.length }),
@@ -85,7 +88,7 @@ export function diagnosticRows(meta: object, key: string, rows: unknown[], extra
   return result.length <= 8000 ? result : 'Diagnostic metadata exceeds the result limit';
 }
 
-export function workflowQueries({ workflow, source }: AgentRequest): AgentTool[] {
+export function workflowQueries({ workflow, source }: AgentRequest, allowed = new Set<string>()): AgentTool[] {
   return ['get_current_workflow', 'validate_workflow'].map(tool => ({
     name: tool,
     effect: 'read',
@@ -93,13 +96,20 @@ export function workflowQueries({ workflow, source }: AgentRequest): AgentTool[]
     description:
       tool === 'validate_workflow'
         ? 'Check editor Graph YAML syntax, node IDs, dependencies and cycles. Not runtime validation.'
-        : 'Read current editor Graph YAML structure including unsaved edits. Never assume it matches a past run.',
+        : 'Read current editor Graph YAML structure, unsaved edits and related_files candidates. Not a past run.',
     async execute() {
       if (!workflow || !/[.]ya?ml$/i.test(workflow)) return 'Open a Graph YAML workflow first';
       if (typeof source !== 'string' || Buffer.byteLength(source) > 2097152)
         return 'Editor source unavailable or over 2 MiB';
       try {
-        return inspect(source, tool === 'validate_workflow');
+        if (tool === 'validate_workflow') return inspect(source, true);
+        const result = inspect(source, false, workflow);
+        if (result.startsWith('{')) {
+          for (const node of JSON.parse(result).nodes ?? []) {
+            for (const file of node.related_files ?? []) allowed.add(file);
+          }
+        }
+        return result;
       } catch {
         return 'YAML could not be safely parsed';
       }

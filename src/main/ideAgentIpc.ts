@@ -1,3 +1,4 @@
+import { fileReader } from './ideAgentRelated';
 import { workflowPatch } from './ideAgentPatch';
 import type { PatchReview } from '../shared/ideAgent';
 import { workflowQueries } from './ideAgentWorkflow';
@@ -17,9 +18,16 @@ export function registerAgent(
   sender: () => WebContents | undefined,
   workspace: () => Workspace | undefined,
   evidence: RunEvidenceCollector,
-  manager: Pick<WorkspaceManager, 'prepareRun' | 'rememberWorkflowVersion'>,
+  manager: Pick<WorkspaceManager, 'prepareRun' | 'rememberWorkflowVersion' | 'read'>,
 ) {
-  let active: { id: string; controller: AbortController; start: ReturnType<typeof workflowStart> } | undefined;
+  let active:
+    | {
+        id: string;
+        controller: AbortController;
+        start: ReturnType<typeof workflowStart>;
+        files: ReturnType<typeof fileReader>;
+      }
+    | undefined;
   const histories = new Map<string, unknown[][]>();
   function authorize(event: IpcMainInvokeEvent) {
     if (event.sender !== sender() || event.senderFrame !== event.sender.mainFrame) throw Error('Forbidden');
@@ -43,11 +51,17 @@ export function registerAgent(
   });
   ipcMain.handle('ide-agent:decide', (event, id, token, approved) => {
     authorize(event);
-    if (active && active.id === id) active.start.decide(token, approved);
+    if (active && active.id === id) {
+      active.start.decide(token, approved);
+      active.files.decide(token, approved);
+    }
   });
   ipcMain.handle('ide-agent:invalidate', (event, id) => {
     authorize(event);
-    if (active && active.id === id) active.start.invalidate();
+    if (active && active.id === id) {
+      active.start.invalidate();
+      active.files.invalidate();
+    }
   });
   ipcMain.handle('ide-agent:stop', (event, id) => {
     authorize(event);
@@ -107,7 +121,14 @@ export function registerAgent(
       },
       current,
     );
-    active = { id, controller, start };
+    const files = fileReader(
+      target,
+      request,
+      async file => (await manager.read(target.id, file, true)).content,
+      emit,
+      current,
+    );
+    active = { id, controller, start, files };
     owner.once('destroyed', cancel);
     owner.once('did-start-loading', cancel);
     try {
@@ -124,10 +145,15 @@ export function registerAgent(
         },
         signal: controller.signal,
         current,
-        tools: [...runQueries(target, evidence, request.displayedRunIds), ...workflowQueries(request), proposal],
+        tools: [
+          ...runQueries(target, evidence, request.displayedRunIds),
+          ...workflowQueries(request, files.allowed),
+          proposal,
+        ],
         stream: agentModel.stream,
         emit,
         start: start.tool,
+        file: files.tool,
       });
       if (!current()) return 'cancelled';
       histories.set(target.id, next);
