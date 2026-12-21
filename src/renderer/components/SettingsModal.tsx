@@ -265,7 +265,7 @@ export function SettingsModal({
     appearance: messages.appearance,
     general: messages.general,
     providers: messages.providers,
-    ideAgent: 'IDE Agent',
+    ideAgent: 'Axcor Agent',
   };
   const categoryLabel = categoryLabels[activeCategory];
   const modal = useRef<HTMLDialogElement>(null);

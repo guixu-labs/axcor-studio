@@ -8,9 +8,9 @@
 
 本机目录为 `$CODEX_HOME/visualizations/2026/12/15/01a279b5-6df5-7a93-96ec-cccfd6d64e58/Axcor-Phase-1/`，默认 `CODEX_HOME` 为 `~/.codex`。打开 `Axcor-Phase-1.html` 即可离线评审。其他机器使用同目录的 `Axcor-Phase-1.zip`，解压后查看 `README.md` 和 `design-qa.md`。原型文件独立于仓库。
 
-## 右侧 IDE Agent 面板
+## 右侧 Axcor Agent 面板
 
-IDE Agent 放在右侧，方便用户边操作边提问。以下为当前原型的走查路径，具体交互待确认。打开 MatMul 的失败记录，点击「向 IDE Agent 提问」，检查原选中节点和日志仍然可见。发送后打开源文件，继续编辑并追问。检查上下文从运行节点变成文件，已发消息仍指向发送时的节点。收起面板再打开，代码改动和提问草稿都应保留。独立的 Controller Session 仍从运行配置发起。
+Axcor Agent 放在右侧，方便用户边操作边提问。以下为当前原型的走查路径，具体交互待确认。打开 MatMul 的失败记录，点击「向 Axcor Agent 提问」，检查原选中节点和日志仍然可见。发送后打开源文件，继续编辑并追问。检查上下文从运行节点变成文件，已发消息仍指向发送时的节点。收起面板再打开，代码改动和提问草稿都应保留。独立的 Controller Session 仍从运行配置发起。
 
 ## 优先评审的三条路径
 
@@ -24,7 +24,7 @@ IDE Agent 放在右侧，方便用户边操作边提问。以下为当前原型�
 
 | 任务     | 可复用的能力和回归入口                                                                                                                                                                                                                   | 产品实施时还要验证                                                                                             |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| #68、#73 | IDE Agent 的 `send`、`stop`、`testAndSave` 和 [首次发送](../../tests/e2e/ideAgentStart.spec.ts)、[设置](../../tests/e2e/ideAgentSettings.spec.ts)                                                                                        | 首页默认发送给右侧 IDE Agent，独立会话走运行配置。需验证真实模型失败返回、工具授权与请求去重。                 |
+| #68、#73 | Axcor Agent 的 `send`、`stop`、`testAndSave` 和 [首次发送](../../tests/e2e/ideAgentStart.spec.ts)、[设置](../../tests/e2e/ideAgentSettings.spec.ts)                                                                                      | 首页默认发送给右侧 Axcor Agent，独立会话走运行配置。需验证真实模型失败返回、工具授权与请求去重。               |
 | #69–#72  | `readFile`、`writeFile`、`startRun`、`subscribeRunEvents` 和 [编辑器](../../tests/e2e/editor.spec.ts)、[运行配置](../../tests/e2e/run-config.spec.ts)、[运行记录](../../tests/e2e/runs.spec.ts)                                          | 用真实文件、Git 工作树和运行事件验证路径、未保存与未提交的差异、取消和重跑。原型用示例源码判断结果，不会编译。 |
 | #74–#76  | `listProviders`、`saveExperiment`、`listSshHosts`、`listDockerContainers` 和 [供应商](../../tests/e2e/providers.spec.ts)、[实验对比](../../tests/e2e/experiment-comparison.spec.ts)、[远程工作区](../../tests/e2e/ssh-workspace.spec.ts) | 补测真实服务错误、实验落盘、认证和重连。原型只模拟连接和单次实验记录。                                         |
 | #77      | [启动流程](../../tests/e2e/workspace.spec.ts)与[视觉规范](visual-system.md)                                                                                                                                                              | 已看深浅主题、紧凑窗口和放大字号。仍需在产品窗口复核原生菜单、焦点顺序、拖动和系统快捷键。                     |

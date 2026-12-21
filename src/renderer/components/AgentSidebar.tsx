@@ -310,7 +310,7 @@ export function AgentSidebar({
   return (
     <aside
       className="agent-sidebar"
-      aria-label="IDE Agent"
+      aria-label="Axcor Agent"
       onKeyDown={event => {
         if (
           event.key === 'Escape' &&
@@ -322,7 +322,7 @@ export function AgentSidebar({
     >
       <div className="agent-heading">
         <strong>
-          <Sparkle weight="duotone" size={19} aria-hidden /> IDE Agent
+          <Sparkle weight="duotone" size={19} aria-hidden /> Axcor Agent
         </strong>
         {remote && (
           <small>{disconnected ? (english ? 'Offline' : '已断线') : english ? 'Query only' : '仅查询'}</small>
@@ -486,7 +486,7 @@ export function AgentSidebar({
             data-agent-focus={model ? true : undefined}
             rows={1}
             aria-label={label}
-            placeholder={english ? 'Ask IDE Agent…' : '向 IDE Agent 提问…'}
+            placeholder={english ? 'Ask Axcor Agent…' : '向 Axcor Agent 提问…'}
             title={english ? 'Shift + Enter for a new line' : 'Shift + Enter 换行'}
             maxLength={4000}
             disabled={!workspace}
