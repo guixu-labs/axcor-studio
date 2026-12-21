@@ -1,3 +1,4 @@
+import { diagnose } from './ideAgentDiagnostics';
 import { display } from './ideAgentDisplay';
 import type { AgentRun } from '../shared/ideAgent';
 import path from 'node:path';
@@ -18,7 +19,12 @@ type Evidence = Pick<RunEvidenceCollector, 'read'>;
 
 export function runQueries(workspace: Workspace, evidence: Evidence, previous: string[] = []) {
   const displayed = Array.isArray(previous) ? previous.slice(0, 10) : [];
-  return [listWorkflowRuns(workspace, evidence, displayed), getWorkflowRun(workspace, evidence, displayed)];
+  return [
+    listWorkflowRuns(workspace, evidence, displayed),
+    getWorkflowRun(workspace, evidence, displayed),
+    getWorkflowRun(workspace, evidence, displayed, 'get_workflow_nodes'),
+    getWorkflowRun(workspace, evidence, displayed, 'get_node_logs'),
+  ];
 }
 function requireConnection(workspace: Workspace) {
   if (isRemoteBackend() !== (workspace.kind === 'ssh') || (workspace.kind === 'ssh' && !workspace.connected))
@@ -80,16 +86,34 @@ export function listWorkflowRuns(workspace: Workspace, evidence: Evidence, displ
   };
 }
 
-export function getWorkflowRun(workspace: Workspace, evidence: Evidence, displayedRunIds: string[] = []): AgentTool {
+export function getWorkflowRun(
+  workspace: Workspace,
+  evidence: Evidence,
+  displayedRunIds: string[] = [],
+  name: 'get_workflow_run' | 'get_workflow_nodes' | 'get_node_logs' = 'get_workflow_run',
+): AgentTool {
+  const missing = name === 'get_workflow_run' ? [] : 'Run not found in workspace';
+  const parameters: AgentTool['parameters'] = { run_id: { type: 'string' } };
+  const descriptions = {
+    get_workflow_run: 'Read current workflow status.',
+    get_workflow_nodes: 'Inspect executed Graph nodes, failures, attempts and elapsed time.',
+    get_node_logs:
+      'Read filtered Graph events for node_id, newest first. attempt="all" or explicit number ' +
+      '(excludes untagged events). offset="0" initially, then skip returned matches. partial means scan incomplete.',
+  };
+  if (name === 'get_node_logs')
+    for (const key of ['node_id', 'attempt', 'offset']) parameters[key] = { type: 'string' };
   return {
-    name: 'get_workflow_run',
+    name,
     description:
-      'Read current workflow status. Use exact run_id for explicit IDs. For positions in the last displayed ' +
+      descriptions[name] +
+      ' Use exact run_id for explicit IDs. For positions in the last displayed ' +
       'list use #1, #2, etc. Never refresh the list to resolve a reference. If ambiguous, use ? and ask the user ' +
       'to choose an ID or position. [] means not found in this workspace.',
     effect: 'read',
-    parameters: { run_id: { type: 'string' } },
-    async execute({ run_id: id }) {
+    parameters,
+    async execute(input, signal) {
+      let id = input.run_id;
       if (id === '?') return 'clarify';
       if (id.startsWith('#')) {
         const position = /^#([1-9]|10)$/.exec(id);
@@ -97,17 +121,22 @@ export function getWorkflowRun(workspace: Workspace, evidence: Evidence, display
         id = displayedRunIds[Number(position[1]) - 1];
         if (typeof id !== 'string') return 'clarify';
       }
-      if (!validRunId(id)) return [];
+      if (!validRunId(id)) return missing;
       requireConnection(workspace);
       let run: BackendRun;
       try {
         ({ run } = await getWorkflowRunDetails(id));
       } catch (error) {
-        if (error instanceof ExecutionBackendApiError && error.status === 404) return [];
+        if (error instanceof ExecutionBackendApiError && error.status === 404) return missing;
         throw error;
       }
       const belongs = await workspaceRunFilter(workspace, evidence);
-      return run?.run_id === id && (await belongs(run)) ? [summarizeRun(run)] : [];
+      if (run?.run_id !== id || !(await belongs(run))) return missing;
+      if (name === 'get_workflow_run') return [summarizeRun(run)];
+      return diagnose(run, input, () => {
+        signal.throwIfAborted();
+        requireConnection(workspace);
+      });
     },
   };
 }
