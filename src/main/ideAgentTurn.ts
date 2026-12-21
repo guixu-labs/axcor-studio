@@ -22,6 +22,7 @@ interface Turn {
   tools: AgentTool[];
   start?: AgentTool;
   rerun?: AgentTool;
+  optimize?: AgentTool;
   file?: AgentTool;
   signal: AbortSignal;
   emit(event: AgentEvent): void;
@@ -32,7 +33,7 @@ async function executeTool(call: Call, turn: Turn): Promise<ToolOutcome> {
   const tool = tools.find(item => item.name === call.name);
   const failure = (error: ToolFailure) => ({ state: 'failed' as const, error });
   if (!tool) return failure('unknown');
-  if ((tool.effect !== 'read' && ![turn.start, turn.file, turn.rerun].includes(tool)) || !current())
+  if ((tool.effect !== 'read' && ![turn.start, turn.file, turn.rerun, turn.optimize].includes(tool)) || !current())
     return failure('denied');
   let input;
   try {
@@ -75,6 +76,7 @@ export async function runAgentTurn(prompt: string, turn: Turn) {
         tools: [
           ...turn.tools,
           ...(turn.start ? [turn.start] : []),
+          ...(turn.optimize ? [turn.optimize] : []),
           ...(turn.rerun ? [turn.rerun] : []),
           ...(turn.file ? [turn.file] : []),
         ],

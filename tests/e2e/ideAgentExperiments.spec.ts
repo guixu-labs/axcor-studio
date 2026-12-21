@@ -1,3 +1,6 @@
+import { execFileSync } from 'node:child_process';
+import sample from '../fixtures/workflowScore.json';
+import { parseWorkflowScore, snapshotWorkflowScore } from '../../src/observability/workflowScore';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, realpath, writeFile, readFile } from 'node:fs/promises';
@@ -7,7 +10,21 @@ import { projectIdentity } from '../../src/experimentProject';
 import { git } from '../../src/workflowCheckout';
 import { launchWorkbench, workbenchPage } from './launch';
 
-test('Agent compares local reports and offers a reviewable optimization without writing the YAML', async () => {
+function scoreExport(runId: string) {
+  return {
+    ...sample,
+    run: { ...sample.run, runId },
+    scorecard: {
+      ...sample.scorecard,
+      subject: { kind: 'run', id: runId },
+      framework: { ...sample.scorecard.framework, totalScore: 0.86 },
+      context: { ...sample.scorecard.context, models: ['private-model'], totalTokens: 175 },
+      review: null,
+    },
+  };
+}
+
+test('Agent compares an approved run with a frozen control after Insight import', async () => {
   const root = test.info().outputPath('profile');
   await mkdir(root + '/run-evidence', { recursive: true });
   await mkdir(root + '/project');
@@ -16,6 +33,8 @@ test('Agent compares local reports and offers a reviewable optimization without 
   const project = await projectIdentity(workspace);
   const graph = 'workflow: smoke\nnodes: [{ id: build, task_type: bash, command: make }]';
   await writeFile(workspace + '/a.yaml', graph);
+  await git(workspace, ['add', 'a.yaml']);
+  await git(workspace, ['-c', 'user.name=test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'Initial']);
   const ids: string[] = [];
   for (const i of [1, 2]) {
     const runId = 'build-' + i,
@@ -39,29 +58,119 @@ test('Agent compares local reports and offers a reviewable optimization without 
         scoreSnapshot: {
           runId,
           runCreatedAt,
-          scoredAt: runCreatedAt,
+          ...snapshotWorkflowScore(parseWorkflowScore(scoreExport(runId), runId, 2), {
+            run_id: runId,
+            created_at: runCreatedAt,
+            finished_at: runCreatedAt,
+            params: {},
+          }),
           total: 80 + i,
-          review: 'none',
-          models: ['private-model'],
-          inputHash: 'a'.repeat(64),
-          dimensions: [],
           totalTokens: 100 * i,
           durationMs: 500 * i,
-          config: {
-            insightVersion: '1',
-            scorerVersion: '2',
-            ruleItemVersion: 3,
-            definitionsHash: 'b'.repeat(64),
-            weights: { D1: 1 },
-          },
         },
       }),
     );
   }
   const replies: string[] = [];
+  const posts: { work_dir: string }[] = [];
+  const runId = 'checked-3',
+    runCreatedAt = '2026-01-03T00:00:00Z';
+  const id = createHash('sha256')
+    .update(JSON.stringify([workspace, runId, runCreatedAt, project]))
+    .digest('hex');
+  const prior = JSON.parse(await readFile(root + '/run-evidence/' + ids[1] + '.json', 'utf8'));
+  const members = ['test', 'build'].map(name => ({ kind: 'session', id: 's_' + name, sessionId: 'native-' + name }));
+  let dirPath = '';
+  let imports = 0;
+  let completed = false;
   const server = createServer(async (req, res) => {
     let body = '';
     for await (const part of req) body += part;
+    if (req.url?.startsWith('/api/')) {
+      res.setHeader('Content-Type', 'application/json');
+      if (req.method === 'POST' && req.url === '/api/v1/runs') {
+        posts.push(JSON.parse(body));
+        return res.end(JSON.stringify({ run_id: runId }));
+      }
+      const send = (data: unknown) => res.end(JSON.stringify(data));
+      const exportPath = '/api/v1/runs/' + runId + '/export';
+      if (req.url === exportPath) return send({ task_id: 'task' });
+      if (req.url === exportPath + '/task') return send({ status: 'done' });
+      if (req.url === exportPath + '/task/download') {
+        const manifest = {
+          startedAt: runCreatedAt,
+          id: runId,
+          kind: 'workflow',
+          data: { members, exportDataComplete: true },
+        };
+        return res.end(
+          execFileSync('python3', [
+            '-c',
+            `import sys,zipfile
+with zipfile.ZipFile(sys.stdout.buffer,'w') as z:
+  z.writestr('workflow.json',sys.argv[1])
+  for name in ('native-test','native-build'):
+    z.writestr(f'sessions/{name}.native/{name}.jsonl','fixture')`,
+            JSON.stringify(manifest),
+          ]),
+        );
+      }
+      if (req.url === '/api/ingest/import-bundle') {
+        imports++;
+        dirPath = JSON.parse(body).dirPath;
+        return send({ ok: true, jobId: 'job', runId });
+      }
+      if (req.url === '/api/ingest/import-bundle/status?jobId=job')
+        return send({
+          job: {
+            dirPath,
+            jobId: 'job',
+            step: 'done',
+            runId,
+            total: 2,
+            imported: 2,
+            existing: 0,
+            failed: 0,
+            missingFile: 0,
+          },
+        });
+      if (req.url === '/api/observe/run/' + runId + '/score-export') return send(scoreExport(runId));
+      if (req.url === '/api/observe/run/' + runId)
+        return send({
+          run: { runId, kind: 'run', import: { sourceDir: dirPath } },
+          viewModel: {
+            runId,
+            nodes: members.map(m => ({
+              pendingMembers: [],
+              attempts: [
+                {
+                  executeMember: {
+                    ...m,
+                    memberId: m.id,
+                    session: { taskId: m.sessionId, turns: 2 },
+                  },
+                },
+              ],
+            })),
+          },
+        });
+      if (req.url === '/api/observe/data?pageSize=1') return send({ items: [] });
+      const runs = posts.map(post => ({
+        run_id: runId,
+        kind: 'workflow',
+        created_at: runCreatedAt,
+        format: 'graph-yaml@1',
+        params: {},
+        finished_at: '2026-01-03T00:00:00.800Z',
+        status: completed ? 'completed' : 'running',
+        work_dir: post.work_dir,
+      }));
+      if (req.url === '/api/v1/runs') return res.end(JSON.stringify({ runs }));
+      if (req.url === '/api/v1/runs/' + runId)
+        return res.end(JSON.stringify({ run: runs[0], sessions: members.map(m => ({ session_id: m.id.slice(2) })) }));
+      if (req.url === '/api/v1/auth/status') return res.end(JSON.stringify({ providers: [] }));
+      return res.end('[]');
+    }
     const input = JSON.parse(body);
     const last = input.messages.at(-1);
     if (last.role === 'tool') replies.push(last.content);
@@ -72,7 +181,11 @@ test('Agent compares local reports and offers a reviewable optimization without 
       ['get_current_workflow', {}],
       ['propose_workflow_patch', { changes }],
     ];
-    const call = input.tool_choice ? ['ping', {}] : calls[replies.length];
+    const call = input.tool_choice
+      ? ['ping', {}]
+      : last.role === 'user' && last.content === '运行并验证优化'
+        ? ['verify_workflow_optimization', { before: ids[1] }]
+        : calls[replies.length];
     const delta = call
       ? {
           tool_calls: [
@@ -95,7 +208,12 @@ test('Agent compares local reports and offers a reviewable optimization without 
   await once(server, 'listening');
   const address = server.address();
   if (!address || typeof address === 'string') throw Error();
-  const app = await launchWorkbench({ workspace, env: { ...process.env, AXCOR_STUDIO_USER_DATA: root } });
+  const app = await launchWorkbench({
+    workspace,
+    insightPort: address.port,
+    executionUrl: 'http://127.0.0.1:' + address.port,
+    env: { ...process.env, AXCOR_STUDIO_USER_DATA: root },
+  });
   try {
     const page = await workbenchPage(app);
     const button = (name: string) => page.getByRole('button', { name, exact: true });
@@ -115,11 +233,40 @@ test('Agent compares local reports and offers a reviewable optimization without 
     await expect(log).toContainText('评分 82 · 1000 ms · 200 Token');
     await expect(log).toContainText('变化 · +1 · +500 ms · +100 Token');
     await expect(button('应用到草稿')).toBeVisible();
+    expect(JSON.parse(replies[0]).experiments[0].eligible_control).toBe(true);
     expect(JSON.parse(replies[0]).experiments[0].experiment_id).toBe(ids[1]);
     expect(JSON.parse(replies[1]).after_minus_before).toEqual({ score: 1, duration_ms: 500, tokens: 100 });
     expect(replies.join('')).not.toMatch(/private-artifact|private-model/);
     await button('放弃修改').click();
     expect(await readFile(workspace + '/a.yaml', 'utf8')).toBe(graph);
+    const request = async () => {
+      await page.getByLabel('询问 Agent').fill('运行并验证优化');
+      await button('发送').click();
+      await expect(log.locator('.start-review')).toContainText('对照实验');
+      await expect(log.locator('.start-review')).toContainText('评分 82');
+      await expect(log.locator('.start-review')).toContainText('Insight');
+    };
+    await request();
+    await button('拒绝').click();
+    await expect(button('发送')).toBeVisible();
+    expect(posts).toHaveLength(0);
+    await request();
+    await button('确认运行并对比').click();
+    await expect(log).toContainText('等待运行完成');
+    expect(posts).toHaveLength(1);
+    expect(posts[0].work_dir).not.toBe(workspace);
+    await expect(button('发送')).toBeVisible();
+    await writeFile(
+      root + '/run-evidence/' + ids[1] + '.score',
+      JSON.stringify({ ...prior.scoreSnapshot, total: 10 }),
+    );
+    completed = true;
+    await expect(log).toContainText('变化 · +4 · -200 ms · -25 Token', { timeout: 15000 });
+    expect(posts).toHaveLength(1);
+    expect(imports).toBe(1);
+    expect(JSON.parse(await readFile(root + '/run-evidence/' + id + '.score', 'utf8')).total).toBe(86);
+    expect(replies.at(-1)).toContain('pending');
+    expect(replies.join('')).not.toContain('private-model');
   } finally {
     server.close();
     await app.close();

@@ -1,3 +1,4 @@
+import { monitorOptimization, optimizationControl } from './ideAgentOptimization';
 import { experimentQueries } from './ideAgentExperiments';
 import type { RelatedProposal } from './ideAgentRelatedPatch';
 import type { AgentTool } from './ideAgentTurn';
@@ -8,7 +9,13 @@ import { workflowQueries } from './ideAgentWorkflow';
 import { getWorkflowRun, runQueries } from './ideAgentRuns';
 import type { WorkspaceManager } from '../workspaceManager';
 import { ExecutionBackendApiError } from '../executionBackend/api';
-import { backendRequest, isRemoteBackend, submitLocalWorkflow } from '../executionBackend/http';
+import {
+  executionWorkspaceSignal,
+  getWorkflowRunDetails,
+  backendRequest,
+  isRemoteBackend,
+  submitLocalWorkflow,
+} from '../executionBackend/http';
 import { workflowStart } from './ideAgentStart';
 import type { RunEvidenceCollector } from '../executionBackend/runEvidence';
 import { ipcMain, type WebContents, type IpcMainInvokeEvent } from 'electron';
@@ -22,6 +29,12 @@ export function registerAgent(
   workspace: () => Workspace | undefined,
   evidence: RunEvidenceCollector,
   manager: Pick<WorkspaceManager, 'prepareRun' | 'rememberWorkflowVersion' | 'read'>,
+  scoreOptimization: (
+    event: IpcMainInvokeEvent,
+    workspaceId: string,
+    runId: string,
+    createdAt: string,
+  ) => Promise<void>,
 ) {
   let active:
     | {
@@ -117,6 +130,7 @@ export function registerAgent(
       if (current() || (chunk.type === 'receipt' && owner === sender() && !owner.isDestroyed()))
         owner.send('ide-agent:event', id, chunk);
     };
+    let control: ReturnType<typeof optimizationControl>;
     const start = workflowStart(
       target,
       request,
@@ -126,7 +140,9 @@ export function registerAgent(
         if (!current() || isRemoteBackend()) throw Error('Approval expired');
         const list = await backendRequest<{ runs: unknown[] }>('GET', '/api/v1/runs');
         if (!Array.isArray(list?.runs) || !current()) throw Error('Cannot verify the local controller');
-        return evidence.start(
+        let directory = '';
+        const workspaceSignal = executionWorkspaceSignal();
+        const runId = await evidence.start(
           prepared,
           async (isolated, _, version) => {
             try {
@@ -137,14 +153,41 @@ export function registerAgent(
             } catch {
               throw new ExecutionBackendApiError(409, 'Approval expired');
             }
+            directory = isolated.workspacePath!;
             return submitLocalWorkflow(isolated, () => emit({ type: 'receipt', workspaceId: target.id }));
           },
           undefined,
           commit,
           base,
         );
+        if (control) {
+          const available = () =>
+            !owner.isDestroyed() && owner === sender() && target === workspace() && !isRemoteBackend();
+          void monitorOptimization({
+            control,
+            runId,
+            root: target.root,
+            directory,
+            commit,
+            evidence,
+            current: available,
+            signal: AbortSignal.any([workspaceSignal, AbortSignal.timeout(30 * 60 * 1000)]),
+            getRun: async () => (await getWorkflowRunDetails(runId)).run,
+            score: createdAt => scoreOptimization(event, target.id, runId, createdAt),
+            emit: result => {
+              if (!owner.isDestroyed() && owner === sender())
+                owner.send('ide-agent:event', id, { type: 'optimization', workspaceId: target.id, runId, ...result });
+            },
+          });
+        }
+        return runId;
       },
       current,
+      async before => {
+        control = optimizationControl(await evidence.listExperiments(target.root), request.workflow!, before);
+        if (control)
+          return { id: control.experimentId, createdAt: control.runCreatedAt, score: control.scoreSnapshot.total };
+      },
     );
     const files = fileReader(target, request, file => manager.read(target.id, file, true), emit, current);
     active = { id, controller, start, files };
@@ -188,6 +231,7 @@ export function registerAgent(
         emit,
         start: start.tool,
         rerun: start.rerun,
+        optimize: target.kind === 'local' && request.workflow ? start.optimize : undefined,
         file: files.tool,
       });
       if (!current()) return 'cancelled';

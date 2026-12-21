@@ -18,6 +18,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import {
   isAgentWorkflow,
   type AgentEvent,
+  type OptimizationEvent,
   type AgentExperimentComparison,
   type AgentRun,
   type PatchReview,
@@ -31,6 +32,30 @@ import {
 import { remoteWorkspaceLabel, type Workspace } from '../../shared/workspace';
 import { agentLabels } from './AgentSettingsPanel';
 import type { LocaleId } from '../i18n';
+
+function optimizationLabel(stage: OptimizationEvent['stage'], english: boolean) {
+  const labels = {
+    waiting: ['等待运行完成并收集实验记录', 'Waiting for the run and its evidence'],
+    scoring: ['正在导入 Insight 并读取评分', 'Importing into Insight and reading scores'],
+    failed: ['运行失败，未进行对比。请查看运行日志。', 'Run failed. Check the run logs.'],
+    cancelled: ['运行已取消，未进行对比。', 'Run cancelled. No comparison was made.'],
+    interrupted: ['工作区已切换，自动跟踪已结束。', 'Workspace changed. Tracking ended.'],
+    timeout: [
+      '跟踪已满 30 分钟，未停止运行。请查看运行详情。',
+      'Tracking expired after 30 minutes. Check the run details.',
+    ],
+    unavailable: [
+      '无法核实本次运行或实验记录。请查看运行详情。',
+      'Could not verify this run or its evidence. Check the run details.',
+    ],
+    unscored: [
+      '未取得有效评分。请在实验详情检查 Insight 导入和评分。',
+      'No valid score. Check the Insight import and scoring in experiment details.',
+    ],
+    done: ['已完成对比', 'Comparison complete'],
+  };
+  return labels[stage][english ? 1 : 0];
+}
 
 function isRunQuery(name: string) {
   return [
@@ -107,6 +132,19 @@ export function useAgentChat(
     setStatus('idle');
     setDraft('');
     const unsubscribe = window.ideAgent.subscribe((id, event) => {
+      if (event.type === 'optimization') {
+        setSessions(previous => {
+          const history = previous.get(event.workspaceId) ?? [];
+          const updated = history.filter(line => line.type !== 'optimization' || line.runId !== event.runId);
+          return new Map(previous).set(event.workspaceId, [...updated.slice(-159), event]);
+        });
+        if (
+          event.workspaceId === workspaceId &&
+          ['failed', 'timeout', 'unavailable', 'unscored'].includes(event.stage)
+        )
+          report(optimizationLabel(event.stage, english));
+        return;
+      }
       if (event.type === 'receipt') {
         setSessions(previous =>
           new Map(previous).set(event.workspaceId, [...(previous.get(event.workspaceId) ?? []).slice(-159), event]),
@@ -500,6 +538,16 @@ export function AgentSidebar({
           </div>
         )}
         {chat.lines.map((line, index) => {
+          if (line.type === 'optimization')
+            return (
+              <div key={index}>
+                <small>
+                  {english ? 'Optimization check' : '优化验证'} · {line.runId} ·{' '}
+                  {optimizationLabel(line.stage, english)}
+                </small>
+                {line.comparison && <ExperimentResult result={line.comparison} english={english} />}
+              </div>
+            );
           if (line.type === 'receipt') {
             const id = line.runId;
             return (
@@ -690,6 +738,8 @@ function toolLabel(name: string, english: boolean) {
       return english ? 'Run nodes' : '运行节点';
     case 'get_node_logs':
       return english ? 'Node logs' : '节点日志';
+    case 'verify_workflow_optimization':
+      return english ? 'Run and compare' : '运行并对比';
     case 'rerun_workflow_node':
       return english ? 'Isolated node run' : '节点隔离重跑';
     case 'verify_workflow_node':
@@ -890,6 +940,23 @@ function Approval({
           : '修改配置会取消本次确认，请修改后重新发送。'}
       </small>
       <dl>
+        {review.control && (
+          <>
+            <dt>{english ? 'Control experiment' : '对照实验'}</dt>
+            <dd>
+              {new Date(review.control.createdAt).toLocaleString()} · {english ? 'Score' : '评分'}{' '}
+              {review.control.score}
+            </dd>
+            <dd>
+              <code>{review.control.id}</code>
+            </dd>
+            <dd>
+              {english
+                ? 'Run once. If needed, import sessions into Insight to score and compare the full run.'
+                : '完整运行一次。若缺少评分，将本次运行的会话导入 Insight 评分，并与以上分数对比。'}
+            </dd>
+          </>
+        )}
         {review.scope && (
           <>
             <dt>{english ? 'Verification target' : '验证目标'}</dt>
@@ -957,7 +1024,17 @@ function Approval({
       <div className="agent-actions">
         <button onClick={() => decide(false)}>{english ? 'Decline' : '拒绝'}</button>
         <button className="primary-button" onClick={() => decide(true)}>
-          {review.scope ? (english ? 'Confirm node run' : '确认重跑') : english ? 'Confirm run' : '确认启动'}
+          {review.control
+            ? english
+              ? 'Run and compare'
+              : '确认运行并对比'
+            : review.scope
+              ? english
+                ? 'Confirm node run'
+                : '确认重跑'
+              : english
+                ? 'Confirm run'
+                : '确认启动'}
         </button>
       </div>
     </section>

@@ -73,7 +73,7 @@ export function registerExecutionBackendIpc(
   rememberWorkflowVersion: (workDir: string, programRef: string, version: WorkflowVersion) => Promise<void>,
   remoteEvidence: () => RemoteEvidence,
   workflowTransfer: (workspaceId: string) => RemoteWorkflowTransfer | undefined,
-): RunEvidenceCollector {
+) {
   const evidence = new RunEvidenceCollector(path.join(app.getPath('userData'), 'run-evidence'), async id =>
     isRemoteBackend() ? undefined : getWorkflowRunDetails(id),
   );
@@ -414,7 +414,7 @@ export function registerExecutionBackendIpc(
       return snapshot;
     },
   );
-  ipcMain.handle('execution:import-workflow', async (event, workspaceId: string, id: string, createdAt: string) => {
+  async function importRun(event: IpcMainInvokeEvent, workspaceId: string, id: string, createdAt: string) {
     guard(event);
     const remote = workflowTransfer(workspaceId);
     const signal = executionWorkspaceSignal();
@@ -452,7 +452,8 @@ export function registerExecutionBackendIpc(
       if (bindings.get(key) === task) bindings.delete(key);
       throw error;
     }
-  });
+  }
+  ipcMain.handle('execution:import-workflow', importRun);
   ipcMain.handle('execution:import-to-insight', async (_event, sessionId: string) => {
     const target = insightTarget();
     await target.ensureReady();
@@ -476,5 +477,10 @@ export function registerExecutionBackendIpc(
   );
   ipcMain.on('execution:subscribe-events', (_event, runId: string) => subscribeExecutionEvents(runId));
   ipcMain.on('execution:unsubscribe-events', (_event, runId: string) => unsubscribeExecutionEvents(runId));
-  return evidence;
+  async function scoreOptimization(event: IpcMainInvokeEvent, workspaceId: string, id: string, createdAt: string) {
+    const imported = await importRun(event, workspaceId, id, createdAt);
+    if (!imported.complete || imported.runId !== id) throw Error('Incomplete verification evidence');
+    await scoreRun(event, workspaceId, id, createdAt, false);
+  }
+  return { evidence, scoreOptimization };
 }
