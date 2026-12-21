@@ -30,7 +30,13 @@ import { agentLabels } from './AgentSettingsPanel';
 import type { LocaleId } from '../i18n';
 
 function isRunQuery(name: string) {
-  return ['list_workflow_runs', 'get_workflow_run', 'get_workflow_nodes', 'get_node_logs'].includes(name);
+  return [
+    'list_workflow_runs',
+    'get_workflow_run',
+    'get_workflow_nodes',
+    'get_node_logs',
+    'verify_workflow_node',
+  ].includes(name);
 }
 type Line =
   | Exclude<AgentEvent, StartReview | PatchReview | FileReview>
@@ -208,6 +214,28 @@ export function useAgentChat(
     report,
     review,
     patch: status === 'done' ? patch : undefined,
+    async verifyNode(runId: string, nodeId: string) {
+      if (!workspaceId) return;
+      try {
+        const result = await window.ideAgent.verifyNode(workspaceId, runId, nodeId);
+        setLines(previous => [
+          ...previous.slice(-159),
+          {
+            type: 'tool',
+            id: crypto.randomUUID(),
+            name: 'verify_workflow_node',
+            state: 'done',
+            result,
+          },
+        ]);
+      } catch {
+        report(
+          english
+            ? 'Node result unavailable. Check the run details and connection.'
+            : '暂时无法获取节点结果，请检查运行详情和 Axcor 连接。',
+        );
+      }
+    },
     resolvePatch(approve: boolean) {
       if (!patch) return;
       setPatch(undefined);
@@ -441,14 +469,26 @@ export function AgentSidebar({
           if (line.type === 'receipt') {
             const id = line.runId;
             return (
-              <button className="agent-run" key={index} onClick={id ? () => openRun(id) : openRuns}>
-                {id
-                  ? (english ? 'Accepted · ' : '已受理 · ') + id + (english ? ' · Open details' : ' · 打开详情')
-                  : english
-                    ? 'Submission uncertain · Check runs'
-                    : '启动结果不确定 · 核对运行列表'}{' '}
-                →
-              </button>
+              <div key={index}>
+                <button className="agent-run" onClick={id ? () => openRun(id) : openRuns}>
+                  {id
+                    ? (english ? 'Accepted · ' : '已受理 · ') + id + (english ? ' · Open details' : ' · 打开详情')
+                    : english
+                      ? 'Submission uncertain · Check runs'
+                      : '启动结果不确定 · 核对运行列表'}{' '}
+                  →
+                </button>
+                {id && line.nodeId && (
+                  <button
+                    className="agent-inline"
+                    disabled={working}
+                    onClick={() => void chat.verifyNode(id, line.nodeId!)}
+                  >
+                    {english ? 'Check result · ' : '查看验证结果 · '}
+                    {line.nodeId}
+                  </button>
+                )}
+              </div>
             );
           }
           if (line.type === 'text') return <AgentMarkdown key={index} text={line.text} />;
@@ -463,6 +503,20 @@ export function AgentSidebar({
               return (
                 <WorkflowRuns key={index} name={line.name} runs={line.result} english={english} openRun={openRun} />
               );
+            if (typeof line.result === 'object' && 'verification' in line.result) {
+              const result = line.result;
+              const labels = english
+                ? { passed: 'Passed', failed: 'Failed', pending: 'Pending', inconclusive: 'Inconclusive' }
+                : { passed: '验证通过', failed: '验证失败', pending: '等待结果', inconclusive: '未能确认' };
+              return (
+                <button key={index} className="agent-run" onClick={() => openRun(result.run_id)}>
+                  {labels[result.verification]} · {result.node_id} · {result.node_status}
+                  {' · '}
+                  {english ? 'Attempts ' : '尝试次数 '}
+                  {result.attempts} · {result.run_id} →
+                </button>
+              );
+            }
             if (line.result === 'clarify')
               return (
                 <p key={index}>
@@ -596,6 +650,10 @@ function toolLabel(name: string, english: boolean) {
       return english ? 'Run nodes' : '运行节点';
     case 'get_node_logs':
       return english ? 'Node logs' : '节点日志';
+    case 'rerun_workflow_node':
+      return english ? 'Isolated node run' : '节点隔离重跑';
+    case 'verify_workflow_node':
+      return english ? 'Check node result' : '核对节点结果';
     case 'start_current_workflow':
       return english ? 'Isolated run' : '隔离启动';
     default:
@@ -720,12 +778,29 @@ function Approval({
           : '修改配置会取消本次确认，请修改后重新发送。'}
       </small>
       <dl>
+        {review.scope && (
+          <>
+            <dt>{english ? 'Verification target' : '验证目标'}</dt>
+            <dd>
+              <strong>{review.scope.target}</strong>
+            </dd>
+            <dt>
+              {english ? 'Target and all upstream nodes' : '目标及全部上游节点'} · {review.scope.included.length}
+            </dt>
+            <dd className="agent-params">{review.scope.included.join(', ')}</dd>
+            <dd>
+              {english ? 'Excluded nodes: ' : '排除节点数 '}
+              {review.scope.excluded}
+              {english ? ' · Fresh run without previous outputs.' : ' · 新建运行，不复用历史产物。'}
+            </dd>
+          </>
+        )}
         <dt>{english ? 'Workflow' : '工作流'}</dt>
         <dd>{review.workflow}</dd>
         <dt>{english ? 'Workspace' : '工作空间'}</dt>
         <dd>{review.root}</dd>
         <dt>
-          Git SHA{' '}
+          {review.scope ? (english ? 'Base Git SHA' : '基础 Git SHA') : 'Git SHA'}{' '}
           <button
             className="text-button"
             onClick={async () => {
@@ -770,7 +845,7 @@ function Approval({
       <div className="agent-actions">
         <button onClick={() => decide(false)}>{english ? 'Decline' : '拒绝'}</button>
         <button className="primary-button" onClick={() => decide(true)}>
-          {english ? 'Confirm run' : '确认启动'}
+          {review.scope ? (english ? 'Confirm node run' : '确认重跑') : english ? 'Confirm run' : '确认启动'}
         </button>
       </div>
     </section>

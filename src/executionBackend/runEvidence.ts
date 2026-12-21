@@ -108,6 +108,7 @@ export class RunEvidenceCollector {
     submit: Submit<T>,
     readSession?: ReadSession,
     revision = 'HEAD',
+    inputBaseCommit?: string,
   ): Promise<T> {
     if (!input.workspacePath || !input.evidence) throw new Error('Run evidence requires a local workspace.');
     const root = await fs.realpath(input.workspacePath);
@@ -121,6 +122,7 @@ export class RunEvidenceCollector {
       revision,
       RUN_EVIDENCE_WORKTREES,
     );
+    if (inputBaseCommit) checkout.version.baseCommit = inputBaseCommit;
     if (snapshot && revision !== snapshot.base) checkout.version.baseCommit = snapshot.base;
     const directory = checkout.workspacePath;
     let acceptedId: string | undefined;

@@ -6,6 +6,13 @@ import type { AddressInfo } from 'node:net';
 import { expect } from '@playwright/test';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright';
 
+// Git can remove .git/worktrees while another Git process is enumerating its entries.
+export async function expectEvidenceCleanup(list: () => string) {
+  await expect(() => {
+    expect(list()).not.toContain('axcor-run-evidence');
+  }).toPass({ timeout: 5000 });
+}
+
 export async function workbenchPage(app: ElectronApplication, chooseLocal = true): Promise<Page> {
   if (chooseLocal) {
     const startup = await app.firstWindow();

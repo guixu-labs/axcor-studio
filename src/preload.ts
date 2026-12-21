@@ -189,6 +189,7 @@ contextBridge.exposeInMainWorld('insight', {
 });
 
 const ideAgent: Window['ideAgent'] = {
+  verifyNode: (workspaceId, runId, nodeId) => ipcRenderer.invoke('ide-agent:verify-node', workspaceId, runId, nodeId),
   read: () => ipcRenderer.invoke('ide-agent:read'),
   revealKey: endpoint => ipcRenderer.invoke('ide-agent:reveal-key', endpoint),
   decide: (id, token, approved) => ipcRenderer.invoke('ide-agent:decide', id, token, approved),

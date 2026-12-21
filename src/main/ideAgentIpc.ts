@@ -2,7 +2,7 @@ import { fileReader } from './ideAgentRelated';
 import { workflowPatch } from './ideAgentPatch';
 import type { PatchReview } from '../shared/ideAgent';
 import { workflowQueries } from './ideAgentWorkflow';
-import { runQueries } from './ideAgentRuns';
+import { getWorkflowRun, runQueries } from './ideAgentRuns';
 import type { WorkspaceManager } from '../workspaceManager';
 import { ExecutionBackendApiError } from '../executionBackend/api';
 import { backendRequest, isRemoteBackend, submitLocalWorkflow } from '../executionBackend/http';
@@ -32,6 +32,17 @@ export function registerAgent(
   function authorize(event: IpcMainInvokeEvent) {
     if (event.sender !== sender() || event.senderFrame !== event.sender.mainFrame) throw Error('Forbidden');
   }
+  ipcMain.handle('ide-agent:verify-node', async (event, workspaceId, runId, nodeId) => {
+    authorize(event);
+    const target = workspace();
+    if (!target || target.id !== workspaceId || typeof runId !== 'string' || typeof nodeId !== 'string' || !nodeId)
+      throw Error('Invalid verification request');
+    const tool = getWorkflowRun(target, evidence, [], 'verify_workflow_node');
+    const result = await tool.execute({ run_id: runId, node_id: nodeId }, AbortSignal.timeout(15000));
+    if (target !== workspace() || typeof result !== 'object' || !('verification' in result))
+      throw Error('Result unavailable');
+    return result;
+  });
   ipcMain.handle('ide-agent:read', event => {
     authorize(event);
     return agentModel.read();
@@ -97,7 +108,7 @@ export function registerAgent(
       target,
       request,
       emit,
-      async (input, commit, valid) => {
+      async (input, commit, valid, base) => {
         const prepared = await manager.prepareRun(input);
         if (!current() || isRemoteBackend()) throw Error('Approval expired');
         const list = await backendRequest<{ runs: unknown[] }>('GET', '/api/v1/runs');
@@ -117,6 +128,7 @@ export function registerAgent(
           },
           undefined,
           commit,
+          base,
         );
       },
       current,
@@ -153,6 +165,7 @@ export function registerAgent(
         stream: agentModel.stream,
         emit,
         start: start.tool,
+        rerun: start.rerun,
         file: files.tool,
       });
       if (!current()) return 'cancelled';

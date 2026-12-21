@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { expect, test } from '@playwright/test';
-import { launchWorkbench, workbenchPage } from './launch';
+import { expectEvidenceCleanup, launchWorkbench, workbenchPage } from './launch';
 
 test('Studio starts a workflow, reopens it after cleanup and retains interrupted and late receipts', async () => {
   const folder = test.info().outputPath('project');
@@ -296,7 +296,7 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     expect(posts[0].program_path).toBe(posts[0].work_dir + '/a.yaml');
     expect(execFileSync('git', ['-C', posts[0].work_dir, 'rev-parse', 'HEAD'])).toEqual(git('rev-parse', 'HEAD'));
     details = true;
-    await expect.poll(() => git('worktree', 'list').toString()).not.toContain('axcor-run-evidence');
+    await expectEvidenceCleanup(() => git('worktree', 'list').toString());
     await ask('最近有哪些运行？');
     const completed = log.getByRole('button', { name: /accepted-44.*已完成/ });
     await expect(completed).toHaveCount(1);
@@ -313,7 +313,7 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await expect(log.getByRole('button', { name: /已受理.*lost-44/ })).toBeVisible();
     await expect(log.getByRole('button', { name: /核对运行列表/ })).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect.poll(() => git('worktree', 'list').toString()).not.toContain('axcor-run-evidence');
+    await expectEvidenceCleanup(() => git('worktree', 'list').toString());
     expect(posts).toHaveLength(2);
     async function checkout(name: string) {
       await button('版本').click();
@@ -327,7 +327,7 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await expect.poll(() => posts.length).toBe(3);
     await checkout('other');
     release();
-    await expect.poll(() => git('worktree', 'list').toString()).not.toContain('axcor-run-evidence');
+    await expectEvidenceCleanup(() => git('worktree', 'list').toString());
     await expect(log).not.toContainText('late-44');
     await checkout('main');
     await expect(log.getByRole('button', { name: /late-44/ })).toBeVisible();
