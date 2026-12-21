@@ -18,7 +18,7 @@ export type OptimizationEvent = {
   comparison?: AgentExperimentComparison;
 };
 export type StartReview = {
-  control?: { id: string; createdAt: string; score: number };
+  control?: { id: string; createdAt: string; score: number; baselineScoredAt?: string };
   type: 'review';
   token: string;
   root: string;
@@ -69,7 +69,12 @@ interface ExperimentMetrics {
   tokens: number | null;
   dimensions: Record<string, number | null>;
 }
+export interface BaselineSummary extends Omit<ExperimentMetrics, 'dimensions'> {
+  baseline_scored_at: string;
+  eligible_control: boolean;
+}
 export interface AgentExperimentComparison {
+  baseline_scored_at?: string;
   comparability: 'direct' | 'reference' | 'incompatible';
   reasons: (
     | 'missing_score'
@@ -88,7 +93,8 @@ export interface AgentExperimentComparison {
   after: ExperimentMetrics;
   after_minus_before: Pick<ExperimentMetrics, 'score' | 'duration_ms' | 'tokens'>;
 }
-export type ToolValue = AgentExperimentComparison | NodeVerification | string | AgentRun[] | { accepted: string };
+export type ToolValue =
+  BaselineSummary | AgentExperimentComparison | NodeVerification | string | AgentRun[] | { accepted: string };
 export type ToolFailure = 'failed' | 'denied' | 'unknown' | 'invalid';
 export type ToolError = { state: 'failed'; error: ToolFailure; message?: string; action?: 'changes' };
 export type ToolOutcome = { state: 'done'; result: ToolValue } | ToolError;

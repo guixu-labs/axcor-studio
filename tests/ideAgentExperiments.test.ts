@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { monitorOptimization, optimizationControl } from '../src/main/ideAgentOptimization';
 import type { OptimizationEvent } from '../src/shared/ideAgent';
-import { experimentQueries } from '../src/main/ideAgentExperiments';
+import {
+  catalogKey,
+  flowKey,
+  localEnvironment,
+  localExperimentKey,
+  readPersonalBaseline,
+} from '../src/shared/personalBaseline';
+import { experimentQueries, personalBaseline } from '../src/main/ideAgentExperiments';
 import type { LocalExperiment } from '../src/shared/runEvidence';
 
 const local = { kind: 'local' as const, root: '/private', id: 'local' };
@@ -247,4 +254,78 @@ test('reports cancellation, deadline and missing scores without launching anothe
     assert.equal(events.at(-1)?.stage, stage);
     assert.equal(events.at(-1)?.comparison, undefined);
   }
+});
+
+test('frozen score stays available beyond recent results without leaking notes', async () => {
+  const rows = Array.from({ length: 13 }, (_, i) => ({ ...row(i), projectIdentity: 'project' }));
+  const target = rows[0];
+  const baseline = {
+    id: target.experimentId,
+    key: localExperimentKey(target),
+    environment: localEnvironment(target),
+    score: structuredClone(target.scoreSnapshot!),
+    name: 'secret-name',
+  };
+  const storage = {
+    getItem: (key: string) => {
+      assert.equal(key, catalogKey('project'));
+      return JSON.stringify({
+        aliases: {},
+        baselines: { [flowKey(workflow)]: baseline },
+        history: { private: 'secret-history' },
+      });
+    },
+  };
+  const reader = async (project: string, path: string) => readPersonalBaseline(storage, project, path);
+  target.scoreSnapshot!.total = 99;
+  const [list, compare, get] = experimentQueries(local, { workflow }, { listExperiments: async () => rows }, reader);
+  assert.doesNotMatch(String(await list.execute({}, signal)), new RegExp(target.experimentId));
+  const info = await get.execute({}, signal);
+  assert.ok(typeof info === 'object' && 'eligible_control' in info);
+  assert.equal(info.score, 70);
+  assert.equal(info.eligible_control, true);
+  const compared = await compare.execute({ before: 'baseline', after: rows[1].experimentId }, signal);
+  assert.ok(typeof compared === 'object' && 'comparability' in compared);
+  assert.equal(compared.after_minus_before.score, 1);
+  assert.equal(compared.baseline_scored_at, baseline.score.scoredAt);
+  assert.doesNotMatch(JSON.stringify({ compared, info }), /secret|private|sensitive|hidden|project/);
+  assert.equal(target.scoreSnapshot!.total, 99);
+  const self = await compare.execute({ before: 'baseline', after: target.experimentId }, signal);
+  assert.ok(typeof self === 'object' && 'state' in self && self.state === 'failed');
+  baseline.score.total = 89;
+  const updated = await personalBaseline(rows, workflow, reader);
+  assert.equal(updated?.scoreSnapshot.total, 89);
+});
+
+test('missing, foreign, corrupted or unavailable frozen scores cannot fall back to live scores', async () => {
+  const a = row(1);
+  const baseline = {
+    id: a.experimentId,
+    key: localExperimentKey(a),
+    environment: localEnvironment(a),
+    score: a.scoreSnapshot!,
+  };
+  for (const overrides of [
+    { key: 'remote' },
+    { environment: 'other' },
+    { id: 'missing' },
+    { score: { ...baseline.score, runId: 'foreign' } },
+    { score: { ...baseline.score, runCreatedAt: 'old' } },
+    { score: { ...baseline.score, scoredAt: 'invalid' } },
+    { score: { ...baseline.score, total: NaN } },
+  ]) {
+    assert.equal(await personalBaseline([a], workflow, async () => ({ ...baseline, ...overrides })), undefined);
+  }
+  for (const overrides of [{ workflowPath: 'other.yaml' }, { linkedSource: 'remote' }, { sessionEnded: true }]) {
+    assert.equal(await personalBaseline([{ ...a, ...overrides }], workflow, async () => baseline), undefined);
+  }
+  const [, compare, get] = experimentQueries(
+    local,
+    { workflow },
+    { listExperiments: async () => [a, row(2)] },
+    async () => undefined,
+  );
+  assert.match(String(await get.execute({}, signal)), /No matching/);
+  const result = await compare.execute({ before: 'baseline', after: row(2).experimentId }, signal);
+  assert.ok(typeof result === 'object' && 'state' in result && result.state === 'failed');
 });

@@ -1,3 +1,4 @@
+import { readPersonalBaseline } from './shared/personalBaseline';
 import { contextBridge, ipcRenderer } from 'electron';
 import type { RunEvent } from './shared/protocol';
 import type { ExecutionBackendBridge } from './shared/executionBackendIpc';
@@ -187,6 +188,17 @@ contextBridge.exposeInMainWorld('insight', {
       ipcRenderer.removeListener('insight:load-failed', handler);
     };
   },
+});
+
+ipcRenderer.on('ide-agent:baseline', (event, { project, workflow }: { project: string; workflow: string }) => {
+  const [port] = event.ports;
+  try {
+    port.postMessage({ selected: readPersonalBaseline(window.localStorage, project, workflow) });
+  } catch {
+    port.postMessage(null);
+  } finally {
+    port.close();
+  }
 });
 
 const ideAgent: Window['ideAgent'] = {

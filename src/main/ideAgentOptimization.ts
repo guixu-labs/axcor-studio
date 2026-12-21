@@ -5,7 +5,7 @@ import type { OptimizationEvent } from '../shared/ideAgent';
 import type { LocalExperiment, RunEvidence } from '../shared/runEvidence';
 import { compare, scoreOf, controlScore } from './ideAgentExperiments';
 
-export function optimizationControl(records: LocalExperiment[], workflow: string, id: string) {
+export function optimizationControl(records: LocalExperiment[], workflow: string, id: string, personal = false) {
   const row = records.find(item => item.experimentId === id);
   if (
     !row ||
@@ -28,12 +28,13 @@ export function optimizationControl(records: LocalExperiment[], workflow: string
     state,
     outcome,
     workflowPath: workflow,
+    ...(personal ? { baselineScoredAt: new Date(snapshot.scoredAt).toISOString() } : {}),
     scoreSnapshot: structuredClone(snapshot),
   };
 }
 
 interface Verification {
-  control: LocalExperiment;
+  control: LocalExperiment & { baselineScoredAt?: string };
   runId: string;
   directory: string;
   commit: string;
@@ -119,7 +120,7 @@ export async function monitorOptimization(job: Verification) {
             if (!active()) return stopped();
             if (!after || !scoreOf(after)) return emit({ stage: 'unscored' });
           }
-          return emit({ stage: 'done', comparison: compare(control, after) });
+          return emit({ stage: 'done', comparison: compare(control, after, control.baselineScoredAt) });
         }
       }
       await delay(job.interval ?? 3000, undefined, { signal });
