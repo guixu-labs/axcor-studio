@@ -25,6 +25,7 @@ export type AgentRequest = {
   workspaceId?: string;
   displayedRunIds?: string[];
   workflow?: string;
+  source?: string;
 };
 export type TurnStatus = AgentFailure | 'done' | 'cancelled' | 'limit' | 'busy' | 'duplicate' | 'truncated';
 export interface AgentSettingsBridge {

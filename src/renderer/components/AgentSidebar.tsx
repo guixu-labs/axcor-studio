@@ -28,7 +28,7 @@ import { agentLabels } from './AgentSettingsPanel';
 import type { LocaleId } from '../i18n';
 
 function isRunQuery(name: string) {
-  return name === 'list_workflow_runs' || name === 'get_workflow_run';
+  return ['list_workflow_runs', 'get_workflow_run', 'get_workflow_nodes', 'get_node_logs'].includes(name);
 }
 type Line = Exclude<AgentEvent, StartReview> | { type: 'user'; text: string } | { type: 'stopped'; name: string };
 function finishTools(previous: Line[]): Line[] {
@@ -165,6 +165,7 @@ export function useAgentChat(
         workspaceId,
         displayedRunIds,
         workflow,
+        source: workflow && source.length <= 2097152 ? source : undefined,
         english,
         start: { ...options, digest, dirty: options.dirty || invalidated.current },
       })
@@ -532,6 +533,14 @@ function toolLabel(name: string, english: boolean) {
       return english ? 'Recent runs' : '最近运行';
     case 'get_workflow_run':
       return english ? 'Run status' : '运行状态';
+    case 'get_current_workflow':
+      return english ? 'Workflow structure' : '工作流结构';
+    case 'validate_workflow':
+      return english ? 'Workflow checks' : '工作流检查';
+    case 'get_workflow_nodes':
+      return english ? 'Run nodes' : '运行节点';
+    case 'get_node_logs':
+      return english ? 'Node logs' : '节点日志';
     case 'start_current_workflow':
       return english ? 'Isolated run' : '隔离启动';
     default:

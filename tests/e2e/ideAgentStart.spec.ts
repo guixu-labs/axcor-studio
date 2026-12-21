@@ -70,7 +70,23 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
       send({ tool_calls: [{ index: 0, id: 'abc', function: { name: 'ping', arguments: '{}' } }] }, 'tool_calls');
     } else {
       const last = input.messages.at(-1);
-      if (last.role === 'user') {
+      if (last.role === 'user' && last.content === 'inspect draft') {
+        send(
+          {
+            tool_calls: ['get_current_workflow', 'validate_workflow'].map((name, index) => ({
+              index,
+              id: name,
+              function: { name, arguments: '{}' },
+            })),
+          },
+          'tool_calls',
+        );
+      } else if (last.tool_call_id === 'validate_workflow') {
+        const summary = input.messages.at(-2).content;
+        const ok =
+          summary.includes('verify') && !body.includes('echo ok') && JSON.parse(last.content).errorCount === 0;
+        send({ content: ok ? '草稿检查成功' : '草稿检查失败' }, 'stop');
+      } else if (last.role === 'user') {
         const name =
           last.content === '最近有哪些运行？'
             ? 'list_workflow_runs'
@@ -119,6 +135,10 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await page.locator('.monaco-editor').click();
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.insertText(graph);
+    await ask('inspect draft');
+    await expect(log).toContainText('草稿检查成功');
+    await expect(log).toContainText('工作流结构');
+    await expect(log).toContainText('工作流检查');
     await ask('run with unsaved changes');
     await expect(page.getByRole('dialog')).toContainText('请先保存');
     await page.getByRole('dialog').getByRole('button').click();
