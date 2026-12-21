@@ -1,3 +1,4 @@
+import { experimentQueries } from './ideAgentExperiments';
 import { fileReader } from './ideAgentRelated';
 import { workflowPatch } from './ideAgentPatch';
 import type { PatchReview } from '../shared/ideAgent';
@@ -160,6 +161,7 @@ export function registerAgent(
         tools: [
           ...runQueries(target, evidence, request.displayedRunIds),
           ...workflowQueries(request, files.allowed),
+          ...experimentQueries(target, request, evidence),
           proposal,
         ],
         stream: agentModel.stream,
