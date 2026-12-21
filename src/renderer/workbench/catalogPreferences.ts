@@ -1,4 +1,5 @@
-import type { ScoreSnapshot } from '../../shared/workflowScore';
+import { flowKey, resolveWorkflow, type FrozenBaseline } from '../../shared/personalBaseline';
+export { flowKey, resolveWorkflow };
 
 interface RowKey {
   key: string;
@@ -6,12 +7,8 @@ interface RowKey {
   workflow: string;
   timestamp: number;
 }
-export interface Baseline {
-  key: string;
-  id: string;
-  environment: string;
+export interface Baseline extends FrozenBaseline {
   name: string;
-  score: ScoreSnapshot;
 }
 export interface Preferences {
   sequences: Record<string, number>;
@@ -24,11 +21,6 @@ export interface Preferences {
 }
 export function defaults(): Preferences {
   return { sequences: {}, numbers: {}, favorites: [], archived: [], aliases: {}, baselines: {}, history: {} };
-}
-// Keys may be arbitrary paths, including inherited Object property names.
-export const flowKey = (value: string) => JSON.stringify(value);
-export function resolveWorkflow(prefs: Preferences, path: string) {
-  return prefs.aliases[flowKey(path)] ?? path;
 }
 export function numberRows(prefs: Preferences, rows: RowKey[]) {
   const sequences = { ...prefs.sequences },

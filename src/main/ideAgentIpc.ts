@@ -1,5 +1,5 @@
 import { monitorOptimization, optimizationControl } from './ideAgentOptimization';
-import { experimentQueries } from './ideAgentExperiments';
+import { experimentQueries, personalBaseline, type ReadBaseline } from './ideAgentExperiments';
 import type { RelatedProposal } from './ideAgentRelatedPatch';
 import type { AgentTool } from './ideAgentTurn';
 import { fileReader } from './ideAgentRelated';
@@ -18,7 +18,7 @@ import {
 } from '../executionBackend/http';
 import { workflowStart } from './ideAgentStart';
 import type { RunEvidenceCollector } from '../executionBackend/runEvidence';
-import { ipcMain, type WebContents, type IpcMainInvokeEvent } from 'electron';
+import { MessageChannelMain, ipcMain, type WebContents, type IpcMainInvokeEvent } from 'electron';
 import type { Workspace } from '../shared/workspace';
 import { isAgentWorkflow, type AgentEvent, type AgentRequest, type TurnStatus } from '../shared/ideAgent';
 import { agentModel } from './ideAgentModel';
@@ -130,6 +130,29 @@ export function registerAgent(
       if (current() || (chunk.type === 'receipt' && owner === sender() && !owner.isDestroyed()))
         owner.send('ide-agent:event', id, chunk);
     };
+    const readBaseline: ReadBaseline = (project, workflow) =>
+      new Promise((resolve, reject) => {
+        const { port1, port2 } = new MessageChannelMain();
+        const fail = () => {
+          cleanup();
+          reject(Error('Baseline unavailable'));
+        };
+        const timer = setTimeout(fail, 5000);
+        function cleanup() {
+          clearTimeout(timer);
+          controller.signal.removeEventListener('abort', fail);
+          port1.close();
+        }
+        if (!current()) return fail();
+        controller.signal.addEventListener('abort', fail, { once: true });
+        port1.once('message', ({ data }) => {
+          if (!current() || data === null) return fail();
+          cleanup();
+          resolve(data.selected);
+        });
+        port1.start();
+        owner.postMessage('ide-agent:baseline', { project, workflow }, [port2]);
+      });
     let control: ReturnType<typeof optimizationControl>;
     const start = workflowStart(
       target,
@@ -184,9 +207,20 @@ export function registerAgent(
       },
       current,
       async before => {
-        control = optimizationControl(await evidence.listExperiments(target.root), request.workflow!, before);
+        const rows = await evidence.listExperiments(target.root);
+        if (before === 'baseline') {
+          const selected = await personalBaseline(rows, request.workflow!, readBaseline);
+          control = selected
+            ? optimizationControl([selected], request.workflow!, selected.experimentId, true)
+            : undefined;
+        } else control = optimizationControl(rows, request.workflow!, before);
         if (control)
-          return { id: control.experimentId, createdAt: control.runCreatedAt, score: control.scoreSnapshot.total };
+          return {
+            id: control.experimentId,
+            createdAt: control.runCreatedAt,
+            score: control.scoreSnapshot.total,
+            baselineScoredAt: control.baselineScoredAt,
+          };
       },
     );
     const files = fileReader(target, request, file => manager.read(target.id, file, true), emit, current);
@@ -215,7 +249,7 @@ export function registerAgent(
         tools: [
           ...runQueries(target, evidence, request.displayedRunIds),
           ...workflowQueries(request, files.allowed),
-          ...experimentQueries(target, request, evidence),
+          ...experimentQueries(target, request, evidence, readBaseline),
           singlePreview(
             workflowPatch(request, value => {
               patch = value;

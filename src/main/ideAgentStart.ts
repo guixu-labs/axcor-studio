@@ -139,6 +139,11 @@ export function workflowStart(
         }
       }
       const control = before === undefined ? undefined : await selectControl?.(before);
+      if (before === 'baseline' && !control)
+        return block(
+          '当前工作流没有可用于验证的个人基线。请在实验列表选择已完成且有评分的本地完整运行作为基线。',
+          'Set a scored, completed local full run as this workflow’s personal baseline in Experiments.',
+        );
       if (before !== undefined && !control)
         return block(
           '请从当前工作流的本地实验中选择一次已完成、有评分的完整运行作为对照。',
@@ -224,7 +229,8 @@ export function workflowStart(
     parameters: { before: { type: 'string' } },
     description:
       'Only when explicitly asked to run and compare an optimization. Use list_workflow_experiments ' +
-      'to select an eligible_control experiment_id as before. Ask if ambiguous. ' +
+      'to select an eligible_control experiment_id as before. For a personal baseline use before="baseline" ' +
+      'after get_workflow_baseline. Ask if ambiguous. ' +
       'Requires approval for one isolated full run of the committed workflow and Insight import for scoring. ' +
       'Studio will track and compare outside chat. Never claim improvement on acceptance or retry a launch.',
   };

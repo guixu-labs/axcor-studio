@@ -1,3 +1,4 @@
+import { localEnvironment, localExperimentKey, type FrozenBaseline } from '../shared/personalBaseline';
 import type { RunEvidenceCollector } from '../executionBackend/runEvidence';
 import { comparability, scoreDifference } from '../shared/experimentComparison';
 import type { AgentExperimentComparison, AgentRequest } from '../shared/ideAgent';
@@ -48,12 +49,48 @@ function summary(record: LocalExperiment) {
   };
 }
 
-export function compare(left: LocalExperiment, right: LocalExperiment): AgentExperimentComparison {
+export type ReadBaseline = (project: string, workflow: string) => Promise<FrozenBaseline | undefined>;
+
+export async function personalBaseline(records: LocalExperiment[], workflow: string, read?: ReadBaseline) {
+  const origin = records.find(row => row.workflowPath === workflow && !row.linkedSource);
+  if (!origin || !read) return;
+  const project = origin.projectIdentity ?? origin.workspaceRoot;
+  const frozen = await read(project, workflow);
+  if (!frozen) return;
+  const row = records.find(item => item.experimentId === frozen.id);
+  if (
+    !row ||
+    row.workflowPath !== workflow ||
+    row.linkedSource ||
+    row.sessionEnded ||
+    !/^[a-f0-9]{64}$/.test(row.experimentId) ||
+    !Number.isFinite(Date.parse(row.runCreatedAt)) ||
+    (row.projectIdentity ?? row.workspaceRoot) !== project ||
+    frozen.key !== localExperimentKey(row) ||
+    frozen.environment !== localEnvironment(row)
+  )
+    return;
+  const selected = { ...row, scoreSnapshot: frozen.score };
+  const score = scoreOf(selected);
+  if (
+    !score ||
+    !Number.isFinite(Date.parse(score.scoredAt)) ||
+    !Array.isArray(score.dimensions) ||
+    score.dimensions.some(d => !d || typeof d.id !== 'string') ||
+    (score.models !== undefined && (!Array.isArray(score.models) || score.models.some(m => typeof m !== 'string')))
+  )
+    return;
+  return { ...selected, scoreSnapshot: score };
+}
+
+export function compare(
+  left: LocalExperiment,
+  right: LocalExperiment,
+  baselineScoredAt?: string,
+): AgentExperimentComparison {
   const a = scoreOf(left);
   const b = scoreOf(right);
-  const environment = (row: LocalExperiment) =>
-    (row.executionEnvironment ?? 'local') + '@' + (row.projectIdentity ?? row.workspaceRoot);
-  const level = comparability(a, b, environment(left), environment(right));
+  const level = comparability(a, b, localEnvironment(left), localEnvironment(right));
   const reasons: AgentExperimentComparison['reasons'] = [];
   if (!a || !b) reasons.push('missing_score');
   else if (level === 'incompatible') reasons.push('different_or_unverified_scoring_rules');
@@ -63,7 +100,7 @@ export function compare(left: LocalExperiment, right: LocalExperiment): AgentExp
   if (!a?.models?.length || !b?.models?.length) reasons.push('missing_models');
   else if (JSON.stringify([...a.models].sort()) !== JSON.stringify([...b.models].sort()))
     reasons.push('different_models');
-  if (environment(left) !== environment(right)) reasons.push('different_environments');
+  if (localEnvironment(left) !== localEnvironment(right)) reasons.push('different_environments');
   if ([left, right].some(row => row.outcome !== 'completed')) reasons.push('completion_not_confirmed');
   if ([left, right].some(row => row.inputBaseCommit)) reasons.push('snapshot_may_be_partial_run');
   if ([left, right].some(row => row.state !== 'ready')) reasons.push('incomplete_evidence');
@@ -81,6 +118,7 @@ export function compare(left: LocalExperiment, right: LocalExperiment): AgentExp
   const after = summary(right);
   const delta = (x: number | null, y: number | null) => (x === null || y === null ? null : y - x);
   return {
+    ...(baselineScoredAt ? { baseline_scored_at: baselineScoredAt } : {}),
     comparability: level === 'direct' && reasons.length ? 'reference' : level,
     reasons,
     before: { ...before, dimensions: dimensions(left) },
@@ -97,6 +135,7 @@ export function experimentQueries(
   workspace: Workspace,
   request: Pick<AgentRequest, 'workflow' | 'english'>,
   evidence: Pick<RunEvidenceCollector, 'listExperiments'>,
+  readBaseline?: ReadBaseline,
 ): AgentTool[] {
   const { workflow, english } = request;
   if (workspace.kind !== 'local' || !workflow || !/\.ya?ml$/i.test(workflow)) return [];
@@ -117,7 +156,7 @@ export function experimentQueries(
       name: 'list_workflow_experiments',
       description:
         'List up to 10 latest local experiments for the active YAML, newest first. ' +
-        'These are current scores, not frozen personal baselines. Use experiment_id, never run numbers.',
+        'Current scores only. For a frozen personal baseline use get_workflow_baseline.',
       effect: 'read',
       parameters: {},
       async execute(_, signal) {
@@ -135,7 +174,8 @@ export function experimentQueries(
     {
       name: 'compare_workflow_experiments',
       description:
-        'Compare two distinct experiment IDs from list_workflow_experiments. Use older as before ' +
+        'Compare two distinct experiment IDs. For a personal baseline use before="baseline" and a different ' +
+        'local experiment_id as after. Otherwise use the older experiment as before ' +
         'unless specified. Cite timestamps, deltas and reasons. Only direct comparisons support ranking. ' +
         'For reference or incompatible results explain limitations and suggest a controlled rerun. ' +
         'Never infer causality. For requested optimization inspect get_current_workflow before proposing a ' +
@@ -144,9 +184,20 @@ export function experimentQueries(
       parameters: { before: { type: 'string' }, after: { type: 'string' } },
       async execute({ before, after }, signal) {
         const rows = await load(signal);
-        const left = rows.find(row => row.experimentId === before);
+        const personal = before === 'baseline';
+        const left = personal
+          ? await personalBaseline(rows, workflow, readBaseline)
+          : rows.find(row => row.experimentId === before);
+        if (personal && !left)
+          return {
+            state: 'failed',
+            error: 'invalid',
+            message: english
+              ? 'No matching personal baseline. Set a local baseline for this workflow in Experiments.'
+              : '未找到匹配的个人基线。请在实验列表为当前工作流设置本地基线。',
+          };
         const right = rows.find(row => row.experimentId === after);
-        if (!left || !right || left === right)
+        if (!left || !right || left.experimentId === right.experimentId)
           return {
             state: 'failed',
             error: 'invalid',
@@ -154,7 +205,25 @@ export function experimentQueries(
               ? 'Refresh experiments and choose two distinct records for this workflow.'
               : '请重新查询当前工作流的实验，并选择两条不同的记录。',
           };
-        return compare(left, right);
+        return compare(left, right, personal ? new Date(left.scoreSnapshot!.scoredAt).toISOString() : undefined);
+      },
+    },
+    {
+      name: 'get_workflow_baseline',
+      description:
+        'Read the frozen personal baseline for the active local YAML. Use before="baseline" for ' +
+        'comparison or optimization verification. Never substitute the latest score or another experiment.',
+      parameters: {},
+      effect: 'read',
+      async execute(_, signal) {
+        const selected = await personalBaseline(await load(signal), workflow, readBaseline);
+        if (!selected)
+          return 'No matching local personal baseline. Ask user to set one in Experiments. Do not substitute.';
+        return {
+          ...summary(selected),
+          baseline_scored_at: new Date(selected.scoreSnapshot.scoredAt).toISOString(),
+          eligible_control: !!controlScore(selected),
+        };
       },
     },
   ];

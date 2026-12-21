@@ -1,3 +1,4 @@
+import { catalogKey } from '../../shared/personalBaseline';
 import { MagnifyingGlass } from '@phosphor-icons/react';
 import { Children, useEffect, useState, useRef, useMemo, type ReactNode } from 'react';
 import type { Messages } from '../i18n';
@@ -195,7 +196,7 @@ export function ExperimentFilters({
     changes: t('文件变更', 'Changes'),
     conclusion: t('结论', 'Conclusion'),
   };
-  const storage = 'experiment-directory:v1:' + JSON.stringify(project);
+  const storage = catalogKey(project);
   const [stored, setStored] = useState(() => loadWorkbenchState(storage, defaults()));
   const prefs = useMemo(() => numberRows(stored, rows), [stored, rows]);
   const [view, setView] = useState(() => {

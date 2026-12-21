@@ -1,3 +1,4 @@
+import { localExperimentKey } from '../../shared/personalBaseline';
 import { artifactKind } from '../workbench/artifacts';
 import { recipeFor } from '../workbench/replay';
 import { useExperimentEvidence } from './useExperimentEvidence';
@@ -33,10 +34,7 @@ function identity(entry: CatalogEntry) {
       : record.experiment?.state === 'committed'
         ? record.experiment.commit
         : undefined;
-  const key =
-    'local' in entry
-      ? JSON.stringify([entry.local.projectIdentity, entry.local.linkedSource, id])
-      : JSON.stringify([entry.remote, entry.record.tip]);
+  const key = 'local' in entry ? localExperimentKey(entry.local) : JSON.stringify([entry.remote, entry.record.tip]);
   // An uncommitted tree cannot establish that two reports refer to the same snapshot.
   const groupKey =
     record.sourceCommit && snapshot

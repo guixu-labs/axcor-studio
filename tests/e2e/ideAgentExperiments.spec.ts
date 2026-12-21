@@ -181,11 +181,15 @@ with zipfile.ZipFile(sys.stdout.buffer,'w') as z:
       ['get_current_workflow', {}],
       ['propose_workflow_patch', { changes }],
     ];
-    const call = input.tool_choice
-      ? ['ping', {}]
-      : last.role === 'user' && last.content === '运行并验证优化'
-        ? ['verify_workflow_optimization', { before: ids[1] }]
-        : calls[replies.length];
+    let call: [string, object] | undefined = calls[replies.length];
+    if (input.tool_choice) call = ['ping', {}];
+    else if (last.role === 'user' && last.content === '运行并验证优化')
+      call = ['verify_workflow_optimization', { before: ids[1] }];
+    else if (last.role === 'user' && last.content === '对比个人基线') call = ['get_workflow_baseline', {}];
+    else if (last.role === 'tool' && replies.length === 6)
+      call = ['compare_workflow_experiments', { before: 'baseline', after: ids[0] }];
+    else if (last.role === 'user' && last.content === '运行并验证个人基线')
+      call = ['verify_workflow_optimization', { before: 'baseline' }];
     const delta = call
       ? {
           tool_calls: [
@@ -239,8 +243,8 @@ with zipfile.ZipFile(sys.stdout.buffer,'w') as z:
     expect(replies.join('')).not.toMatch(/private-artifact|private-model/);
     await button('放弃修改').click();
     expect(await readFile(workspace + '/a.yaml', 'utf8')).toBe(graph);
-    const request = async () => {
-      await page.getByLabel('询问 Agent').fill('运行并验证优化');
+    const request = async (prompt = '运行并验证优化') => {
+      await page.getByLabel('询问 Agent').fill(prompt);
       await button('发送').click();
       await expect(log.locator('.start-review')).toContainText('对照实验');
       await expect(log.locator('.start-review')).toContainText('评分 82');
@@ -250,7 +254,24 @@ with zipfile.ZipFile(sys.stdout.buffer,'w') as z:
     await button('拒绝').click();
     await expect(button('发送')).toBeVisible();
     expect(posts).toHaveLength(0);
-    await request();
+    await button('实验').click();
+    const row = page.locator('.directory-scroll tbody tr').filter({ hasText: 'build-2' });
+    await row.getByRole('checkbox').check();
+    await button('设为基线').click();
+    await button('关闭 实验列表').click();
+    await page.getByRole('tab', { name: 'a.yaml' }).click();
+    if (!(await page.getByLabel('询问 Agent').isVisible())) await button('Agent').click();
+    await writeFile(
+      root + '/run-evidence/' + ids[1] + '.score',
+      JSON.stringify({ ...prior.scoreSnapshot, total: 19 }),
+    );
+    await page.getByLabel('询问 Agent').fill('对比个人基线');
+    await button('发送').click();
+    await expect(log).toContainText('个人基线 · 82');
+    await expect(log).toContainText('变化 · -1 · -500 ms · -100 Token');
+    await expect(button('发送')).toBeVisible();
+    await request('运行并验证个人基线');
+    await expect(log.locator('.start-review')).toContainText('个人基线 · 冻结评分');
     await button('确认运行并对比').click();
     await expect(log).toContainText('等待运行完成');
     expect(posts).toHaveLength(1);

@@ -585,6 +585,29 @@ export function AgentSidebar({
               return (
                 <WorkflowRuns key={index} name={line.name} runs={line.result} english={english} openRun={openRun} />
               );
+            if (
+              typeof line.result === 'object' &&
+              'baseline_scored_at' in line.result &&
+              !('comparability' in line.result)
+            ) {
+              const row = line.result;
+              return (
+                <section key={index} className="agent-comparison">
+                  <strong>
+                    {english ? 'Personal baseline' : '个人基线'} · {row.score}
+                  </strong>
+                  <small>
+                    {english ? 'Run' : '运行'} · {new Date(row.created_at).toLocaleString()}
+                  </small>
+                  <small>
+                    {english ? 'Frozen score' : '冻结评分'} · {new Date(row.baseline_scored_at).toLocaleString()}
+                  </small>
+                  <div>
+                    {row.duration_ms ?? '—'} ms · {row.tokens ?? '—'} Token
+                  </div>
+                </section>
+              );
+            }
             if (typeof line.result === 'object' && 'comparability' in line.result)
               return <ExperimentResult key={index} result={line.result} english={english} />;
             if (typeof line.result === 'object' && 'verification' in line.result) {
@@ -720,6 +743,8 @@ function toolLabel(name: string, english: boolean) {
   switch (name) {
     case 'list_workflow_experiments':
       return english ? 'Recent experiments' : '最近实验';
+    case 'get_workflow_baseline':
+      return english ? 'Personal baseline' : '个人基线';
     case 'compare_workflow_experiments':
       return english ? 'Compare experiments' : '对比实验';
     case 'list_workflow_runs':
@@ -775,6 +800,12 @@ function ExperimentResult({ result, english }: { result: AgentExperimentComparis
       <strong>
         {english ? 'Experiments' : '对比实验'} · {grades[comparability]}
       </strong>
+      {result.baseline_scored_at && (
+        <small>
+          {english ? 'Personal baseline · scored' : '个人基线 · 冻结评分'}{' '}
+          {new Date(result.baseline_scored_at).toLocaleString()}
+        </small>
+      )}
       {reasons.length > 0 && (
         <small>{reasons.map(reason => labels[reason][english ? 1 : 0]).join(english ? ', ' : '、')}</small>
       )}
@@ -943,6 +974,12 @@ function Approval({
         {review.control && (
           <>
             <dt>{english ? 'Control experiment' : '对照实验'}</dt>
+            {review.control.baselineScoredAt && (
+              <dd>
+                {english ? 'Personal baseline · scored' : '个人基线 · 冻结评分'}{' '}
+                {new Date(review.control.baselineScoredAt).toLocaleString()}
+              </dd>
+            )}
             <dd>
               {new Date(review.control.createdAt).toLocaleString()} · {english ? 'Score' : '评分'}{' '}
               {review.control.score}

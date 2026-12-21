@@ -1,3 +1,4 @@
+import { localEnvironment } from '../../shared/personalBaseline';
 import { useState, useId, type ReactNode } from 'react';
 import { comparability } from '../../shared/experimentComparison';
 import type { ScoreSnapshot } from '../../shared/workflowScore';
@@ -11,7 +12,7 @@ export function environmentKey(row: DirectoryRow) {
   if ('remote' in row.entry)
     return row.record.executionEnvironment ? row.record.executionEnvironment + '@' + row.source : '';
   const { local } = row.entry;
-  return (local.executionEnvironment ?? 'local') + '@' + (local.projectIdentity ?? local.workspaceRoot);
+  return localEnvironment(local);
 }
 
 type Metric = 'total' | 'durationMs' | 'totalTokens';
