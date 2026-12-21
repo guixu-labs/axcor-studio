@@ -2,7 +2,7 @@
 
 [交付原型](phase-1-review.md) · [工作台交互](workbench.md) · [父任务 #67](https://github.com/guixu-labs/axcor-studio/issues/67)
 
-2026-12-16，整体方向获得初步认可。保留 Linear 克制风和右侧 IDE Agent，用户可以边操作边提问。面板内的控件、布局、默认值和切换方式仍需逐项评审。下面的顺序是建议，原型表现和 `ready-for-agent` 标签均不能代替用户确认。
+2026-12-16，整体方向获得初步认可。保留 Linear 克制风和右侧 Axcor Agent，用户可以边操作边提问。面板内的控件、布局、默认值和切换方式仍需逐项评审。下面的顺序是建议，原型表现和 `ready-for-agent` 标签均不能代替用户确认。
 
 ## 建议先评审一次完整任务
 

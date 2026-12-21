@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { test, expect } from '@playwright/test';
 import { launchWorkbench, workbenchPage } from './launch';
 
-test('IDE Agent saves a tested streaming model independently of the workflow service', async () => {
+test('Axcor Agent saves a tested streaming model independently of the workflow service', async () => {
   let scenario = 'success';
   let receivedKey = false;
   const server = createServer(async (req, res) => {
@@ -60,7 +60,7 @@ test('IDE Agent saves a tested streaming model independently of the workflow ser
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach(w => w.setSize(1024, 720)));
     async function open() {
       await page.locator('.rail-settings').click();
-      await page.getByRole('dialog').getByRole('button', { name: 'IDE Agent' }).click({ timeout: 4000 });
+      await page.getByRole('dialog').getByRole('button', { name: 'Axcor Agent' }).click({ timeout: 4000 });
     }
     await open();
     await page.getByLabel('地址', { exact: true }).fill('http://127.0.0.1:' + address.port + '/v1');

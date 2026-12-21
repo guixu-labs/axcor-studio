@@ -53,7 +53,7 @@ export function HomeComposer({
         value={chat.draft}
         maxLength={4000}
         aria-label={english ? 'Describe task' : '描述任务'}
-        placeholder={english ? 'Describe a task or ask IDE Agent…' : '描述任务，或向 IDE Agent 提问…'}
+        placeholder={english ? 'Describe a task or ask Axcor Agent…' : '描述任务，或向 Axcor Agent 提问…'}
         onChange={e => chat.setDraft(e.target.value)}
         onKeyDown={e => {
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -68,7 +68,7 @@ export function HomeComposer({
         </button>
         <button onClick={openAgent} title={english ? 'Open Agent panel' : '打开 Agent 面板'}>
           <Sparkle />
-          IDE Agent <CaretDown />
+          Axcor Agent <CaretDown />
         </button>
         <button onClick={configureAgent}>
           <span>{model || (english ? 'Configure model' : '配置模型')}</span>

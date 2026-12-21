@@ -63,7 +63,7 @@ test('Agent scopes active files, pending turns and follow-ups to the selected Gi
     }
     await button('Agent').click();
     await expect(page.getByText('请在工作台打开工作流文件。')).toBeVisible();
-    const agent = page.getByRole('complementary', { name: 'IDE Agent' });
+    const agent = page.getByRole('complementary', { name: 'Axcor Agent' });
     const parameters = agent.getByRole('button', { name: '设置运行参数' });
     const draft = agent.getByRole('textbox', { name: '询问 Agent' });
     await expect(parameters).toHaveCount(0);
