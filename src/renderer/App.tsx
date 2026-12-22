@@ -1985,11 +1985,14 @@ export default function App(): JSX.Element {
         <div className="topbar-actions">
           <button
             type="button"
-            className="icon-button"
-            aria-label={english ? 'Toggle color scheme' : '切换深浅模式'}
+            className="theme-switch"
+            role="switch"
+            aria-checked={selectedTheme.colorScheme === 'dark'}
+            aria-label={english ? 'Dark mode' : '深色模式'}
+            title={english ? 'Toggle color scheme' : '切换深浅模式'}
             onClick={() => setTheme(selectedTheme.colorScheme === 'dark' ? 'axcor-light' : 'axcor-dark')}
           >
-            {selectedTheme.colorScheme === 'dark' ? <Sun /> : <Moon />}
+            <span aria-hidden="true">{selectedTheme.colorScheme === 'dark' ? <Moon /> : <Sun />}</span>
           </button>
           <button
             className="agent-toggle"
