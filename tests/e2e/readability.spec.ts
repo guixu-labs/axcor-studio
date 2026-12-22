@@ -46,6 +46,13 @@ for (const theme of ['Axcor Dark', 'Axcor Light']) {
       await trigger.click();
       await page.getByRole('option', { name: theme }).click();
       await press('Escape');
+      const mode = page.getByRole('switch', { name: '深色模式' });
+      const dark = theme === 'Axcor Dark';
+      await expect(mode).toHaveAttribute('aria-checked', String(dark));
+      await mode.click();
+      await expect(page.locator('.app-shell')).toHaveAttribute('data-theme', dark ? 'axcor-light' : 'axcor-dark');
+      await mode.press('Space');
+      await expect(mode).toHaveAttribute('aria-checked', String(dark));
       await expect(modal).toBeHidden();
       await page.mouse.move(1, 1);
       const active = rail.locator('.rail-item.active');

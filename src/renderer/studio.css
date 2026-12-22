@@ -92,6 +92,43 @@
 .topbar-actions {
   margin-left: auto;
 }
+.theme-switch {
+  display: flex;
+  flex: none;
+  width: 46px;
+  padding: 2px;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  background: var(--nav);
+  color: var(--muted);
+}
+.theme-switch:hover {
+  border-color: var(--muted);
+  color: var(--ink);
+  background: var(--nav);
+}
+.theme-switch span {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--pop);
+  box-shadow: 0 1px 3px #0002;
+}
+.theme-switch svg {
+  width: 14px;
+  height: 14px;
+}
+.theme-switch[aria-checked='true'] span {
+  transform: translateX(100%);
+  color: var(--ink);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .theme-switch span {
+    transition: transform 160ms ease;
+  }
+}
 .topbar-actions .icon-button,
 .nav-foot .icon-button {
   display: grid;
