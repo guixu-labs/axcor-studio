@@ -327,6 +327,19 @@ with zipfile.ZipFile(sys.stdout.buffer,'w') as z:
     await button('基线历史').click();
     await expect(history).toContainText('当前基线 86');
     await history.getByRole('radio').check();
+    const preview = history.getByRole('table', { name: '恢复预览' });
+    await expect(preview.getByRole('cell')).toHaveText([
+      '86',
+      '82',
+      '-4',
+      '800',
+      '1000',
+      '+200',
+      '175',
+      '200',
+      '+25',
+    ]);
+    await expect(history).toContainText('评分条件一致');
     await history.getByRole('button', { name: '取消' }).click();
     expect((await prefs()).baselines[key].id).toBe(id);
     await button('基线历史').click();

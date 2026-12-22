@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ScoreSnapshot } from '../src/shared/workflowScore';
-import { scoreDifference } from '../src/shared/experimentComparison';
+import { previewBaseline, scoreDifference } from '../src/shared/experimentComparison';
 
 const score: ScoreSnapshot = {
   runId: 'one',
@@ -55,4 +55,34 @@ test('member means give reference differences only for matching legacy rules and
   assert.equal(scoreDifference(left, score), undefined);
   assert.equal(scoreDifference(left, { ...right, config: { ...config, memberCount: 3 } }), undefined);
   assert.equal(scoreDifference(left, { ...right, config: { ...config, weights: {} } }), undefined);
+});
+
+test('baseline preview subtracts current from selected, retaining zeros and frozen scores', () => {
+  const current = {
+    environment: 'local',
+    score: { ...score, inputHash: 'a', models: ['one'], durationMs: 100, totalTokens: 0 },
+  };
+  const selected = { ...current, score: { ...current.score, total: 75.55, durationMs: 0, totalTokens: 25 } };
+  const result = previewBaseline(current, selected);
+  assert.equal(result.level, 'direct');
+  assert.equal(result.sameExperiment, true);
+  assert.deepEqual(result.score, { current: 78, selected: 75.55, delta: -2.45 });
+  assert.equal(result.duration.delta, -100);
+  assert.equal(result.tokens.delta, 25);
+  assert.equal(previewBaseline(current, { ...selected, environment: 'ssh' }).level, 'reference');
+  assert.equal(previewBaseline(current, current).score.delta, 0);
+});
+
+test('preview handles incompatible rules, missing baselines and unrecorded metrics', () => {
+  const saved = { environment: 'local', score };
+  const other = { ...saved, score: { ...score, runId: 'two', total: 82, config: { ...score.config, weights: {} } } };
+  const preview = previewBaseline(saved, other);
+  assert.equal(preview.level, 'incompatible');
+  assert.equal(preview.sameExperiment, false);
+  assert.deepEqual(preview.score, { current: 78, selected: 82, delta: undefined });
+  assert.equal(preview.duration.delta, undefined);
+  const missing = previewBaseline(undefined, saved);
+  assert.equal(missing.level, 'missing');
+  assert.deepEqual(missing.score, { current: undefined, selected: 78, delta: undefined });
+  assert.equal(previewBaseline(saved, saved).level, 'reference');
 });

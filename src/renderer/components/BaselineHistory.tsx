@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { previewBaseline } from '../../shared/experimentComparison';
+import type { FrozenBaseline } from '../../shared/personalBaseline';
 import { catalogKey, flowKey, resolveWorkflow } from '../../shared/personalBaseline';
 import { restoreBaseline, savePersonalBaseline, type Preferences } from '../workbench/catalogPreferences';
 import { useReportError } from './WorkbenchErrorDialog';
@@ -152,9 +154,10 @@ function HistoryDialog({
           })
           .reverse()}
       </div>
+      {selected !== undefined && <RestorePreview current={current} selected={history[selected]} english={english} />}
       <p>
         {selected === undefined
-          ? t('选择要恢复的冻结评分。', 'Select a frozen score to restore.')
+          ? t('选择一条历史记录，预览恢复后的变化。', 'Select a snapshot to preview changes.')
           : t(
               '恢复后会保留原基线，不会改变实验评分。',
               'Keeps the previous baseline and leaves experiment scores unchanged.',
@@ -171,5 +174,60 @@ function HistoryDialog({
         </button>
       </div>
     </dialog>
+  );
+}
+
+function RestorePreview({
+  current,
+  selected,
+  english,
+}: {
+  current?: FrozenBaseline;
+  selected: FrozenBaseline;
+  english: boolean;
+}) {
+  const t = (zh: string, en: string) => (english ? en : zh);
+  const preview = previewBaseline(current, selected);
+  const note = {
+    direct: t('评分条件一致', 'Matching scoring conditions'),
+    reference: t(
+      '仅供参考。输入、模型或环境不同或缺失，或包含成员均分。',
+      'Reference only. Inputs, models or environments differ or are missing, or scores include member averages.',
+    ),
+    incompatible: t('评分规则不同或无法核实，不计算分差。', 'Different or unverified scoring rules. No score delta.'),
+    missing: t('未设置当前基线，仅显示历史快照。', 'No current baseline. Showing the selected snapshot only.'),
+  };
+  const rows = [
+    [t('评分', 'Score'), preview.score],
+    [t('耗时 (ms)', 'Time (ms)'), preview.duration],
+    ['Token', preview.tokens],
+  ] as const;
+  return (
+    <section className="baseline-preview" aria-live="polite">
+      <table aria-label={t('恢复预览', 'Restore preview')}>
+        <thead>
+          <tr>
+            <th scope="col">{t('指标', 'Metric')}</th>
+            <th scope="col">{t('当前', 'Current')}</th>
+            <th scope="col">{t('所选历史', 'Selected')}</th>
+            <th scope="col">{t('历史 − 当前', 'Selected − current')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([label, { current, selected, delta }]) => (
+            <tr key={label}>
+              <th scope="row">{label}</th>
+              <td>{current ?? '—'}</td>
+              <td>{selected ?? '—'}</td>
+              <td>{delta === undefined ? '—' : delta > 0 ? '+' + delta : delta}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <small>
+        {preview.sameExperiment && t('同一实验的不同评分快照。', 'Snapshots of the same experiment. ')}
+        {note[preview.level]}
+      </small>
+    </section>
   );
 }

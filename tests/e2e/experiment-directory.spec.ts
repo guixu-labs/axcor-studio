@@ -196,6 +196,9 @@ test('organizes experiments and keeps the selected baseline after a new score', 
     await button('基线历史').click();
     const history = page.getByRole('dialog', { name: '基线历史' });
     await history.getByRole('radio').check();
+    await expect(history).toContainText('同一实验的不同评分快照');
+    await expect(history.getByRole('cell', { name: '-17', exact: true })).toBeVisible();
+    await expect(row(2)).toContainText('-11');
     await button('确认恢复基线').click();
     await expect(row(2)).toContainText('+6');
     await button('更新基线').click();

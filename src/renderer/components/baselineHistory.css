@@ -4,7 +4,7 @@
   font-variant-numeric: tabular-nums;
 }
 .baseline-snapshots {
-  max-height: 45vh;
+  max-height: min(28vh, 180px);
   overflow-y: auto;
 }
 .baseline-snapshots label {
@@ -28,4 +28,38 @@
   display: block;
   margin-top: 4px;
   color: var(--muted);
+}
+.baseline-preview {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--bg);
+  font-size: 0.8125rem;
+}
+.baseline-preview table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+}
+.baseline-preview :is(th, td) {
+  padding: 4px;
+}
+.baseline-preview th {
+  text-align: inherit;
+  font-weight: 500;
+}
+.baseline-preview th:first-child {
+  text-align: left;
+}
+.baseline-preview thead,
+.baseline-preview small {
+  color: var(--muted);
+}
+.baseline-preview thead {
+  border-bottom: 1px solid var(--border);
+}
+.baseline-preview small {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.75rem;
 }

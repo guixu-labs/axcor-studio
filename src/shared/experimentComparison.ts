@@ -86,3 +86,41 @@ export function explainScore(snapshot: ScoreSnapshot | WorkflowScore) {
     return;
   return { weighted: Number(weighted.toFixed(2)), points };
 }
+
+// Both sides are saved snapshots. Never substitute a run's latest score when previewing a restore.
+export function previewBaseline(
+  current: { score: ScoreSnapshot; environment: string } | undefined,
+  selected: { score: ScoreSnapshot; environment: string },
+) {
+  const before = current?.score;
+  const after = selected.score;
+  const canCheck = (s?: ScoreSnapshot) =>
+    Number.isFinite(s?.total) &&
+    !!s?.config?.weights &&
+    typeof s.config.weights === 'object' &&
+    (s.models == null || (Array.isArray(s.models) && s.models.every(model => typeof model === 'string')));
+  const level: ReturnType<typeof comparability> | 'missing' = !current
+    ? 'missing'
+    : canCheck(before) && canCheck(after)
+      ? comparability(before, after, current.environment, selected.environment)
+      : 'incompatible';
+  function metric(left?: number, right?: number) {
+    const a = typeof left === 'number' && Number.isFinite(left) ? left : undefined;
+    const b = typeof right === 'number' && Number.isFinite(right) ? right : undefined;
+    return { current: a, selected: b, delta: a === undefined || b === undefined ? undefined : b - a };
+  }
+  return {
+    level,
+    sameExperiment:
+      !!before &&
+      before.runId === after.runId &&
+      before.runCreatedAt === after.runCreatedAt &&
+      current?.environment === selected.environment,
+    score: {
+      ...metric(before?.total, after.total),
+      delta: level === 'direct' || level === 'reference' ? scoreDifference(before, after) : undefined,
+    },
+    duration: metric(before?.durationMs, after.durationMs),
+    tokens: metric(before?.totalTokens, after.totalTokens),
+  } as const;
+}
