@@ -1,3 +1,4 @@
+import { bundledBin } from '../bundledServices';
 import { captureStartupOutput, stopOwned } from '../serviceProcess';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -41,7 +42,7 @@ export async function isExecutionBackendReachable(baseUrl = localControllerUrl):
   }
 }
 
-function spawnExecutionBackend(port: string): Promise<BackendProcess> {
+function spawnExecutionBackend(port: string, bin?: string): Promise<BackendProcess> {
   const home = os.homedir();
   const cwd = path.join(home, 'Axcor Studio');
   try {
@@ -58,6 +59,7 @@ function spawnExecutionBackend(port: string): Promise<BackendProcess> {
   const env = {
     ...process.env,
     PATH: [
+      bin,
       process.env.PATH,
       path.join(home, '.local', 'bin'),
       '/usr/local/bin',
@@ -71,7 +73,7 @@ function spawnExecutionBackend(port: string): Promise<BackendProcess> {
   const hookPort = process.env.AXCOR_STUDIO_CONTROLLER_HOOK_PORT;
   if (hookPort) args.push('--hook-port', hookPort);
   return new Promise((resolve, reject) => {
-    const child = spawn(EXECUTION_BACKEND_COMMAND, args, {
+    const child = spawn(bin ? path.join(bin, EXECUTION_BACKEND_COMMAND) : EXECUTION_BACKEND_COMMAND, args, {
       env,
       cwd,
       detached: true,
@@ -108,8 +110,9 @@ export async function ensureExecutionBackendRunning(
   try {
     onStarting?.();
     if (spawnedBackend && spawnedBackend.port !== port) await stopExecutionBackendIfStarted();
+    const bin = await bundledBin();
     if (closing) return false;
-    const instance = spawnedBackend ?? (await spawnExecutionBackend(port));
+    const instance = spawnedBackend ?? (await spawnExecutionBackend(port, bin));
     const deadline = Date.now() + STARTUP_WAIT_MS;
     while (Date.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, POLL_INTERVAL_MS));

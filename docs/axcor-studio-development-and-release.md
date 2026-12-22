@@ -52,6 +52,8 @@ CI 在 Electron E2E 前运行 `bash scripts/prepare-runtime.sh --service-tests`�
 
 [Forge 配置](../forge.config.ts)启用了 macOS ZIP、Windows Squirrel 和 ZIP，以及 Linux DEB、RPM 和 ZIP。平台配置表示可生成的目标格式，实际分发前需要在目标系统上验证启动。
 
+macOS arm64 打包前先执行 `bash scripts/prepare-runtime.sh`。Forge 在同架构主机上运行 `scripts/bundle-runtime.sh`，把预构建的 Insight、当前 Node.js 和独立 Python 3.12 及服务依赖打入资源目录。请使用可独立运行的 Node.js 发行版和干净的构建环境。验证脚本会在临时目录解包并核对三项版本和 Graph 插件加载。
+
 修改 Forge 或 Vite 打包配置后，依次运行 `npm run package` 和 `npm run verify:package`。
 
 ## 版本号

@@ -1,3 +1,4 @@
+import { configureBundledServices } from './bundledServices';
 import { stat } from 'node:fs/promises';
 import { registerAgent } from './main/ideAgentIpc';
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, type WebContents } from 'electron';
@@ -30,6 +31,10 @@ const userData = process.env.AXCOR_STUDIO_USER_DATA;
 if (userData) {
   app.setPath('userData', userData);
   app.setPath('sessionData', userData);
+}
+
+if (app.isPackaged && process.platform === 'darwin' && process.arch === 'arm64') {
+  configureBundledServices(process.resourcesPath, app.getPath('userData'));
 }
 
 let splashWindow: BrowserWindow | undefined;
