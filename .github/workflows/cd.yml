@@ -68,6 +68,9 @@ jobs:
       - name: Prepare runtime and verify installed versions
         run: bash scripts/prepare-runtime.sh
       - run: npm run package
+        env:
+          # The production renderer build exceeds the runner's default 2 GiB heap.
+          NODE_OPTIONS: --max-old-space-size=4096
       - run: npm run verify:package
       - run: npm run make -- --skip-package
       - name: Smoke-test the macOS ZIP
