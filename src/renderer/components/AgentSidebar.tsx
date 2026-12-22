@@ -1,3 +1,4 @@
+import { BaselineHistory } from './BaselineHistory';
 import { AgentBaselinePromotion } from './AgentBaselinePromotion';
 import {
   ArrowUp,
@@ -272,9 +273,7 @@ export function useAgentChat(
     review,
     patch: status === 'done' ? patch : undefined,
     promoted(event: OptimizationEvent) {
-      setLines(previous =>
-        previous.map(line => (line === event ? { ...event, promotion: undefined, promoted: true } : line)),
-      );
+      setLines(previous => previous.map(line => (line === event ? { ...event, promoted: true } : line)));
     },
     async verifyNode(runId: string, nodeId: string) {
       if (!workspaceId) return;
@@ -558,14 +557,25 @@ export function AgentSidebar({
                     {english ? 'Personal baseline updated' : '已更新个人基线'} · {line.comparison?.after.score}
                   </small>
                 )}
-                {line.promotion && workspace?.kind === 'local' && chat.workflow === line.promotion.workflow && (
-                  <AgentBaselinePromotion
-                    key={line.workspaceId + ':' + line.runId}
-                    event={line}
-                    english={english}
-                    onSaved={() => chat.promoted(line)}
-                  />
-                )}
+                {line.promotion &&
+                  workspace?.kind === 'local' &&
+                  chat.workflow === line.promotion.workflow &&
+                  (line.promoted ? (
+                    <BaselineHistory
+                      key={line.workspaceId + '/' + line.runId}
+                      showReceipt
+                      project={line.promotion.project}
+                      workflow={line.promotion.workflow}
+                      english={english}
+                    />
+                  ) : (
+                    <AgentBaselinePromotion
+                      key={line.workspaceId + ':' + line.runId}
+                      event={line}
+                      english={english}
+                      onSaved={() => chat.promoted(line)}
+                    />
+                  ))}
               </div>
             );
           if (line.type === 'receipt') {

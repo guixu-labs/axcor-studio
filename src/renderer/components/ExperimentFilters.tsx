@@ -1,3 +1,4 @@
+import { BaselineHistory } from './BaselineHistory';
 import { catalogKey } from '../../shared/personalBaseline';
 import { MagnifyingGlass } from '@phosphor-icons/react';
 import { Children, useEffect, useState, useRef, useMemo, type ReactNode } from 'react';
@@ -907,6 +908,14 @@ export function ExperimentFilters({
                   )}
                   {first.record.scoreSnapshot && (!current || changed) && (
                     <button onClick={updateBaseline}>{changed ? t('更新基线', 'Update baseline') : baseTitle}</button>
+                  )}
+                  {workspace.kind === 'local' && !!prefs.history[flowKey(mapped(first))]?.length && (
+                    <BaselineHistory
+                      key={first.workflow}
+                      project={project}
+                      workflow={first.workflow}
+                      english={m.experiments !== '实验'}
+                    />
                   )}
                   {baseline && !current && (
                     <button
