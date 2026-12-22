@@ -193,6 +193,13 @@ test('organizes experiments and keeps the selected baseline after a new score', 
     await expect(row(2)).toContainText('+6');
     await button('更新基线').click();
     await expect(row(2)).toContainText('-11');
+    await button('基线历史').click();
+    const history = page.getByRole('dialog', { name: '基线历史' });
+    await history.getByRole('radio').check();
+    await button('确认恢复基线').click();
+    await expect(row(2)).toContainText('+6');
+    await button('更新基线').click();
+    await expect(row(2)).toContainText('-11');
     await button('效果趋势').click();
     const trends = page.getByRole('region', { name: '效果趋势' });
     expect(await firstTop()).toBe(top);

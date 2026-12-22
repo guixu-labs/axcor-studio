@@ -1,4 +1,11 @@
-import { flowKey, resolveWorkflow, type FrozenBaseline } from '../../shared/personalBaseline';
+import type { LocalExperiment } from '../../shared/runEvidence';
+import {
+  flowKey,
+  resolveWorkflow,
+  localEnvironment,
+  localExperimentKey,
+  type FrozenBaseline,
+} from '../../shared/personalBaseline';
 export { flowKey, resolveWorkflow };
 
 interface RowKey {
@@ -70,4 +77,38 @@ export function median(values: number[]) {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+export function restoreBaseline(
+  prefs: Preferences,
+  project: string,
+  workflow: string,
+  index: number,
+  rows: LocalExperiment[],
+) {
+  const path = resolveWorkflow(prefs, workflow);
+  const k = flowKey(path);
+  const target = prefs.history[k]?.[index];
+  if (!target || !Number.isFinite(target.score?.total) || !Number.isFinite(Date.parse(target.score.scoredAt))) return;
+  const current = prefs.baselines[k];
+  if (current?.key === target.key && JSON.stringify(current.score) === JSON.stringify(target.score)) return;
+  const row = rows.find(r => r.experimentId === target.id && localExperimentKey(r) === target.key);
+  if (
+    !row ||
+    row.linkedSource ||
+    row.executionEnvironment ||
+    row.sessionEnded ||
+    row.workflowPath !== workflow ||
+    (row.projectIdentity ?? row.workspaceRoot) !== project ||
+    localEnvironment(row) !== target.environment ||
+    row.runId !== target.score.runId ||
+    row.runCreatedAt !== target.score.runCreatedAt
+  )
+    return;
+  return replaceBaseline(prefs, path, target);
+}
+
+export function savePersonalBaseline(storage: string, next: Preferences) {
+  localStorage.setItem(storage, JSON.stringify(next));
+  window.dispatchEvent(new CustomEvent('axcor:baseline-updated', { detail: storage }));
 }

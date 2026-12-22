@@ -1,0 +1,31 @@
+.workbench-dialog.baseline-history {
+  width: min(520px, 90vw);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.baseline-snapshots {
+  max-height: 45vh;
+  overflow-y: auto;
+}
+.baseline-snapshots label {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  padding: 12px;
+  gap: 12px;
+  border-radius: 6px;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.baseline-snapshots label:has(:checked) {
+  background: var(--accent-soft);
+}
+.baseline-snapshots label:has(:disabled) {
+  opacity: 0.6;
+  cursor: default;
+}
+.baseline-snapshots small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+}

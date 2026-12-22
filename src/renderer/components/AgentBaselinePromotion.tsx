@@ -1,7 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { OptimizationEvent } from '../../shared/ideAgent';
 import { baselineFingerprint, catalogKey, localEnvironment, localExperimentKey } from '../../shared/personalBaseline';
-import { flowKey, replaceBaseline, resolveWorkflow, type Preferences } from '../workbench/catalogPreferences';
+import {
+  flowKey,
+  replaceBaseline,
+  resolveWorkflow,
+  savePersonalBaseline,
+  type Preferences,
+} from '../workbench/catalogPreferences';
 import { experimentNotes } from './ExperimentNotes';
 import { useReportError } from './WorkbenchErrorDialog';
 
@@ -77,8 +83,7 @@ export function AgentBaselinePromotion({
         name: experimentNotes(workspaceId, row).name,
         score: record.scoreSnapshot,
       });
-      localStorage.setItem(storage, JSON.stringify(next));
-      window.dispatchEvent(new CustomEvent('axcor:baseline-updated', { detail: storage }));
+      savePersonalBaseline(storage, next);
       onSaved();
     } catch (error) {
       if (!active.current) return;
