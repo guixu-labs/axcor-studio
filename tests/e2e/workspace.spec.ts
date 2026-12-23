@@ -131,7 +131,7 @@ test.describe('workspace tree', () => {
     await window.locator('.rail-settings').click();
     await window.getByLabel('界面字体').click();
     await window.getByRole('option', { name: 'JetBrains Mono' }).click();
-    await window.getByLabel('界面字号').selectOption('18');
+    await window.getByLabel('界面字号').selectOption('21');
     await window.keyboard.press('Escape');
     for (const label of [heading, file, window.locator('.explorer-workspace-path')]) {
       await expect(label).toHaveCSS('font-family', /JetBrains Mono/);

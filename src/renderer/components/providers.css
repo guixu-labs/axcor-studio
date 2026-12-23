@@ -10,6 +10,7 @@
   min-height: 0;
   min-width: 560px;
   color: var(--ink);
+  font-size: var(--type-body);
   line-height: 1.5;
 }
 .pv-row,
@@ -18,12 +19,12 @@
 .pv button {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .pv button {
   background: none;
   border: 1px solid transparent;
-  padding: 6px 9px;
+  padding: var(--space-1) var(--space-2);
   line-height: 1.45;
   white-space: nowrap;
 }
@@ -45,7 +46,7 @@
   justify-content: end;
   border: 0;
   border-top: 1px solid var(--line);
-  font-size: 13px;
+  font-size: var(--type-label);
   color: var(--ink);
 }
 .pv-body {
@@ -57,7 +58,7 @@
 .pv-nav {
   background: var(--nav);
   border-right: 1px solid var(--line);
-  padding: 17px 12px 6px;
+  padding: var(--space-4) var(--space-3) var(--space-2);
   display: flex;
   min-height: 0;
   min-width: 0;
@@ -66,8 +67,8 @@
 .pv-nav button {
   width: 100%;
   text-align: start;
-  gap: 10px;
-  padding: 9px 10px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   margin-bottom: 2px;
 }
 .pv-nav button[aria-pressed='true'] {
@@ -79,7 +80,7 @@
 .pv-list p,
 .pv label small,
 .pv-note {
-  font-size: 12px;
+  font-size: var(--type-caption);
   color: var(--muted);
   font-weight: 400;
 }
@@ -138,7 +139,7 @@
   color: #101010;
 }
 .pv-detail {
-  padding: 26px 32px 18px;
+  padding: var(--space-6) var(--space-8) var(--space-4);
   overflow: auto;
   scrollbar-width: thin;
 }
@@ -151,7 +152,7 @@
   border: 0;
 }
 .pv h3 {
-  font-size: 20px;
+  font-size: var(--type-heading);
   line-height: 1.4;
   font-weight: 600;
   margin: 0;
@@ -159,10 +160,10 @@
 }
 .pv-form {
   display: grid;
-  grid-template-columns: 1fr 1.18fr;
-  gap: 11px 16px;
-  margin-top: 15px;
-  font-size: 13px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr);
+  gap: var(--space-3) var(--space-4);
+  margin-top: var(--space-4);
+  font-size: var(--type-label);
   font-weight: 500;
 }
 .pv-form .full {
@@ -176,16 +177,16 @@
   display: block;
   width: 100%;
   min-width: 0;
-  height: 39px;
-  border-radius: 7px;
-  padding: 0 11px;
+  height: var(--control-height);
+  border-radius: var(--control-radius);
+  padding: 0 var(--control-padding);
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--control-border);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--type-body);
   font-weight: 400;
-  margin-top: 7px;
+  margin-top: var(--space-1);
 }
 .pv input::placeholder {
   color: var(--muted);
@@ -229,21 +230,21 @@
   padding-top: 13px;
 }
 .pv-actions button {
-  width: 122px;
+  width: max(122px, 7.5rem);
   justify-content: center;
-  height: 36px;
-  font-size: 13px;
+  min-height: var(--control-height);
+  font-size: var(--type-body);
 }
 .pv-actions .pv-outline,
 .pv-heading button {
   border-color: var(--control-border);
 }
 .pv .pv-primary {
-  background: #5863d0;
+  background: var(--action-bg);
   color: white;
 }
 .pv .pv-primary:enabled:hover {
-  background: #4a55b6;
+  background: var(--action-hover);
 }
 .pv-actions .pv-remove {
   margin-right: auto;
@@ -255,7 +256,7 @@
   margin-top: 8px;
   justify-content: end;
   color: var(--green);
-  font-size: 13px;
+  font-size: var(--type-label);
 }
 .pv-heading .pv-icon {
   width: 42px;
@@ -268,7 +269,7 @@
 .pv-heading p {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-label);
 }
 .pv dl {
   margin: 22px 0 0;
@@ -279,7 +280,7 @@
   min-height: 45px;
   padding: 12px 0;
   border-top: 1px solid var(--line);
-  font-size: 13px;
+  font-size: var(--type-label);
 }
 .pv dt {
   color: var(--muted);
@@ -295,11 +296,11 @@
 }
 .pv-problem .pv-row {
   justify-content: space-between;
-  font-size: 13px;
+  font-size: var(--type-label);
 }
 .pv-problem pre {
   padding: 10px;
   user-select: text;
   background: var(--nav);
-  font-size: 12px;
+  font-size: var(--type-caption);
 }

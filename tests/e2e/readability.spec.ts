@@ -88,8 +88,8 @@ for (const theme of ['Axcor Dark', 'Axcor Light']) {
       await expect(modal.getByRole('option', { name: theme })).toBeFocused();
       await press('Escape');
       await expect(trigger).toBeFocused();
-      await expect(size).toHaveValue('12');
-      for (const value of ['12', '13', '14', '18']) {
+      await expect(size).toHaveValue('14');
+      for (const value of ['10', '12', '14', '18', '21']) {
         await size.selectOption(value);
         await expect(modal.locator('.font-sample').first()).toHaveCSS('font-size', value + 'px');
         await expect(modal.locator('.font-sample').last()).toHaveCSS('font-size', '13px');

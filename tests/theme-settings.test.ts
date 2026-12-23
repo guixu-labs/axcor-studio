@@ -60,7 +60,7 @@ test('legacy one-dark ids migrate to one-dark-pro', () => {
   assert.equal(migrateLegacyThemeId('github-dark'), 'github-dark');
 });
 
-test('migrates old workbench scales to whole pixels without changing editor preferences', () => {
+test('migrates old workbench scales to body pixels without changing editor preferences', () => {
   for (const [scale, size] of [
     [90, 11],
     [100, 12],
@@ -69,13 +69,25 @@ test('migrates old workbench scales to whole pixels without changing editor pref
   ]) {
     assert.deepEqual(normalizeTypography({ scale, editorSize: 17, editorFont: 'arial' }, 'system'), {
       interfaceFont: 'system',
-      interfaceSize: size,
+      interfaceSize: (size * 14) / 12,
+      version: 2,
       editorFont: 'arial',
       editorSize: 17,
     });
   }
-  assert.equal(normalizeTypography({ interfaceSize: 15, scale: 120 }, 'system').interfaceSize, 15);
+  assert.equal(normalizeTypography({ interfaceSize: 15, scale: 120 }, 'system').interfaceSize, 17.5);
   for (const interfaceSize of [9, 12.5, 19]) {
-    assert.equal(normalizeTypography({ interfaceSize }, 'system').interfaceSize, 12);
+    assert.equal(normalizeTypography({ interfaceSize }, 'system').interfaceSize, 14);
+  }
+});
+
+test('migrates every old size exactly once and preserves new body sizes', () => {
+  for (let size = 10; size <= 18; size++) {
+    const migrated = normalizeTypography({ interfaceSize: size }, 'arial');
+    assert.equal(migrated.interfaceSize, (size * 14) / 12);
+    assert.deepEqual(normalizeTypography(JSON.parse(JSON.stringify(migrated)), 'system'), migrated);
+  }
+  for (let size = 10; size <= 21; size++) {
+    assert.equal(normalizeTypography({ version: 2, interfaceSize: size }, 'system').interfaceSize, size);
   }
 });

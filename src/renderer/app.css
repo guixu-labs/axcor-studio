@@ -1,5 +1,24 @@
 /* Theme tokens are injected from src/renderer/settings.ts (App.tsx sets --theme-* on <html>). */
 :root {
+  /* App maps the interface size to 0.875rem. Keep spacing bounded on dense desktop surfaces. */
+  --type-caption: 0.75rem;
+  --type-label: 0.8125rem;
+  --type-body: 0.875rem;
+  --type-lead: 1rem;
+  --type-heading: 1.25rem;
+  --weight-strong: 600;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --control-height: max(32px, 1.5rem + 12px);
+  --control-radius: 8px;
+  --control-padding: var(--space-3);
+  --action-bg: #5e6ad2;
+  --action-hover: #505cbe;
+
   --surface-0: var(--theme-surface-0, #080b13);
   --surface-1: var(--theme-surface-1, #101521);
   --surface-2: var(--theme-surface-2, #151b29);
@@ -40,10 +59,10 @@ body {
 }
 button {
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--control-radius);
   background: var(--surface-2);
   color: inherit;
-  padding: 7px 12px;
+  padding: 7px var(--control-padding);
   cursor: pointer;
   font: inherit;
   transition:
@@ -1230,9 +1249,9 @@ footer {
 
 .workbench-dialog {
   width: min(380px, calc(100% - 48px));
-  padding: 20px;
+  padding: var(--space-6);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--surface-1);
   color: var(--text);
   box-shadow: 0 24px 64px rgb(0 0 0 / 30%);
@@ -1244,14 +1263,15 @@ footer {
 .workbench-dialog h2 {
   margin: 0;
   color: var(--text);
-  font-size: 0.9375rem;
+  font-size: var(--type-lead);
+  font-weight: var(--weight-strong);
   letter-spacing: 0;
   text-transform: none;
 }
 .workbench-dialog p {
-  margin: 10px 0 20px;
+  margin: var(--space-3) 0 var(--space-6);
   color: var(--muted);
-  font-size: 0.8125rem;
+  font-size: var(--type-label);
 }
 .workbench-dialog .workbench-error-message {
   max-height: min(16rem, 50vh);
@@ -1262,8 +1282,12 @@ footer {
 .workbench-dialog-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  font-size: 0.75rem;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  font-size: var(--type-body);
+}
+.workbench-dialog-actions button {
+  min-height: var(--control-height);
 }
 .workbench-file-dialog {
   overflow-wrap: anywhere;
