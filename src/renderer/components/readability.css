@@ -75,26 +75,26 @@ dialog.settings-backdrop::backdrop {
 }
 .settings-modal
   :is(.settings-nav-item, .settings-header h1, .settings-field-title, .custom-select-trigger, .custom-select-option) {
-  font-size: 0.875rem;
+  font-size: var(--type-body);
   line-height: 1.4;
 }
 .settings-modal :is(.settings-field-description, .settings-field-icon, .settings-title-glyph, .font-heading button) {
-  font-size: 0.8125rem;
+  font-size: var(--type-label);
 }
 .settings-modal :is(.custom-select-group, .custom-select-tags em) {
-  font-size: 0.75rem;
+  font-size: var(--type-caption);
 }
 .settings-modal .font-row {
   grid-template-columns: minmax(0, 1fr) max(110px, 6.5rem);
 }
 .settings-modal .font-row select {
   height: auto;
-  min-height: calc(1.225rem + 12px);
+  min-height: var(--control-height);
 }
 .settings-modal .settings-field-control {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .settings-modal .settings-field-control .custom-select {
   width: 100%;

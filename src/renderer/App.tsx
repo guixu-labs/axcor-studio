@@ -86,6 +86,7 @@ import type { ThemeId } from './components/SettingsModal';
 import {
   defaultFont,
   defaultTheme,
+  defaultTypography,
   normalizeTypography,
   resolveFont,
   migrateLegacyThemeId,
@@ -777,7 +778,8 @@ export default function App(): JSX.Element {
       document.documentElement.style.setProperty('--theme-' + name, value),
     );
     // Workbench body text is 0.75rem. Keep headings and captions proportional.
-    document.documentElement.style.fontSize = typography.interfaceSize / 0.75 + 'px';
+    document.documentElement.style.fontSize =
+      (typography.interfaceSize * 16) / defaultTypography.interfaceSize + 'px';
     document.documentElement.style.setProperty('--app-font', selectedFont.family);
     document.documentElement.style.setProperty('color-scheme', selectedTheme.colorScheme);
   }, [selectedFont, selectedTheme, typography.interfaceSize]);
@@ -1919,7 +1921,12 @@ export default function App(): JSX.Element {
       data-theme={selectedTheme.id}
       data-wide-nav={wideNav}
       data-agent={agentOpen}
-      style={{ '--ui-ratio': typography.interfaceSize / 12, '--git-width': gitWidth + 'px' } as React.CSSProperties}
+      style={
+        {
+          '--ui-ratio': typography.interfaceSize / defaultTypography.interfaceSize,
+          '--git-width': gitWidth + 'px',
+        } as React.CSSProperties
+      }
       onKeyDownCapture={event => {
         if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's')
           return;

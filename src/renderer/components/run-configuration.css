@@ -6,7 +6,7 @@
   container-type: inline-size;
   color: var(--ink);
   background: var(--bg);
-  font-size: calc(clamp(14px, 1.06vw, 16px) * var(--ui-ratio, 1));
+  font-size: var(--type-body);
   line-height: 1.55;
 }
 .cfg-scroll {
@@ -62,7 +62,8 @@
 }
 .run-setup .cfg-header h2 {
   margin: 0;
-  font-size: 1.65em;
+  font-size: var(--type-heading);
+  font-weight: var(--weight-strong);
   line-height: 1.55;
   letter-spacing: 0.02em;
   text-transform: none;
@@ -78,7 +79,7 @@
 }
 .run-setup .cfg-inner .cfg-modes button {
   color: var(--muted);
-  font-size: 0.96em;
+  font-size: var(--type-label);
   padding: 0.7em;
   border-radius: 0;
   border-bottom: 2px solid transparent;
@@ -98,7 +99,7 @@
 }
 .cfg-grid {
   display: grid;
-  gap: 0.7em 1em;
+  gap: var(--space-3) var(--space-4);
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: end;
 }
@@ -113,25 +114,26 @@
 .cfg-check {
   display: block;
   font-weight: 500;
-  font-size: 0.96em;
+  font-size: var(--type-label);
   min-width: 0;
 }
 .cfg-grid :is(input:not([type='checkbox']), textarea, select) {
   display: block;
   width: 100%;
   min-width: 0;
-  border-radius: 7px;
+  border-radius: var(--control-radius);
   background: var(--surface);
   border: 1px solid var(--control-border);
   font: inherit;
+  font-size: var(--type-body);
   font-weight: 400;
   line-height: 1.35;
   color: inherit;
-  padding: 0.35em 0.6em;
-  margin-top: 0.3em;
+  padding: var(--space-1) var(--control-padding);
+  margin-top: var(--space-1);
 }
 .cfg-grid :is(select, input:not([type='checkbox'])) {
-  height: 2.2em;
+  height: var(--control-height);
 }
 .cfg-grid :is(input, textarea)::placeholder {
   color: var(--muted);
@@ -148,7 +150,7 @@
 }
 .cfg-grid > div:has(.cfg-model) {
   min-width: 0;
-  font-size: 0.96em;
+  font-size: var(--type-label);
 }
 .cfg-grid .cfg-model label {
   font-size: inherit;
@@ -185,13 +187,14 @@
 }
 .cfg-filename span {
   position: absolute;
-  inset: 0 2em 0 calc(0.6em + 1px);
+  inset: 0 2em 0 calc(var(--control-padding) + 1px);
+  font-size: var(--type-body);
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
   pointer-events: none;
   font-weight: 400;
-  line-height: 2.2em;
+  line-height: var(--control-height);
 }
 .run-setup .cfg-path {
   min-height: 2em;
@@ -254,7 +257,7 @@
 }
 .cfg-groups .cfg-grid > button {
   justify-self: start;
-  height: 2.2em;
+  height: var(--control-height);
 }
 .cfg-grid .run-param-row {
   display: grid;
@@ -325,15 +328,17 @@
 }
 .run-setup .cfg-inner .cfg-end button.run-action,
 .run-confirm button.primary-button {
-  background: #5868db;
-  border: 1px solid #727ff2;
+  background: var(--action-bg);
+  border: 1px solid transparent;
+  border-radius: var(--control-radius);
+  min-height: var(--control-height);
   color: white;
-  padding: 0.7em 1.1em;
+  padding: var(--space-1) var(--control-padding);
   box-shadow: none;
 }
 .run-setup .cfg-inner .cfg-end button.run-action:enabled:hover,
 .run-confirm button.primary-button:enabled:hover {
-  background: #6575ea;
+  background: var(--action-hover);
 }
 
 .run-setup .workbench-dialog.run-confirm {

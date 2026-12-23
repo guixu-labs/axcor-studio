@@ -23,6 +23,22 @@ test.describe('settings', () => {
     if (app) await app.close();
   });
 
+  test('preserves fractional body size across migration and reload', async () => {
+    await window.evaluate(() => {
+      localStorage.setItem('workbench.typography', JSON.stringify({ interfaceSize: 13, editorSize: 16 }));
+    });
+    for (let i = 0; i < 2; i++) {
+      await window.reload();
+      await window.locator('.rail-settings').click();
+      await expect(window.getByLabel('界面字号').locator('option:checked')).toHaveText('15.17 px');
+      await expect(window.getByLabel('编辑器字号')).toHaveValue('16');
+      const body = window.locator('.settings-field-title').first();
+      expect(await body.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeCloseTo((13 * 14) / 12, 3);
+    }
+    await window.getByLabel('界面字号').selectOption('14');
+    await expect(window.locator('.settings-field-title').first()).toHaveCSS('font-size', '14px');
+  });
+
   test('opens the settings dialog and persists theme and font selections', async () => {
     const nativeColorScheme = () => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
     await expect.poll(nativeColorScheme).toBe('dark');
@@ -64,7 +80,7 @@ test.describe('settings', () => {
     await expect(window.getByLabel('Interface size')).toHaveValue('18');
     await expect(window.getByLabel('Editor size')).toHaveValue('18');
     await window.getByRole('button', { name: 'Reset fonts' }).click();
-    await expect(window.getByLabel('Interface size')).toHaveValue('12');
+    await expect(window.getByLabel('Interface size')).toHaveValue('14');
     await expect(window.getByLabel('Editor size')).toHaveValue('13');
     await expect(window.getByLabel('Interface font')).toContainText('System');
     await expect(window.getByLabel('Editor font')).toContainText('System');

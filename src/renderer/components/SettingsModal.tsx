@@ -322,6 +322,11 @@ export function SettingsModal({
                                 onTypographyChange({ ...typography, [sizeKey]: Number(event.target.value) })
                               }
                             >
+                              {!editor && !interfaceSizes.includes(typography.interfaceSize) && (
+                                <option value={typography.interfaceSize}>
+                                  {typography.interfaceSize.toFixed(2)} px
+                                </option>
+                              )}
                               {(editor ? editorSizes : interfaceSizes).map(size => (
                                 <option value={size} key={size}>
                                   {size} px
@@ -333,7 +338,7 @@ export function SettingsModal({
                             className="font-sample"
                             style={{
                               fontFamily: resolveFont(typography[key]).family,
-                              fontSize: editor ? typography.editorSize : undefined,
+                              fontSize: typography[sizeKey],
                             }}
                           >
                             {editor ? 'workflow: build_01' : messages.interfaceSample}

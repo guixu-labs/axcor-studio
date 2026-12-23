@@ -14,7 +14,7 @@
 .run-origin {
   display: flex;
   align-items: center;
-  gap: 0.65em;
+  gap: var(--space-2);
 }
 .history-panel header,
 .history-filters {
@@ -27,7 +27,8 @@
 .history-panel h1,
 .history-panel h2 {
   margin: 0;
-  font-size: 1.3em;
+  font-size: var(--type-heading);
+  font-weight: var(--weight-strong);
 }
 .history-panel small,
 .history-panel time,
@@ -50,7 +51,7 @@
 .history-panel label {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--control-radius);
   padding: 0.4em 0.7em;
 }
 .history-panel input {
@@ -160,6 +161,9 @@
   margin: 0 0 0.7em;
 }
 .history-empty button {
+  font-size: var(--type-body);
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--control-padding);
   border-color: var(--control-border);
 }
 .history-retry,

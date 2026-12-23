@@ -27,10 +27,11 @@
   background: var(--hover);
 }
 :is(.wl-library, .wl-dialog) button.primary-button {
-  background: #5e6ad2;
+  background: var(--action-bg);
   color: white;
   box-shadow: none;
-  border-radius: 6px;
+  border-radius: var(--control-radius);
+  min-height: var(--control-height);
 }
 :is(.wl-library, .wl-dialog) button:disabled {
   opacity: 0.6;
@@ -53,7 +54,7 @@
 .wl-actions {
   display: flex;
   align-items: center;
-  gap: 0.65em;
+  gap: var(--space-2);
 }
 .wl-top {
   gap: 0.72em;
@@ -74,7 +75,7 @@
   border-radius: 5px;
 }
 .wl-top button {
-  height: 2.45em;
+  height: var(--control-height);
 }
 .wl-top .primary-button {
   padding-inline: 1em;
@@ -83,10 +84,10 @@
 .wl-name {
   border: 1px solid var(--line);
   width: clamp(185px, 21vw, 320px);
-  height: 2.45em;
+  height: var(--control-height);
   color: var(--muted);
   padding: 0 0.7em;
-  border-radius: 7px;
+  border-radius: var(--control-radius);
   background: color-mix(in srgb, var(--surface), var(--bg));
 }
 .wl-search:focus-within,
@@ -101,7 +102,7 @@
   flex: 1;
   padding: 0;
   font: inherit;
-  font-size: 0.96em;
+  font-size: var(--type-body);
   color: var(--ink);
   background: none;
 }
@@ -135,7 +136,7 @@
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr) 14% 22% 16% 80px;
   align-items: center;
-  gap: 0.65em;
+  gap: var(--space-2);
   padding: 0 var(--pad) 0 calc(var(--pad) - 8px);
   border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
 }
@@ -211,7 +212,7 @@
   padding-inline: 0;
   justify-content: flex-start;
   text-align: left;
-  gap: 0.65em;
+  gap: var(--space-2);
   background: none;
 }
 .wl-row button.wl-file {
@@ -286,10 +287,10 @@
   width: min(520px, calc(100vw - 48px));
   max-height: calc(100vh - 48px);
   border-color: var(--control-border);
-  padding: 1.55em;
-  border-radius: 13px;
+  padding: var(--space-6);
+  border-radius: 12px;
   background: var(--pop);
-  font-size: calc(14px * var(--ui-ratio));
+  font-size: var(--type-body);
   line-height: 1.5;
 }
 .wl-dialog::backdrop {
@@ -301,21 +302,21 @@
   margin-bottom: 1.3em;
 }
 .wl-dialog h2 {
-  font-size: 1.26em;
+  font-size: var(--type-heading);
   font-weight: 600;
 }
 .wl-dialog :is(header button, label, p) {
   color: var(--muted);
 }
 .wl-dialog p {
-  font-size: 0.93em;
+  font-size: var(--type-label);
   overflow-wrap: anywhere;
 }
 .wl-dialog .wl-search,
 .wl-name {
   width: 100%;
   background: var(--bg);
-  height: 2.75em;
+  height: var(--control-height);
 }
 .wl-dialog .wl-search {
   margin-bottom: 0.7em;
@@ -364,7 +365,7 @@
 }
 .wl-name,
 .wl-dialog textarea {
-  margin-top: 0.4em;
+  margin-top: var(--space-1);
 }
 .wl-name > span {
   font:
@@ -394,7 +395,7 @@
   height: 9.4em;
   padding: 0.8em;
   resize: vertical;
-  border-radius: 7px;
+  border-radius: var(--control-radius);
   border: 1px solid var(--line);
   font: inherit;
 }
@@ -470,7 +471,7 @@
     display: none;
   }
   .wl-strip {
-    gap: 0.65em;
+    gap: var(--space-2);
   }
   .wl-header > span:nth-child(4) {
     text-overflow: ellipsis;

@@ -185,3 +185,38 @@ test('Graph excludes text and Python workflows even for typed paths', async () =
     { 'x.workflow.py': 'print(1)', 'notes.workflow.md': 'hello' },
   );
 });
+
+test('workflow, run and provider fields share dimensions across interface sizes', async () => {
+  await visit(async page => {
+    await page.setViewportSize({ width: 1024, height: 760 });
+    for (const size of [10, 14, 18, 21]) {
+      await page.locator('.rail-settings').click();
+      await page.getByLabel('界面字号').selectOption(String(size));
+      await page.keyboard.press('Escape');
+      const height = Math.max(32, (24 * size) / 14 + 12);
+      const checkField = async (selector: string) => {
+        const field = page.locator(selector).first();
+        await expect(field).toBeVisible();
+        const bounds = await field.boundingBox();
+        expect(bounds?.height).toBeCloseTo(height, 1);
+        await expect(field).toHaveCSS('border-radius', '8px');
+        const font = await field.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+        expect(font).toBeCloseTo(size, 2);
+      };
+      await button(page, '新建工作流').click();
+      await checkField('.wl-name');
+      await page.keyboard.press('Escape');
+      await button(page, '运行配置').click();
+      await checkField('.cfg-grid select');
+      await checkField('.cfg-filename input');
+      const overlay = page.locator('.cfg-filename span');
+      expect(await overlay.evaluate(el => parseFloat(getComputedStyle(el).lineHeight))).toBeCloseTo(height, 1);
+      await button(page, '模型供应商').click();
+      await checkField('.pv-form input');
+      await checkField('.pv-form .custom-select-trigger');
+      expect(await page.locator('.pv-form').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await page.keyboard.press('Escape');
+      await button(page, '首页').click();
+    }
+  });
+});

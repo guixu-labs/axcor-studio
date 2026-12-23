@@ -28,11 +28,11 @@
 }
 .app-shell[data-theme^='axcor-'] .primary-button:enabled {
   border-color: transparent;
-  background: #5e6ad2;
+  background: var(--action-bg);
   box-shadow: none;
 }
 .app-shell[data-theme^='axcor-'] .primary-button:enabled:hover {
-  background: #505cbe;
+  background: var(--action-hover);
 }
 .app-shell[data-wide-nav='true'] {
   --rail-width: clamp(184px, 16.1vw, 254px);
@@ -57,16 +57,16 @@
 .topbar .agent-toggle {
   display: flex;
   align-items: center;
-  gap: 0.62em;
+  gap: var(--space-2);
 }
 .topbar-navigation {
   max-width: 35%;
-  gap: 1.05em;
+  gap: var(--space-4);
   white-space: nowrap;
 }
 .topbar-navigation strong {
   font-size: 1.1em;
-  font-weight: 650;
+  font-weight: var(--weight-strong);
 }
 .topbar-navigation img {
   width: 1.84em;
@@ -380,7 +380,7 @@
   padding: 0.72em 1.08em;
   display: flex;
   align-items: center;
-  gap: 0.62em;
+  gap: var(--space-2);
   border: 0;
   background: none;
   font-weight: 500;
