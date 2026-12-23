@@ -199,7 +199,7 @@ function Dashboard(props: HomeProps) {
             const duration = Math.max(0, Math.floor(seconds / 60));
             const elapsed =
               duration < 1 ? (english ? '<1 min' : '不足 1 分钟') : english ? duration + ' min' : duration + ' 分钟';
-            const question = (english ? 'Ask Agent about #' : '询问 Agent · #') + run.id;
+            const question = (english ? 'Ask Agent about #' : '向 Agent 提问 · 运行 #') + run.id;
             const state = (
               <>
                 <RunState run={run} messages={messages} />

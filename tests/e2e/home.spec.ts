@@ -253,11 +253,11 @@ test('home separates task actions, definition links, pins and run-specific Agent
         await home.getByRole('button', { name: '置顶 verify.yaml' }).click();
         await page.reload();
         await expect(home.locator('.home-row:has(.home-resume) .home-name').first()).toHaveText('verify');
-        await button(page, '询问 Agent · #128').click();
+        await button(page, '向 Agent 提问 · 运行 #128').click();
         const draft = page.getByRole('textbox', { name: '询问 Agent' });
         await expect(draft).toHaveValue(/#128/);
         await draft.fill((await draft.inputValue()) + '检查输入');
-        await button(page, '询问 Agent · #127').click();
+        await button(page, '向 Agent 提问 · 运行 #127').click();
         await expect(draft).toHaveValue('请查看运行 #127。\n检查输入');
         await button(page, '收起 Agent').click();
         await home.getByRole('button', { name: 'verify', exact: true }).click();
