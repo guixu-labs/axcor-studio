@@ -2160,15 +2160,10 @@ export default function App(): JSX.Element {
               focused={activeTab?.kind === 'file' ? file : undefined}
               style={homeStyle}
               isDirty={isFileDirty}
-              agentOpen={agentOpen}
               chat={chat}
-              settingsOpen={settingsOpen}
-              configureAgent={configureAgent}
               openAgent={() => setAgentOpen(true)}
               library={() => visit('library')}
               history={showHistory}
-              experiments={() => openContentTab(catalogTab)}
-              openExperiment={openLocalExperiment}
               configure={path => configure('workflow', path)}
               create={createWorkflow}
               edit={path => {

@@ -14,6 +14,7 @@ export interface WorkflowDialogState {
 }
 export interface WorkflowPreferences {
   stars: string[];
+  pins?: string[];
   recent: Record<string, number>;
 }
 export function workflowItems(
@@ -25,12 +26,9 @@ export function workflowItems(
   source: (run: Run) => string | undefined,
 ): WorkflowItem[] {
   const latest = new Map<string, Run>();
-  const prefix = root.replaceAll('\\', '/').replace(/\/$/, '') + '/';
   for (const run of runs) {
-    if (run.runtimeId === 'session') continue;
-    const path = (source(run) || run.workflowVersion?.path)?.replaceAll('\\', '/');
-    if (!path) continue;
-    const f = path.startsWith(prefix) ? path.slice(prefix.length) : path.replace(/^\.\//, '');
+    const f = workflowFile(run, root, source(run));
+    if (!f) continue;
     const other = latest.get(f);
     if (!other || Date.parse(run.createdAt) > Date.parse(other.createdAt)) latest.set(f, run);
   }
@@ -53,4 +51,12 @@ export function workflowItems(
       };
     })
     .sort((a, b) => b.seen - a.seen || a.f.localeCompare(b.f));
+}
+
+export function workflowFile(run: Run, root: string, source?: string) {
+  const prefix = root.replaceAll('\\', '/').replace(/\/$/, '') + '/';
+  if (run.runtimeId === 'session') return;
+  const path = (source || run.workflowVersion?.path)?.replaceAll('\\', '/');
+  if (!path) return;
+  return path.startsWith(prefix) ? path.slice(prefix.length) : path.replace(/^\.\//, '');
 }

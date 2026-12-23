@@ -1,246 +1,307 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowRight,
-  CaretRight,
-  Code,
-  Flask,
+  ArrowSquareOut,
+  CheckCircle,
+  FileCode,
   FolderOpen,
-  NotePencil,
-  PlusSquare,
+  Plus,
+  PushPin,
   Sparkle,
+  Stack,
   TerminalWindow,
-  TextAlignLeft,
   TreeStructure,
 } from '@phosphor-icons/react';
 import type { Run } from '../../shared/protocol';
-import type { LocalExperiment } from '../../shared/runEvidence';
+import type { Workspace } from '../../shared/workspace';
 import type { Messages } from '../i18n';
-import type { WorkflowDialogState, WorkflowItem } from './workflowItems';
-import { experimentNotes } from './ExperimentNotes';
-import { useReportError } from './WorkbenchErrorDialog';
+import { workflowFile, type WorkflowDialogState, type WorkflowItem } from './workflowItems';
 import { HomeArt } from './HomeArt';
-import { HomeComposer, type HomeComposerProps } from './HomeComposer';
 import { RunState } from './RunHistory';
 import './workspaceHome.css';
 
-export interface HomeProps extends HomeComposerProps {
-  tab: number;
-  setTab: (index: number) => void;
+export interface HomeProps {
+  english: boolean;
+  workspace: Workspace;
+  openAgent: (run: Run) => void;
+  pins: string[];
+  togglePin: (file: string) => void;
+  paths: Map<string, string | undefined>;
   lastRun?: string;
   notice?: string;
-
   items: WorkflowItem[];
   runs: Run[];
-  agentOpen: boolean;
   style: string;
   messages: Messages;
   edit: (path: string) => void;
   inspect: (run: Run) => void;
   library: () => void;
   history: () => void;
-  experiments: () => void;
-  openExperiment: (record: LocalExperiment) => void;
   show: (dialog: WorkflowDialogState) => void;
 }
-function RecentExperiments({ workspace, english, openExperiment, experiments }: HomeProps) {
-  const [rows, setRows] = useState<LocalExperiment[]>();
-  const report = useReportError();
-  useEffect(() => {
-    let live = true;
-    void window.executionBackend
-      .listLocalExperiments(workspace.kind === 'ssh')
-      .then(data => {
-        if (live)
-          setRows(
-            data
-              .sort((a, b) => Date.parse(b.capturedAt || b.runCreatedAt) - Date.parse(a.capturedAt || a.runCreatedAt))
-              .slice(0, 4),
-          );
-      })
-      .catch(error => {
-        if (live) {
-          setRows([]);
-          report(error);
-        }
-      });
-    return () => {
-      live = false;
-    };
-  }, [workspace, report]);
-  if (!rows) return <p>{english ? 'Loading…' : '加载中…'}</p>;
-  if (!rows.length)
-    return (
-      <button className="home-row" onClick={experiments}>
-        <Flask />
-        {english ? 'View experiments' : '查看实验'}
-        <ArrowRight />
-      </button>
-    );
+
+function Starter({ english, style, show }: HomeProps) {
   return (
     <>
-      {rows.map(record => (
-        <button className="home-row" key={record.experimentId} onClick={() => openExperiment(record)}>
-          <Flask />
-          <strong>{experimentNotes(workspace.id, record).name}</strong>
-          <small>{record.workflowPath}</small>
-          <small>{new Date(record.capturedAt || record.runCreatedAt).toLocaleDateString()}</small>
-          <CaretRight />
-        </button>
-      ))}
+      <h1>{english ? 'Create your first workflow' : '创建第一个工作流'}</h1>
+      <div className="home-example">
+        <div>
+          <h2>{english ? 'Start with a minimal example' : '从最小示例开始'}</h2>
+          <p>
+            {english ? 'Create verify.yaml and open it in the editor.' : '生成 verify.yaml，在编辑器里查看和修改。'}
+          </p>
+          <div className="home-actions">
+            <button className="home-primary" onClick={() => show({ kind: 'example' })}>
+              <Plus />
+              {english ? 'Create a sample workflow' : '创建示例工作流'}
+            </button>
+            <button onClick={() => show({ kind: 'templates' })}>
+              <Stack />
+              {english ? 'Browse templates' : '浏览模板'}
+            </button>
+          </div>
+        </div>
+        {style === 'linear' ? (
+          <div aria-hidden="true" className="home-diagram">
+            <span>
+              <FileCode />
+              {english ? 'Input' : '输入'}
+            </span>
+            <span>
+              <TerminalWindow />
+              {english ? 'Verify' : '验证'}
+            </span>
+            <span>
+              <CheckCircle />
+              {english ? 'Output' : '输出'}
+            </span>
+          </div>
+        ) : (
+          <HomeArt style={style} />
+        )}
+      </div>
+      {(['new', 'open'] as const).map((kind, i) => {
+        const name = i ? (english ? 'Open workflow' : '打开工作流') : english ? 'New workflow' : '新建工作流';
+        return (
+          <button key={kind} aria-label={name} className="home-option" onClick={() => show({ kind })}>
+            {i ? <FolderOpen /> : <FileCode />}
+            {name}
+            <small>
+              {i
+                ? english
+                  ? 'Choose a workspace file'
+                  : '从当前工作区选择文件'
+                : english
+                  ? 'Natural language, YAML or Python'
+                  : '自然语言、YAML 或 Python'}
+            </small>
+            <ArrowRight />
+          </button>
+        );
+      })}
     </>
   );
 }
-function Activity(props: HomeProps) {
-  const { english, items, runs, library, history, experiments, edit, inspect, show, messages } = props;
-  const { tab, setTab, lastRun } = props;
-  const labels = english
-    ? ['Recent workflows', 'Active tasks', 'Recent experiments']
-    : ['最近工作流', '当前任务', '最近实验'];
-  const active = runs
-    .filter(r => ['paused', 'running', 'queued'].includes(r.status))
-    .sort(
-      (a, b) =>
-        Number(b.status === 'paused') - Number(a.status === 'paused') ||
-        Date.parse(b.createdAt) - Date.parse(a.createdAt),
-    );
-  const recent = items.filter(item => item.seen);
-  return (
-    <div className="home-activity">
-      <div className="home-strip">
-        {labels.map((label, i) => (
-          <button key={i} aria-pressed={tab === i} onClick={() => setTab(i)}>
-            {label}
-            {i === 1 && active.length > 0 && <span>{active.length}</span>}
-          </button>
-        ))}
-        <button onClick={[library, history, experiments][tab]}>
-          {english ? 'View all' : '查看全部'}
-          <ArrowRight />
-        </button>
-      </div>
-      {tab === 0 &&
-        (recent.length ? recent : items).slice(0, 4).map(({ f, kind, run, title, dirty }) => {
-          const Icon = { yaml: TreeStructure, text: TextAlignLeft, py: Code }[kind];
-          const name = items.some(item => item.f !== f && item.title === title) ? f : title;
-          return (
-            <div className="home-row" key={f}>
-              <button
-                className="home-resume"
-                autoFocus={!!run && run.id === lastRun}
-                title={run ? (english ? 'View run #' : '查看运行 #') + run.id : f}
-                onClick={() => (run ? inspect(run) : edit(f))}
-              >
-                <Icon />
-                <strong>{name}</strong>
-                {dirty && <small>{english ? 'Unsaved' : '未保存'}</small>}
-                {run ? (
-                  <>
-                    <small>#{run.id}</small>
-                    <RunState run={run} messages={messages} />
-                  </>
-                ) : (
-                  <small>
-                    {kind === 'yaml'
-                      ? english
-                        ? 'Not run'
-                        : '未运行'
-                      : kind === 'py'
-                        ? 'Python'
-                        : english
-                          ? 'Natural language'
-                          : '自然语言'}
-                  </small>
-                )}
-              </button>
-              <button title={(english ? 'Edit ' : '编辑 ') + f} onClick={() => edit(f)}>
-                <NotePencil />
-              </button>
-            </div>
-          );
-        })}
-      {tab === 0 && !items.length && props.notice && <p role="status">{props.notice}</p>}
-      {tab === 0 && !items.length && !props.notice && (
-        <button className="home-row" onClick={() => show({ kind: 'example' })}>
-          <TreeStructure />
-          {english ? 'Create a sample workflow' : '创建示例工作流'}
-          <ArrowRight />
-        </button>
-      )}
-      {tab === 1 &&
-        (active.length ? (
-          active.slice(0, 4).map(run => (
-            <button key={run.id} autoFocus={run.id === lastRun} className="home-row" onClick={() => inspect(run)}>
-              {run.runtimeId === 'session' ? <TerminalWindow /> : <TreeStructure />}
-              <strong>{run.workflowId}</strong>
-              <small>#{run.id}</small>
-              <RunState run={run} messages={messages} />
-            </button>
-          ))
-        ) : (
-          <div className="home-row">{english ? 'No active tasks' : '当前没有进行中的任务'}</div>
-        ))}
-      {tab === 2 && <RecentExperiments {...props} />}
-    </div>
-  );
+
+const priority = { paused: 0, failed: 1, running: 2, queued: 3 };
+function currentTasks({ runs, workspace, paths }: HomeProps) {
+  const seen = new Set<string>();
+  const tasks = [];
+  for (const run of [...runs].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))) {
+    const file = workflowFile(run, workspace.root, paths.get(run.id));
+    const key = file
+      ? 'file:' + file
+      : run.runtimeId === 'session'
+        ? 'session:' + run.id
+        : 'workflow:' + run.workflowId;
+    const latest = !seen.has(key);
+    seen.add(key);
+    const status = run.status;
+    if (status === 'completed' || status === 'cancelled' || (status === 'failed' && !latest)) continue;
+    tasks.push({ run, file, rank: priority[status] });
+  }
+  return tasks.sort((a, b) => a.rank - b.rank);
 }
-export function WorkspaceHome(props: HomeProps) {
-  const { english, items, runs, style, chat, show, openAgent, agentOpen } = props;
+
+function relativeTime(timestamp: number, now: number, english: boolean) {
+  const minutes = Math.floor((now - timestamp) / 60000);
+  if (minutes < 1) return english ? 'Just now' : '刚刚';
+  if (minutes >= 1440) return new Date(timestamp).toLocaleDateString();
+  const format = new Intl.RelativeTimeFormat(english ? 'en' : 'zh-CN', { style: 'short' });
+  return minutes < 60 ? format.format(-minutes, 'minute') : format.format(-Math.floor(minutes / 60), 'hour');
+}
+
+function Dashboard(props: HomeProps) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  const {
+    english,
+    items,
+    edit,
+    inspect,
+    pins,
+    togglePin,
+    library,
+    history,
+    show,
+
+    openAgent,
+    messages,
+    lastRun,
+  } = props;
+  const tasks = currentTasks(props);
+  const shown = tasks.slice(0, 4);
+  const files = new Map(items.map(item => [item.f, item]));
+  const pinned = pins.flatMap(f => files.get(f) ?? []);
+  const recent = [...pinned, ...items.filter(item => !pins.includes(item.f))].slice(0, Math.max(6, pinned.length));
+  function name(item: WorkflowItem) {
+    return (
+      <button className="home-name" title={item.f} onClick={() => edit(item.f)}>
+        <span>{item.title}</span>
+        {item.dirty && <small>{english ? 'Unsaved' : '未保存'}</small>}
+      </button>
+    );
+  }
   return (
-    <div className="home-wrap">
-      <HomeArt style={style} />
-      <h1>{english ? 'What workflow will you build?' : '想构建什么工作流？'}</h1>
-      {!agentOpen && <HomeComposer {...props} />}
-      <div className="home-shortcuts">
-        <button onClick={() => show({ kind: 'new' })}>
-          <PlusSquare />
+    <>
+      <div className="home-actions">
+        <h1>{english ? 'Workbench' : '工作台'}</h1>
+        <button aria-label={english ? 'Open workflow' : '打开工作流'} onClick={() => show({ kind: 'open' })}>
+          <FolderOpen />
+          {english ? 'Open' : '打开'}
+        </button>
+        <button
+          className={tasks.some(t => t.rank < 2) ? 'home-outline' : 'home-primary'}
+          onClick={() => show({ kind: 'new' })}
+        >
+          <Plus />
           {english ? 'New workflow' : '新建工作流'}
         </button>
-        <i />
-        <button onClick={() => show({ kind: 'open' })}>
-          <FolderOpen />
-          {english ? 'Open workflow' : '打开工作流'}
-        </button>
       </div>
-      {props.notice && !items.length && !runs.length ? (
-        <div className="home-activity" role="status">
-          {props.notice}
-        </div>
-      ) : items.length || runs.length ? (
-        <Activity {...props} />
-      ) : (
-        <div className="home-activity">
-          <div className="home-strip">
-            <strong>{english ? 'Get started' : '从这里开始'}</strong>
-            <button onClick={() => show({ kind: 'templates' })}>
-              {english ? 'Browse templates' : '浏览模板'}
+      {props.notice && <p role="status">{props.notice}</p>}
+      {tasks.length > 0 && (
+        <>
+          <div className="home-heading">
+            <h2>{english ? 'Current tasks' : '当前任务'}</h2>
+            <small>{tasks.length}</small>
+            <button aria-label={english ? 'All runs' : '全部运行记录'} onClick={history}>
+              {english ? 'Run history' : '运行记录'}
               <ArrowRight />
             </button>
           </div>
-          <button className="home-row" onClick={() => show({ kind: 'example' })}>
-            <TreeStructure />
-            {english ? 'Create a sample workflow' : '创建示例工作流'}
-            <small>{english ? 'Minimal check · YAML' : '最小验证 · YAML'}</small>
-            <CaretRight />
-          </button>
-          <button
-            className="home-row"
-            onClick={() => {
-              if (!chat.draft)
-                chat.setDraft(
-                  english
-                    ? 'How do I compare FP16 and FP32 precision?'
-                    : '如何设计一个对比 FP16 与 FP32 精度的工作流？',
-                );
-              openAgent();
-            }}
-          >
-            <Sparkle />
-            {english ? 'Ask Agent' : '向 Agent 提问'}
-            <small>{english ? 'Compare FP16 and FP32' : '比较 FP16 与 FP32 精度'}</small>
-            <CaretRight />
-          </button>
-        </div>
+          {shown.map(({ run, file, rank }) => {
+            const item = file ? files.get(file) : undefined;
+            const pending = rank < 2;
+            const seconds = run.elapsedSeconds ?? (now - Date.parse(run.createdAt)) / 1000;
+            const duration = Math.max(0, Math.floor(seconds / 60));
+            const elapsed =
+              duration < 1 ? (english ? '<1 min' : '不足 1 分钟') : english ? duration + ' min' : duration + ' 分钟';
+            const question = (english ? 'Ask Agent about #' : '向 Agent 提问 · 运行 #') + run.id;
+            const state = (
+              <>
+                <RunState run={run} messages={messages} />
+                <small>#{run.id}</small>
+              </>
+            );
+            const link = { onClick: () => inspect(run), autoFocus: lastRun === run.id };
+            return (
+              <div key={run.id} className={'home-row' + (pending ? ' home-pending' : '')}>
+                <div>
+                  {run.runtimeId === 'session' ? <TerminalWindow /> : <TreeStructure />}
+                  {item ? name(item) : <span title={run.workflowId}>{run.workflowId}</span>}
+                </div>
+                <small title={file}>{file ?? run.model ?? (run.runtimeId === 'session' ? 'Session' : 'Graph')}</small>
+                {pending ? <div>{state}</div> : <button {...link}>{state}</button>}
+                {pending ? (
+                  <button className="home-action" {...link}>
+                    {rank === 0 ? (english ? 'View details' : '查看暂停项') : english ? 'View error' : '查看原因'}
+                  </button>
+                ) : (
+                  <small>
+                    {Number.isFinite(seconds) &&
+                      (run.status === 'queued'
+                        ? english
+                          ? 'Queued '
+                          : '已排队 '
+                        : english
+                          ? 'Running '
+                          : '已运行 ') + elapsed}
+                  </small>
+                )}
+                <button title={question} aria-label={question} onClick={() => openAgent(run)}>
+                  <Sparkle />
+                </button>
+              </div>
+            );
+          })}
+        </>
       )}
+      <div className="home-heading">
+        <h2>{english ? 'Recent workflows' : '最近工作流'}</h2>
+        <small>{items.length}</small>
+        <button onClick={library}>
+          {english ? 'All workflows' : '全部工作流'}
+          <ArrowRight />
+        </button>
+      </div>
+      {recent.map(item => {
+        const { f, run, seen } = item;
+        const pin = pins.includes(f);
+        const label = (pin ? (english ? 'Unpin ' : '取消置顶 ') : english ? 'Pin ' : '置顶 ') + f;
+        const visible = shown.some(t => t.run.id === run?.id);
+        return (
+          <div className="home-row" key={f}>
+            <div>
+              <FileCode />
+              {name(item)}
+            </div>
+            <small title={f}>{f}</small>
+            {run ? (
+              <button className="home-resume" autoFocus={!visible && run.id === lastRun} onClick={() => inspect(run)}>
+                {!visible && <RunState run={run} messages={messages} />}
+                <small>#{run.id}</small>
+                {visible && <ArrowSquareOut />}
+              </button>
+            ) : (
+              <small>
+                {item.kind === 'yaml'
+                  ? english
+                    ? 'Not run'
+                    : '未运行'
+                  : item.kind === 'py'
+                    ? 'Python'
+                    : english
+                      ? 'Text'
+                      : '自然语言'}
+              </small>
+            )}
+            <small title={seen ? new Date(seen).toLocaleString() : undefined}>
+              {seen ? relativeTime(seen, now, english) : ''}
+            </small>
+            <button aria-label={label} title={label} aria-pressed={pin} onClick={() => togglePin(f)}>
+              <PushPin weight={pin ? 'fill' : 'regular'} />
+            </button>
+          </div>
+        );
+      })}
+      {!items.length && !props.notice && (
+        <button onClick={() => show({ kind: 'example' })}>
+          <Plus />
+          {english ? 'Create a sample workflow' : '创建示例工作流'}
+        </button>
+      )}
+    </>
+  );
+}
+
+export function WorkspaceHome(props: HomeProps) {
+  const empty = !props.items.length && !props.runs.length;
+  return (
+    <div className={'home-wrap' + (empty ? ' home-empty' : '')}>
+      {empty ? props.notice ? <p role="status">{props.notice}</p> : <Starter {...props} /> : <Dashboard {...props} />}
     </div>
   );
 }

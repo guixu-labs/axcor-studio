@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useRef, useEffect, useMemo, useState } from 'react';
 import { loadWorkbenchState, saveWorkbenchState } from '../workbench/storage';
 import { recipeFor } from '../workbench/replay';
 import { type WorkflowDialogState, type WorkflowPreferences, workflowItems } from './workflowItems';
@@ -6,8 +6,10 @@ import { WorkspaceHome, type HomeProps } from './WorkspaceHome';
 import { WorkflowLibrary } from './WorkflowLibrary';
 import { WorkflowDialogs } from './WorkflowDialogs';
 import { useReportError } from './WorkbenchErrorDialog';
+import type { useAgentChat } from './AgentSidebar';
 
-interface StartProps extends Omit<HomeProps, 'items' | 'show' | 'tab' | 'setTab' | 'lastRun'> {
+interface StartProps extends Omit<HomeProps, 'items' | 'show' | 'pins' | 'togglePin' | 'paths' | 'lastRun'> {
+  chat: ReturnType<typeof useAgentChat>;
   page: 'home' | 'library' | undefined;
   focused?: string;
   isDirty: (file: string) => boolean;
@@ -27,7 +29,8 @@ function WorkspaceStartView({ page, focused, configure, create, isDirty, ...prop
   const [files, setFiles] = useState<string[]>([]);
   const [read, setRead] = useState<'loading' | 'error' | 'ready'>('loading');
   const [revision, reload] = useState(0);
-  const [tab, setTab] = useState(0);
+  const agentPrefix = useRef('');
+  const pins = prefs.pins ?? [];
   const [lastRun, setLastRun] = useState<string>();
   const [opened, setOpened] = useState(false);
   useEffect(() => {
@@ -123,12 +126,25 @@ function WorkspaceStartView({ page, focused, configure, create, isDirty, ...prop
           <div className="empty-panel home-surface">
             <WorkspaceHome
               {...props}
-              tab={tab}
-              notice={notice}
-              setTab={i => {
-                setTab(i);
-                setLastRun(undefined);
+              openAgent={run => {
+                const prefix = english ? `Check run #${run.id}.\n` : `请查看运行 #${run.id}。\n`;
+                const previous = agentPrefix.current;
+                chat.setDraft(draft => prefix + (draft.startsWith(previous) ? draft.slice(previous.length) : draft));
+                agentPrefix.current = prefix;
+                props.openAgent(run);
               }}
+              notice={notice}
+              paths={sources}
+              pins={pins}
+              togglePin={file =>
+                setPrefs(p => {
+                  const current = p.pins ?? [];
+                  return {
+                    ...p,
+                    pins: current.includes(file) ? current.filter(f => f !== file) : [file, ...current],
+                  };
+                })
+              }
               lastRun={lastRun}
               inspect={run => {
                 setLastRun(run.id);
