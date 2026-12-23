@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import { test, expect } from '@playwright/test';
 import { mkdtemp, mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -5,7 +6,11 @@ import path from 'node:path';
 import type { Page } from 'playwright';
 import { launchWorkbench, workbenchPage } from './launch';
 
-async function visit(run: (page: Page, root: string) => Promise<void>, files: Record<string, string> = {}) {
+async function visit(
+  run: (page: Page, root: string) => Promise<void>,
+  files: Record<string, string> = {},
+  executionUrl?: string,
+) {
   const root = await mkdtemp(path.join(tmpdir(), 'axcor-home-'));
   for (const [file, content] of Object.entries(files)) {
     await mkdir(path.dirname(path.join(root, file)), { recursive: true });
@@ -14,11 +19,12 @@ async function visit(run: (page: Page, root: string) => Promise<void>, files: Re
   const app = await launchWorkbench({
     args: ['--no-sandbox', '--user-data-dir=' + test.info().outputPath('profile')],
     workspace: root,
+    executionUrl,
   });
   try {
     const page = await workbenchPage(app);
     page.setDefaultTimeout(5000);
-    await expect(page.getByRole('heading', { name: '想构建什么工作流？' })).toBeVisible();
+    await expect(page.locator('.home-wrap h1')).toBeVisible();
     await run(page, root);
   } finally {
     await app.close();
@@ -36,7 +42,7 @@ test('a sample opens in the editor without running, committing or overwriting an
     await page.getByRole('button', { name: /创建示例工作流/ }).click();
     await button(page, '创建并编辑').click();
     await expect(page.getByRole('tab', { name: 'verify.yaml' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: '想构建什么工作流？' })).toBeHidden();
+    await expect(page.locator('.home-wrap h1')).toBeHidden();
     expect(await readdir(root)).toEqual(['verify.yaml']);
     const text = await readFile(path.join(root, 'verify.yaml'), 'utf8');
     expect(text).toMatch(/workflow:.*verify/);
@@ -64,9 +70,7 @@ test('a sample opens in the editor without running, committing or overwriting an
     await expect(page.getByRole('tab', { name: 'Graph', exact: true })).toHaveAttribute('aria-selected', 'true');
     await button(page, '首页').click();
     await expect(button(page, '新建工作流')).toBeVisible();
-    await expect(page.locator('.home-wrap').getByText('发起独立会话')).toHaveCount(0);
-    await button(page, '当前任务').click();
-    await expect(page.getByText('当前没有进行中的任务')).toBeVisible();
+    await expect(page.getByRole('heading', { name: '当前任务' })).toHaveCount(0);
     await expect(page.locator('.home-wrap').getByText('发起独立会话')).toHaveCount(0);
     await button(page, '运行记录').click();
     await button(page, '发起独立会话').click();
@@ -109,27 +113,22 @@ test('library finds nested workflows, separates document formats and remembers s
     },
   );
 });
-test('home and Agent share one draft, opening settings never sends it, artwork follows appearance', async () => {
+test('empty home respects artwork settings and keeps the Agent draft in the panel', async () => {
   await visit(async page => {
-    const task = page.getByRole('textbox', { name: '描述任务' });
-    await task.fill('刚刚的任务');
-    await task.press('Enter');
-    await expect(page.getByLabel('地址', { exact: true })).toBeVisible();
-    await page.locator('.modal-close').click();
-    await expect(task).toHaveValue('刚刚的任务');
+    await expect(page.locator('.home-diagram')).toBeVisible();
     await button(page, 'Agent').click();
-    await expect(task).toHaveCount(0);
     const agent = page.getByRole('textbox', { name: '询问 Agent' });
-    await expect(agent).toHaveValue('刚刚的任务');
     await agent.fill('修改草稿');
     await button(page, '收起 Agent').click();
-    await expect(task).toHaveValue('修改草稿');
+    await button(page, 'Agent').click();
+    await expect(agent).toHaveValue('修改草稿');
+    await button(page, '收起 Agent').click();
     for (const name of ['工业像素', '苹果风', '赛博朋克', 'Linear']) {
       await page.locator('.rail-settings').click();
       await page.getByLabel('首页风格', { exact: true }).click();
       await page.getByRole('option', { name, exact: true }).click();
       await page.locator('.modal-close').click();
-      if (name === 'Linear') await expect(page.locator('.home-logo')).toBeVisible();
+      if (name === 'Linear') await expect(page.locator('.home-diagram')).toBeVisible();
       else
         await expect
           .poll(() =>
@@ -219,4 +218,55 @@ test('workflow, run and provider fields share dimensions across interface sizes'
       await button(page, '首页').click();
     }
   });
+});
+
+test('home separates task actions, definition links, pins and run-specific Agent drafts', async () => {
+  const files = ['matmul', 'layernorm', 'attention', 'verify'];
+  const runs = ['failed', 'paused', 'running', 'completed', 'failed'].map((status, i) => ({
+    run_id: String(128 - i),
+    label: files[Math.min(i, 3)],
+    status,
+    kind: 'workflow',
+    format: 'graph-yaml@1',
+    workflow_version: { kind: 'unverified', path: files[Math.min(i, 3)] + '.yaml' },
+    created_at: new Date(Date.now() - i * 60000).toISOString(),
+  }));
+  const server = createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify(req.url === '/api/v1/runs' ? { runs } : []));
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw Error();
+    await visit(
+      async page => {
+        const home = page.locator('.home-wrap');
+        const pending = home.locator('.home-pending');
+        await expect(pending).toHaveCount(2);
+        await expect(pending.first()).toContainText('已暂停');
+        await expect(home.getByText(/已运行/)).toBeVisible();
+        await expect(home.locator('.home-resume')).toHaveCount(4);
+        await expect(pending.locator('button .history-status')).toHaveCount(0);
+        await expect(home.locator('.home-action')).toHaveText(['查看暂停项', '查看原因']);
+        await expect(home.locator('button .history-status[data-status=running]')).toBeVisible();
+        await home.getByRole('button', { name: '置顶 verify.yaml' }).click();
+        await page.reload();
+        await expect(home.locator('.home-row:has(.home-resume) .home-name').first()).toHaveText('verify');
+        await button(page, '询问 Agent · #128').click();
+        const draft = page.getByRole('textbox', { name: '询问 Agent' });
+        await expect(draft).toHaveValue(/#128/);
+        await draft.fill((await draft.inputValue()) + '检查输入');
+        await button(page, '询问 Agent · #127').click();
+        await expect(draft).toHaveValue('请查看运行 #127。\n检查输入');
+        await button(page, '收起 Agent').click();
+        await home.getByRole('button', { name: 'verify', exact: true }).click();
+        await expect(page.getByRole('tab', { name: 'verify.yaml' })).toBeVisible();
+      },
+      Object.fromEntries(files.map(f => [f + '.yaml', 'workflow: ' + f])),
+      'http://127.0.0.1:' + address.port,
+    );
+  } finally {
+    server.close();
+  }
 });
