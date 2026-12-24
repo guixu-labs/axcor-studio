@@ -18,6 +18,16 @@
   --control-padding: var(--space-3);
   --action-bg: #5e6ad2;
   --action-hover: #505cbe;
+  /* Shared elevation and radius scale. Use elevation only where content floats. */
+  --radius-sm: 4px;
+  --radius-md: 7px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-pill: 999px;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 16%);
+  --shadow-md: 0 6px 18px rgb(0 0 0 / 22%);
+  --shadow-lg: 0 14px 36px rgb(0 0 0 / 30%);
+  --shadow-xl: 0 20px 64px rgb(0 0 0 / 42%);
 
   --surface-0: var(--theme-surface-0, #080b13);
   --surface-1: var(--theme-surface-1, #101521);
@@ -154,7 +164,7 @@ textarea:focus-visible {
   padding: 0;
   gap: 5px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--accent-soft);
   color: var(--text);
   white-space: nowrap;
@@ -204,7 +214,7 @@ footer {
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--surface-2);
-  box-shadow: 0 14px 30px rgb(0 0 0 / 18%);
+  box-shadow: var(--shadow-md);
 }
 /* Shared frame for every sidebar destination in the navigation schema. */
 .sidebar-frame {

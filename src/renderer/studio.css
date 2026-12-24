@@ -29,7 +29,7 @@
 .app-shell[data-theme^='axcor-'] .primary-button:enabled {
   border-color: transparent;
   background: var(--action-bg);
-  box-shadow: none;
+  box-shadow: var(--shadow-sm);
 }
 .app-shell[data-theme^='axcor-'] .primary-button:enabled:hover {
   background: var(--action-hover);
@@ -164,7 +164,7 @@
   translate: -50%;
   width: 38%;
   border-color: var(--line);
-  border-radius: 0.47em;
+  border-radius: var(--radius-md);
   padding: 0.38em 0.72em;
   font-size: 0.95em;
   height: 2.2em;

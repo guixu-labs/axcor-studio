@@ -79,7 +79,7 @@
 .home-heading small {
   background: var(--hover);
   padding: 0 0.45em;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
 }
 .home-heading button,
 .home-option svg:last-child {
@@ -153,7 +153,7 @@
 }
 .home-example {
   background: linear-gradient(110deg, var(--sel), color-mix(in srgb, var(--sel) 48%, var(--bg)));
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   margin: 1.7em 0;
   padding: 2.4em;
   justify-content: space-between;
@@ -193,7 +193,7 @@
   padding: 0.9em;
   width: 3.7em;
   height: 3.7em;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--control-border);
 }
 .home-diagram span:last-child svg {
@@ -203,7 +203,7 @@
 .home-logo {
   max-width: 40%;
   max-height: 10em;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 .home-wrap .home-option {
   width: 100%;
