@@ -215,6 +215,8 @@ test('workflow, run and provider fields share dimensions across interface sizes'
       await checkField('.wl-name');
       await page.keyboard.press('Escape');
       await button(page, '运行配置').click();
+      const modelGroup = page.locator('.cfg-groups details').filter({ hasText: '模型与提示词' });
+      if ((await modelGroup.getAttribute('open')) === null) await modelGroup.locator('summary').click();
       await checkField('.cfg-grid select');
       await checkField('.cfg-filename input');
       const overlay = page.locator('.cfg-filename span');
