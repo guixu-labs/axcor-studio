@@ -55,6 +55,16 @@
   min-height: 0;
   grid-template-columns: 30% minmax(0, 1fr);
 }
+.pv-empty .pv-body {
+  grid-template-columns: 184px minmax(0, 1fr);
+}
+.pv-empty .pv-section,
+.pv-empty .pv-list {
+  display: none;
+}
+.pv-empty .pv-nav {
+  padding-top: 26px;
+}
 .pv-nav {
   background: var(--nav);
   border-right: 1px solid var(--line);
@@ -165,6 +175,9 @@
   margin-top: var(--space-4);
   font-size: var(--type-label);
   font-weight: 500;
+}
+.pv-empty .pv-detail {
+  max-width: 760px;
 }
 .pv-form .full {
   grid-column: 1/-1;

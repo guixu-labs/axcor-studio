@@ -199,7 +199,7 @@ export function ProvidersPanel({ messages: m, english, fromRun, onClose, leaveRe
   const select = (id?: number) => (draft.editing ? leave(() => visit(id)) : visit(id));
   return (
     <>
-      <section className="pv" aria-label={m.providers}>
+      <section className={'pv' + (!rows.length && !reading && !stale ? ' pv-empty' : '')} aria-label={m.providers}>
         <div className="pv-body">
           <div className="pv-nav">
             <button aria-pressed={!current} disabled={!!busy} onClick={() => select()}>
@@ -268,15 +268,6 @@ export function ProvidersPanel({ messages: m, english, fromRun, onClose, leaveRe
                       : '新建供应商'}
                 </h3>
                 <div className="pv-form">
-                  <label className="full">
-                    {m.providerName} <small>{english ? 'Optional' : '选填'}</small>
-                    <input
-                      aria-label={m.providerName}
-                      value={draft.name}
-                      onChange={e => change({ name: e.target.value })}
-                      placeholder={english ? 'Defaults to model name' : '留空时显示模型名称'}
-                    />
-                  </label>
                   <div>
                     {m.providerRuntime}
                     <div className="pv-runtime">
@@ -327,6 +318,15 @@ export function ProvidersPanel({ messages: m, english, fromRun, onClose, leaveRe
                       autoComplete="new-password"
                       placeholder={inherited ? '•••• •••• ••••' : m.providerKey}
                       onChange={e => change({ key: e.target.value })}
+                    />
+                  </label>
+                  <label className="full">
+                    {m.providerName} <small>{english ? 'Optional' : '选填'}</small>
+                    <input
+                      aria-label={m.providerName}
+                      value={draft.name}
+                      onChange={e => change({ name: e.target.value })}
+                      placeholder={english ? 'Defaults to model name' : '留空时显示模型名称'}
                     />
                   </label>
                 </div>
