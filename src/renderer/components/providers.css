@@ -120,7 +120,7 @@
   width: 30px;
   height: 30px;
   flex: none;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--ink, var(--text));
   background: color-mix(in srgb, currentColor 8%, transparent);
 }

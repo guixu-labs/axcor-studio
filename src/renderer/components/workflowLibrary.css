@@ -72,7 +72,7 @@
   border: 1px solid var(--line);
   background: var(--surface);
   padding: 0 0.45em;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
 }
 .wl-top button {
   height: var(--control-height);
@@ -288,7 +288,7 @@
   max-height: calc(100vh - 48px);
   border-color: var(--control-border);
   padding: var(--space-6);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--pop);
   font-size: var(--type-body);
   line-height: 1.5;
@@ -344,7 +344,7 @@
 }
 .wl-formats {
   background: var(--bg);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: 3px;
   gap: 0.28em;
 }

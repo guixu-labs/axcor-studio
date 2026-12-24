@@ -58,7 +58,7 @@
   .version-footer-actions button {
     min-height: var(--git-control);
     padding: 3px 6px;
-    border-radius: 5px;
+    border-radius: var(--radius-sm);
     font: inherit;
     box-shadow: none;
   }
@@ -83,7 +83,7 @@
     color: inherit;
     padding: 0.6em;
     border: 1px solid var(--control-border);
-    border-radius: 6px;
+    border-radius: var(--radius-md);
   }
   .git-submit {
     display: flex;
@@ -131,7 +131,7 @@
     li {
       display: flex;
       align-items: center;
-      border-radius: 5px;
+      border-radius: var(--radius-sm);
     }
     li[data-selected='true'] {
       background: var(--sel);

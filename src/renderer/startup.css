@@ -135,7 +135,7 @@ body.startup-window {
   min-height: 26px;
   padding: 3px 9px;
   border: 1px solid #51466f;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: #24203a;
   color: #d9ceff;
   font-size: 12px;
@@ -213,7 +213,7 @@ body.startup-window {
   min-height: 38px;
   padding: 0 15px;
   border: 1px solid #41434c;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: inherit;
   font-size: 13px;
@@ -267,7 +267,7 @@ body.startup-window {
   align-items: center;
   gap: 12px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   padding: 0 8px;
   background: transparent;
   color: #abafba;

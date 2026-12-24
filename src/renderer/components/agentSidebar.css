@@ -43,7 +43,7 @@
 .agent-sidebar .agent-target {
   anchor-name: --agent-target;
   padding: 3px 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--bg);
   line-height: 20px;
   min-width: 0;
@@ -62,11 +62,11 @@
   width: min(290px, 85vw);
   max-height: 60vh;
   overflow: auto;
-  border-radius: 9px;
+  border-radius: var(--radius-lg);
   background: var(--pop);
   color: var(--ink);
   border: 1px solid var(--line);
-  box-shadow: 0 6px 24px #0003;
+  box-shadow: var(--shadow-md);
 }
 .agent-context-detail :is(strong, small) {
   display: block;
@@ -93,7 +93,7 @@
 }
 .agent-sidebar .user {
   background: color-mix(in srgb, var(--surface) 89%, var(--accent));
-  border-radius: 11px 11px 3px 11px;
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg);
   line-height: 1.65;
 }
 .agent-sidebar .agent-welcome {
@@ -123,7 +123,7 @@
 .agent-sidebar .agent-composer {
   padding: 11px;
   margin: 12px;
-  border-radius: 11px;
+  border-radius: var(--radius-lg);
   border-color: var(--control-border);
 }
 .agent-sidebar .agent-composer:focus-within {
@@ -185,7 +185,7 @@
   background: var(--bg);
   line-height: 1.6;
   padding: 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
 }
 .agent-patch [data-change='+'] {
   color: var(--green);
@@ -198,7 +198,7 @@
   gap: 8px;
   padding: 10px;
   background: var(--bg);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }

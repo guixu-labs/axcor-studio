@@ -7,7 +7,7 @@
   container-type: size;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
 }
@@ -47,13 +47,13 @@
   display: flex;
   gap: 2px;
   background: var(--surface-0);
-  border-radius: 7px;
+  border-radius: var(--radius-md);
   padding: 3px;
   margin-right: auto;
 }
 .trend-metrics button {
   padding: 5px 14px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   font-weight: 500;
 }
 .trend-metrics button[aria-pressed='true'] {
@@ -237,7 +237,7 @@
   width: 48px;
   height: 3px;
   background: var(--border);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
 }
 .trend-resize:is(:hover, :active, :focus-visible)::before {
   background: var(--accent);
@@ -258,7 +258,7 @@
   place-items: center;
   height: 26px;
   width: 26px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   font-size: 20px;
   line-height: 1;
 }

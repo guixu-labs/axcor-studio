@@ -111,8 +111,8 @@
   padding: 4px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  box-shadow: 0 6px 18px #0003;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
 }
 .comparison-options button {
   padding: 8px 12px;

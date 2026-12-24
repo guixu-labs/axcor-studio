@@ -30,7 +30,7 @@
 .run-setup .cfg-inner button:not(dialog button) {
   border: none;
   background: transparent;
-  border-radius: 0.47em;
+  border-radius: var(--radius-md);
   color: var(--accent);
   font-weight: 500;
   line-height: 1.32;
@@ -308,7 +308,7 @@
   gap: 0.7em;
   padding: 1em;
   border: 1px solid var(--control-border);
-  border-radius: 9px;
+  border-radius: var(--radius-lg);
   font-size: 1em;
   font-weight: 600;
   cursor: pointer;
@@ -437,7 +437,7 @@
 }
 .run-confirm .cfg-summary {
   background: var(--nav);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: 0 1em;
 }
 .run-confirm .cfg-summary > div {
