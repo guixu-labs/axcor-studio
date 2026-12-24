@@ -22,7 +22,8 @@ import {
   GitBranch,
   Info,
   PencilSimple,
-  Play,
+  ArrowRight,
+  Cpu,
   Plus,
   SlidersHorizontal,
   TerminalWindow,
@@ -46,6 +47,7 @@ interface RunConfigurationProps {
   workspacePath: string;
   inputSnapshot?: InputSnapshot;
   isolationWarning?: string;
+  needsCommit: boolean;
   isolationRef?: Ref<HTMLInputElement>;
   openChanges: () => void;
   replaySource?: string;
@@ -65,6 +67,7 @@ interface RunConfigurationProps {
   runProgramPath: string;
   defaultProgramPath: string;
   onRunProgramPathChange: (value: string) => void;
+  variables: Record<string, string>;
   graphVariables: GraphVariableRow[];
   onGraphVariablesChange: (rows: GraphVariableRow[]) => void;
   graphOptions: GraphRunParams;
@@ -119,10 +122,10 @@ function Group({
       }}
     >
       <summary>
-        <CaretRight className="angle" />
         <Mark />
         <span>{title}</span>
         <small title={hint}>{hint}</small>
+        <CaretRight className="angle" />
       </summary>
       <div className="cfg-grid">{children}</div>
     </details>
@@ -138,6 +141,7 @@ export function RunConfiguration({
   english = false,
   inputSnapshot,
   isolationWarning,
+  needsCommit,
   isolationRef,
   openChanges,
   replaySource,
@@ -152,6 +156,7 @@ export function RunConfiguration({
   runProgramPath,
   defaultProgramPath,
   onRunProgramPathChange,
+  variables,
   graphVariables,
   onGraphVariablesChange,
   graphOptions,
@@ -196,13 +201,17 @@ export function RunConfiguration({
     omitted: messages.reviewerThinkingOmitted,
   };
   const confirmDialog = useRef<HTMLDialogElement>(null);
-  const disabled = runDisabled || (runtime === 'session' && !sessionModel);
+  const graph = runtime === 'workflow';
+  const programPath = runProgramPath.trim() || defaultProgramPath;
+  const missing = graph
+    ? !programPath && (english ? 'Select a workflow file' : '请先选择工作流文件')
+    : !sessionModel
+      ? sessionModelPlaceholder || (english ? 'Select a model' : '请选择模型')
+      : !sessionPrompt.trim() && (english ? 'Enter a session prompt' : '请填写会话提示词');
+  const disabled = runDisabled || !!missing || needsCommit;
   const review = () => {
     if (!disabled) onRun(() => confirmDialog.current?.showModal());
   };
-  const graph = runtime === 'workflow';
-  const programPath = runProgramPath.trim() || defaultProgramPath;
-
   const target = graph ? programPath.split(/[\\/]/).pop() || messages.chooseProgram : 'Controller Session';
   const fullPath =
     !workspacePath || !programPath || /^(?:[a-z]:)?[\\/]/i.test(programPath)
@@ -218,7 +227,7 @@ export function RunConfiguration({
   const inherited = graph ? messages.graphDefault : messages.sessionUnset;
   const agentRuntime = graph ? graphOptions.runtime : sessionRuntime;
   const agent = AGENT_RUNTIME_OPTIONS.find(item => item.id === agentRuntime)?.label ?? agentRuntime ?? inherited;
-  const variableCount = graphVariables.filter(row => row.key.trim()).length;
+  const variableCount = Object.keys(variables).length;
   const variableSummary = variableCount
     ? variableCount + (english ? ' variables' : ' 个变量')
     : english
@@ -232,7 +241,7 @@ export function RunConfiguration({
   const reviewer = graph ? graphOptions.reviewer_enabled : sessionReviewerEnabled;
   const reviewerHint =
     reviewer === undefined
-      ? inherited
+      ? graphOptions.reviewer_model || inherited
       : reviewer
         ? (graph ? graphOptions.reviewer_model : reviewerModel?.model) || messages.enabled
         : messages.disabled;
@@ -264,6 +273,97 @@ export function RunConfiguration({
       </select>
     </label>
   );
+  const reviewRow = (label: string, value?: string | number | boolean) => {
+    if (value === undefined || value === '') return null;
+    return (
+      <div>
+        <dt>{label}</dt>
+        <dd>{typeof value === 'boolean' ? (value ? messages.enabled : messages.disabled) : value}</dd>
+      </div>
+    );
+  };
+  const modelFields = (
+    <>
+      <label>
+        {messages.agentRuntime}
+        <select
+          value={agentRuntime ?? ''}
+          aria-label={messages.agentRuntime}
+          onChange={event =>
+            graph
+              ? setGraph({ runtime: event.target.value || undefined })
+              : onSessionRuntimeChange(event.target.value)
+          }
+        >
+          {graph && <option value="">{inherited}</option>}
+          {AGENT_RUNTIME_OPTIONS.map(item => (
+            <option key={item.id} value={item.id}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div>
+        <div className="cfg-model">
+          <label htmlFor={modeId + 'model'}>{messages.sessionModel}</label>
+          {onProviders && (
+            <button type="button" onClick={onProviders}>
+              {english ? 'Providers' : '模型供应商'}
+              <ArrowUpRight />
+            </button>
+          )}
+        </div>
+        <select
+          id={modeId + 'model'}
+          value={sessionModel}
+          disabled={!agentRuntime || (!graph && !sessionModels.length)}
+          onChange={event => onSessionModelChange(event.target.value)}
+        >
+          <option value="" disabled={!graph} hidden={!graph && !!sessionModels.length}>
+            {graph ? inherited : sessionModelPlaceholder}
+          </option>
+          {sessionModels.map(option => (
+            <option key={option.model} value={option.model}>
+              {option.model}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <label>
+        {graph ? (english ? 'Prompt (optional)' : '提示词（可选）') : messages.sessionPrompt}
+        <textarea
+          aria-label={graph ? messages.prompt : messages.sessionPrompt}
+          placeholder={
+            graph
+              ? english
+                ? 'Extra instructions…'
+                : '补充本次运行要求…'
+              : english
+                ? 'Describe your task'
+                : '描述本次会话的任务'
+          }
+          value={graph ? runPrompt : sessionPrompt}
+          onChange={event =>
+            graph ? onRunPromptChange(event.target.value) : onSessionPromptChange(event.target.value)
+          }
+        />
+      </label>
+      <label>
+        {messages.sessionSystemPrompt}
+        <textarea
+          aria-label={messages.sessionSystemPrompt}
+          value={graph ? (graphOptions.system_prompt ?? '') : sessionSystemPrompt}
+          placeholder={inherited}
+          onChange={event =>
+            graph
+              ? setGraph({ system_prompt: event.target.value || undefined })
+              : onSessionSystemPromptChange(event.target.value)
+          }
+        />
+      </label>
+    </>
+  );
   return (
     <section
       className="run-setup"
@@ -293,6 +393,7 @@ export function RunConfiguration({
                 type="button"
                 key={id}
                 role="tab"
+                title={label}
                 aria-selected={runtime === id}
                 tabIndex={runtime === id ? 0 : -1}
                 aria-controls={modeId}
@@ -308,14 +409,15 @@ export function RunConfiguration({
                 }}
               >
                 {id === 'workflow' ? <TreeStructure /> : <TerminalWindow />}
-                {label}
+                {english ? label : id === 'workflow' ? '工作流 · Graph' : '独立会话'}
               </button>
             ))}
           </div>
           <div role="tabpanel" id={modeId} aria-labelledby={modeId + runtime}>
             {graph ? (
               <>
-                <div className="cfg-grid">
+                <h3>{english ? 'Run target' : '运行目标'}</h3>
+                <div className="cfg-grid cfg-target">
                   <label>
                     {english ? 'Workflow file' : '工作流文件'}
                     <div className="cfg-filename">
@@ -378,94 +480,117 @@ export function RunConfiguration({
                 </div>
               </>
             ) : (
-              <p>
-                {english
-                  ? 'Values from workflow-controller.yaml can be edited for this session.'
-                  : '从 workflow-controller.yaml 自动填入配置，修改仅对本次会话生效。'}
-              </p>
+              <>
+                <h3>{english ? 'Session task' : '会话任务'}</h3>
+                <p className="cfg-defaults">
+                  {english
+                    ? 'Values from workflow-controller.yaml can be edited for this session.'
+                    : '从 workflow-controller.yaml 自动填入配置，修改仅对本次会话生效。'}
+                </p>
+              </>
             )}
-            <div className="cfg-grid">
-              <label>
-                {messages.agentRuntime}
-                <select
-                  value={agentRuntime ?? ''}
-                  aria-label={messages.agentRuntime}
-                  onChange={event =>
-                    graph
-                      ? setGraph({ runtime: event.target.value || undefined })
-                      : onSessionRuntimeChange(event.target.value)
-                  }
-                >
-                  {graph && <option value="">{inherited}</option>}
-                  {AGENT_RUNTIME_OPTIONS.map(item => (
-                    <option key={item.id} value={item.id}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div>
-                <div className="cfg-model">
-                  <label htmlFor={modeId + 'model'}>{messages.sessionModel}</label>
-                  {onProviders && (
-                    <button type="button" onClick={onProviders}>
-                      {english ? 'Providers' : '模型供应商'}
-                      <ArrowUpRight />
-                    </button>
-                  )}
+            {!graph && <div className="cfg-grid">{modelFields}</div>}
+            {evidenceConfig && (
+              <>
+                <div className="cfg-heading">
+                  <h3>{english ? 'Run mode' : '运行方式'}</h3>
+                  <button
+                    type="button"
+                    aria-label={evidenceConfig.labels.isolationHelp}
+                    aria-haspopup="dialog"
+                    onClick={() => isolationHelpDialog.current?.showModal()}
+                  >
+                    <Info />
+                  </button>
                 </div>
-                <select
-                  id={modeId + 'model'}
-                  value={sessionModel}
-                  disabled={!agentRuntime || (!graph && !sessionModels.length)}
-                  onChange={event => onSessionModelChange(event.target.value)}
-                >
-                  <option value="" disabled={!graph} hidden={!graph && !!sessionModels.length}>
-                    {graph ? inherited : sessionModelPlaceholder}
-                  </option>
-                  {sessionModels.map(option => (
-                    <option key={option.model} value={option.model}>
-                      {option.model}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div className="cfg-grid cfg-prompts">
-              <label>
-                {graph ? (english ? 'Prompt (optional)' : '提示词（可选）') : messages.sessionPrompt}
-                <textarea
-                  aria-label={graph ? messages.prompt : messages.sessionPrompt}
-                  placeholder={
-                    graph
-                      ? english
-                        ? 'Extra instructions…'
-                        : '补充本次运行要求…'
-                      : english
-                        ? 'Describe your task'
-                        : '描述本次会话的任务'
-                  }
-                  value={graph ? runPrompt : sessionPrompt}
-                  onChange={event =>
-                    graph ? onRunPromptChange(event.target.value) : onSessionPromptChange(event.target.value)
-                  }
-                />
-              </label>
-              <label>
-                {messages.sessionSystemPrompt}
-                <textarea
-                  aria-label={messages.sessionSystemPrompt}
-                  value={graph ? (graphOptions.system_prompt ?? '') : sessionSystemPrompt}
-                  placeholder={inherited}
-                  onChange={event =>
-                    graph
-                      ? setGraph({ system_prompt: event.target.value || undefined })
-                      : onSessionSystemPromptChange(event.target.value)
-                  }
-                />
-              </label>
-            </div>
+                <div className="cfg-isolation">
+                  <label className="cfg-check">
+                    <input
+                      type="radio"
+                      name={modeName}
+                      ref={isolationRef}
+                      aria-label={evidenceConfig.labels.isolatedRun}
+                      checked={evidenceConfig.enabled}
+                      aria-describedby={isolationWarning ? hintId : hintId + '-isolated'}
+                      disabled={evidenceConfig.pending}
+                      onChange={() => evidenceConfig.setEnabled(true)}
+                    />
+                    <span>
+                      {evidenceConfig.labels.isolatedRun}
+                      <small id={hintId + '-isolated'}>
+                        {english
+                          ? 'Run separately and keep an experiment snapshot.'
+                          : '在独立工作树运行，保留实验快照。'}
+                      </small>
+                    </span>
+                  </label>
+                  <label className="cfg-check">
+                    <input
+                      type="radio"
+                      name={modeName}
+                      aria-label={debugLabel}
+                      checked={!evidenceConfig.enabled}
+                      aria-describedby={hintId + '-debug'}
+                      disabled={evidenceConfig.pending}
+                      onChange={() => evidenceConfig.setEnabled(false)}
+                    />
+                    <span>
+                      {debugLabel}
+                      <small id={hintId + '-debug'}>
+                        {english
+                          ? 'May change files directly. No automatic snapshot.'
+                          : '可能修改原文件，不自动保存快照。'}
+                      </small>
+                    </span>
+                  </label>
+                </div>
+                {isolationWarning && (
+                  <p id={hintId} role="status" className="cfg-warning">
+                    {isolationWarning}
+                    {isolationWarning !== evidenceConfig.labels.unsaved && (
+                      <button type="button" onClick={openChanges}>
+                        {messages.openGit}
+                      </button>
+                    )}
+                  </p>
+                )}
+                <dialog className="workbench-dialog" ref={isolationHelpDialog} aria-labelledby={isolationHelpId}>
+                  <h2 id={isolationHelpId}>{evidenceConfig.labels.isolationHelp}</h2>
+                  <ul className="run-evidence-help">
+                    <li>{evidenceConfig.labels.isolationDirectory}</li>
+                    <li>{evidenceConfig.labels.isolationPaths}</li>
+                    <li>{evidenceConfig.labels.isolationSource}</li>
+                    <li>{evidenceConfig.labels.isolationLimit}</li>
+                    {runtime === 'workflow' && <li>{evidenceConfig.labels.isolationGraph}</li>}
+                    <li>{evidenceConfig.labels.isolationOutput}</li>
+                  </ul>
+                  <form className="workbench-dialog-actions" method="dialog">
+                    <button className="secondary-button" type="submit">
+                      {evidenceConfig.labels.isolationHelpClose}
+                    </button>
+                  </form>
+                </dialog>
+              </>
+            )}
+            <h3>{graph ? (english ? 'Run settings' : '本次运行设置') : english ? 'Session settings' : '会话设置'}</h3>
             <div className="cfg-groups">
+              {graph && (
+                <Group
+                  title={english ? 'Model and prompts' : '模型与提示词'}
+                  icon={Cpu}
+                  hint={
+                    [
+                      agentRuntime && agent,
+                      sessionModel,
+                      (runPrompt || graphOptions.system_prompt) && (english ? 'Custom prompt' : '自定义提示词'),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || inherited
+                  }
+                >
+                  {modelFields}
+                </Group>
+              )}
               {graph && (
                 <Group
                   title={english ? 'Workflow parameters' : '工作流参数'}
@@ -720,81 +845,16 @@ export function RunConfiguration({
       </div>
       <div className="run-dock">
         <div className="cfg-inner">
-          {evidenceConfig && (
-            <>
-              <div className="cfg-isolation">
-                <label className="cfg-check">
-                  <input
-                    type="radio"
-                    name={modeName}
-                    ref={isolationRef}
-                    checked={evidenceConfig.enabled}
-                    aria-describedby={hintId}
-                    disabled={evidenceConfig.pending}
-                    onChange={() => evidenceConfig.setEnabled(true)}
-                  />
-                  {evidenceConfig.labels.isolatedRun}
-                </label>
-                <button
-                  type="button"
-                  aria-label={evidenceConfig.labels.isolationHelp}
-                  aria-haspopup="dialog"
-                  onClick={() => isolationHelpDialog.current?.showModal()}
-                >
-                  <Info />
-                </button>
-                <label className="cfg-check">
-                  <input
-                    type="radio"
-                    name={modeName}
-                    checked={!evidenceConfig.enabled}
-                    aria-describedby={hintId}
-                    disabled={evidenceConfig.pending}
-                    onChange={() => evidenceConfig.setEnabled(false)}
-                  />
-                  {debugLabel}
-                </label>
-              </div>
-              <p id={hintId} role="status" className={isolationWarning ? 'cfg-warning' : undefined}>
-                {isolationWarning ||
-                  (evidenceConfig.enabled
-                    ? english
-                      ? 'Review saved changes before launch. An experiment is saved automatically.'
-                      : '核对已保存的改动后在独立工作树运行，结束后自动保存实验。'
-                    : english
-                      ? 'Changes are written directly to this workspace. No automatic snapshot.'
-                      : '运行可能直接修改当前工作区文件，不会自动保存快照。')}
-                {isolationWarning && isolationWarning !== evidenceConfig.labels.unsaved && (
-                  <button type="button" onClick={openChanges}>
-                    {messages.openGit}
-                  </button>
-                )}
-              </p>
-              <dialog className="workbench-dialog" ref={isolationHelpDialog} aria-labelledby={isolationHelpId}>
-                <h2 id={isolationHelpId}>{evidenceConfig.labels.isolationHelp}</h2>
-                <ul className="run-evidence-help">
-                  <li>{evidenceConfig.labels.isolationDirectory}</li>
-                  <li>{evidenceConfig.labels.isolationPaths}</li>
-                  <li>{evidenceConfig.labels.isolationSource}</li>
-                  <li>{evidenceConfig.labels.isolationLimit}</li>
-                  {runtime === 'workflow' && <li>{evidenceConfig.labels.isolationGraph}</li>}
-                  <li>{evidenceConfig.labels.isolationOutput}</li>
-                </ul>
-                <form className="workbench-dialog-actions" method="dialog">
-                  <button className="secondary-button" type="submit">
-                    {evidenceConfig.labels.isolationHelpClose}
-                  </button>
-                </form>
-              </dialog>
-            </>
-          )}
           <div className="cfg-end">
             <div className="run-target" title={detail}>
               {evidenceConfig?.enabled ? <GitBranch /> : <FolderOpen />}
               <div>
-                <strong>{target}</strong>
+                <strong aria-live="polite">
+                  {missing ||
+                    (needsCommit ? (english ? 'Isolation requires a Git commit' : '隔离运行需要 Git 提交') : target)}
+                </strong>
                 <span>
-                  {graph ? project : agent + ' · ' + detail} ·{' '}
+                  {graph ? project : [agent, sessionModel].filter(Boolean).join(' · ')} ·{' '}
                   {evidenceConfig?.enabled ? (english ? 'Isolated' : '隔离') : messages.currentWorkspace}
                 </span>
               </div>
@@ -809,8 +869,8 @@ export function RunConfiguration({
               title="⌘ / Ctrl + Enter"
               onClick={review}
             >
-              <Play weight="fill" />
               {messages.reviewRun}
+              <ArrowRight />
             </button>
           </div>
         </div>
@@ -878,6 +938,40 @@ export function RunConfiguration({
               <dt>Reviewer</dt>
               <dd>{reviewerHint}</dd>
             </div>
+            {reviewRow(messages.prompt, graph ? runPrompt.trim() : sessionPrompt)}
+            {reviewRow(messages.sessionSystemPrompt, graph ? graphOptions.system_prompt : sessionSystemPrompt.trim())}
+            {graph &&
+              Object.entries(variables).map(([key, value]) => (
+                <div key={key}>
+                  <dt>{key}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            {graph && reviewRow(messages.maxParallel, maxParallel)}
+            {graph && reviewRow(messages.modelPinned, graphOptions.model_pinned)}
+            {graph && reviewRow(messages.reviewerProviderIndex, graphOptions.reviewer_provider_index)}
+            {graph && reviewRow(messages.reviewerThinking, graphOptions.reviewer_thinking_enabled)}
+            {graph && reviewRow(messages.reviewerThinkingBudget, graphOptions.reviewer_thinking_budget_tokens)}
+            {!graph &&
+              reviewer &&
+              reviewerThinkingMode &&
+              reviewRow(messages.reviewerThinking, thinkingLabels[reviewerThinkingMode])}
+            {!graph &&
+              reviewer &&
+              reviewerThinkingMode === 'enabled' &&
+              reviewRow(messages.reviewerThinkingBudget, sessionOptions.reviewer_thinking_budget_tokens)}
+            {(graph || reviewer) &&
+              reviewRow(
+                messages.reviewerTaskGoal,
+                graph ? graphOptions.reviewer_task_goal : sessionOptions.reviewer_task_goal?.trim(),
+              )}
+            {reviewRow(messages.evaluator, evaluator)}
+            {reviewRow(messages.sessionMaxIterations, iterations)}
+            {graph
+              ? reviewRow(messages.cliWrapper, wrapper)
+              : supportsCpx(sessionRuntime) &&
+                wrapper !== undefined &&
+                reviewRow(messages.cpxCapture, wrapper === 'cpx')}
           </dl>
           {graph && !evidenceConfig?.enabled && (
             <p>

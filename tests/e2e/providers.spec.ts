@@ -327,7 +327,7 @@ test.describe('provider settings', () => {
   test('preserves the draft when loading providers fails and returns to the session', async () => {
     failReads = true;
     await window.getByRole('button', { name: '运行配置', exact: true }).first().click();
-    await window.getByRole('tab', { name: /Controller Session/ }).click();
+    await window.getByRole('tab', { name: '独立会话', exact: true }).click();
     const prompt = window.getByLabel('提示词', { exact: true });
     await prompt.fill('session draft');
     await window.getByRole('button', { name: '模型供应商' }).click();

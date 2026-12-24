@@ -1322,19 +1322,25 @@ export default function App(): JSX.Element {
     openConfig();
   };
   const isolationRef = useRef<HTMLInputElement>(null);
-  const [gitWarning, setGitWarning] = useState<string>();
+  type GitWarning = 'noRepository' | 'noCurrentCommit' | 'uncommitted';
+  const [gitWarning, setGitWarning] = useState<GitWarning>();
+  const gitWarnings = {
+    noRepository: t.versionPage.noRepository,
+    noCurrentCommit: t.versionPage.noCurrentCommit,
+    uncommitted: t.evidence.uncommitted,
+  };
   const gitRequest = useRef<symbol>();
   const [reviewedInput, setReviewedInput] = useState<InputSnapshot>();
   const readGitInput = useCallback(
-    async (id: string) => {
+    async (id: string): Promise<InputSnapshot | GitWarning> => {
       const version = await window.workbench.listVersions(id);
-      if (!version) return t.versionPage.noRepository;
-      if (!version.commit) return t.versionPage.noCurrentCommit;
+      if (!version) return 'noRepository';
+      if (!version.commit) return 'noCurrentCommit';
       const paths = version.changes.filter(change => change.inWorkspace).map(change => change.path);
-      if (replay?.commit && paths.length) return t.evidence.uncommitted;
+      if (replay?.commit && paths.length) return 'uncommitted';
       return { base: version.commit, paths };
     },
-    [t, replay?.commit],
+    [replay?.commit],
   );
   useEffect(() => {
     setGitWarning(undefined);
@@ -1358,9 +1364,9 @@ export default function App(): JSX.Element {
       window.removeEventListener('focus', refresh);
     };
   }, [configuring, exclusiveRun, workspace, disconnected, checkingOut, hasDrafts, readGitInput]);
-  const reportIsolationConflict = (warning: string) => {
+  const reportIsolationConflict = (warning: GitWarning) => {
     setGitWarning(warning);
-    reportError(warning, t.evidence.isolationBlocked, { label: t.openGit, run: openChanges });
+    reportError(gitWarnings[warning], t.evidence.isolationBlocked, { label: t.openGit, run: openChanges });
   };
   const startRun = async (showReview?: () => void): Promise<void> => {
     if (!workspace) return;
@@ -1495,7 +1501,7 @@ export default function App(): JSX.Element {
     } catch (error) {
       if (scope === generation.current) {
         const message = errorMessage(error);
-        if (isolated && message.includes(EVIDENCE_DIRTY_WORKSPACE)) reportIsolationConflict(t.evidence.uncommitted);
+        if (isolated && message.includes(EVIDENCE_DIRTY_WORKSPACE)) reportIsolationConflict('uncommitted');
         else if (remote && submitted && message.includes('AXCOR_RUN_UNCERTAIN')) {
           setReviewRuns(true);
           reportError(remoteCopy.checkRuns, t.runStartFailed);
@@ -2208,7 +2214,12 @@ export default function App(): JSX.Element {
               replaySource={replay?.origin.name}
               inputSnapshot={reviewedInput}
               isolationRef={isolationRef}
-              isolationWarning={exclusiveRun ? (hasDrafts ? t.evidence.unsaved : gitWarning) : undefined}
+              isolationWarning={
+                exclusiveRun ? (hasDrafts ? t.evidence.unsaved : gitWarning && gitWarnings[gitWarning]) : undefined
+              }
+              needsCommit={
+                exclusiveRun && !hasDrafts && (gitWarning === 'noRepository' || gitWarning === 'noCurrentCommit')
+              }
               openChanges={openChanges}
               onRun={startRun}
               runDisabled={!workspace || disconnected || startingRun || reviewRuns || checkingOut || loadingSelection}
@@ -2229,6 +2240,7 @@ export default function App(): JSX.Element {
               runProgramPath={runProgramPath}
               defaultProgramPath={defaultProgramPath}
               onRunProgramPathChange={setRunProgramPath}
+              variables={variables}
               graphVariables={graphVariables}
               onGraphVariablesChange={setGraphVariables}
               graphOptions={graphOptions}

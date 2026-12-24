@@ -273,9 +273,10 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await page.getByLabel('询问 Agent').fill('');
     await page.getByRole('radio', { name: '隔离工作区运行' }).check();
     await expect(page.getByRole('textbox', { name: /验收测试命令/ })).toHaveCount(0);
+    await page.getByText('模型与提示词', { exact: true }).click();
     await page.getByLabel('Agent 运行时', { exact: true }).selectOption('opencode');
     await page.getByLabel('模型', { exact: true }).selectOption('graph-demo');
-    await page.getByRole('tab', { name: 'Workflow Controller Session', exact: true }).click();
+    await page.getByRole('tab', { name: '独立会话', exact: true }).click();
     await button('收起 Agent').click();
     await page.getByLabel('Magic Bar').fill('start now');
     await button('发送给 Agent').click();
