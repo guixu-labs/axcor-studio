@@ -45,7 +45,7 @@
   height: 28px;
   font-size: 0.8125rem;
   box-shadow: none;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
 }
 .editor-pane .editor-actions .icon-button {
   padding: 0;

@@ -134,7 +134,7 @@
     max-width: 88%;
     background: light-dark(#e9ebff, #272a45);
     padding: 11px 17px;
-    border-radius: 15px 15px 3px;
+    border-radius: var(--radius-xl) var(--radius-xl) var(--radius-sm);
     white-space: pre-wrap;
   }
   .session-user > span,
@@ -245,7 +245,7 @@
     width: min(960px, 100% - 2 * var(--inset));
     border: 1px solid color-mix(in srgb, var(--muted) 30%, var(--border));
     background: var(--surface-2);
-    border-radius: 13px;
+    border-radius: var(--radius-xl);
     padding: 13px 15px;
   }
   .session-reply:focus-within {

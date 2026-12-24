@@ -42,7 +42,7 @@
 .directory-toolbar input[type='search'],
 .experiment-directory :is(select, input[name='value']) {
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--surface-0);
   color: var(--text);
   font: inherit;
@@ -93,7 +93,7 @@
   align-items: center;
   gap: 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: transparent;
   white-space: nowrap;
   color: var(--muted);
@@ -134,7 +134,7 @@
   display: flex;
   max-width: min(100%, 320px);
   background: var(--accent-soft);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
 }
 .directory-conditions button,
 .experiment-filter-actions button:first-child:not(.secondary-button) {
@@ -164,8 +164,8 @@
   background: var(--surface-2);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 9px;
-  box-shadow: 0 8px 28px #0004;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
   font-size: 0.875rem;
 }
 .experiment-filter-menu::backdrop {
@@ -182,7 +182,7 @@
   background: var(--surface-0);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   padding: 7px 10px;
   min-width: 0;
 }
@@ -218,7 +218,7 @@
 }
 .directory-columns summary {
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   list-style: none;
 }
 .directory-columns > div {
@@ -229,8 +229,8 @@
   top: calc(100% + 4px);
   background: var(--surface-2);
   border: 1px solid var(--border);
-  box-shadow: 0 8px 24px #0003;
-  border-radius: 8px;
+  box-shadow: var(--shadow-lg);
+  border-radius: var(--radius-md);
   padding: 10px;
   max-height: 52vh;
   overflow: auto;
@@ -508,8 +508,8 @@
   padding: 6px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 11px;
-  box-shadow: 0 6px 20px #0003;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
   white-space: nowrap;
 }
 .directory-actions strong {
@@ -522,7 +522,7 @@
   background: none;
   color: var(--text);
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
 }
 .directory-actions button:disabled {
   opacity: 0.45;
@@ -548,9 +548,9 @@
   min-width: 136px;
   padding: 5px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface-2);
-  box-shadow: 0 5px 18px #0003;
+  box-shadow: var(--shadow-md);
   display: grid;
 }
 .directory-more > div button {
