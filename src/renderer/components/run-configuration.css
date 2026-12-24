@@ -17,7 +17,7 @@
 }
 .cfg-inner {
   width: calc(100% - clamp(2em, 8cqw, 72px));
-  max-width: 736px;
+  max-width: 760px;
   margin: auto;
 }
 .run-setup
@@ -218,7 +218,7 @@
   font-size: 0.92em;
 }
 .cfg-groups {
-  margin: 1.15em 0 0.48em;
+  margin: 0 0 1em;
   border-bottom: 1px solid var(--line);
 }
 .cfg-groups details {
@@ -242,9 +242,10 @@
 }
 .cfg-groups summary .angle {
   font-size: 0.92em;
+  transform: rotate(90deg);
 }
 .cfg-groups details[open] .angle {
-  transform: rotate(90deg);
+  transform: rotate(-90deg);
 }
 .cfg-groups summary small {
   margin-left: auto;
@@ -270,38 +271,88 @@
   flex: none;
   padding: 0.78em 0 0.9em;
   border-top: 1px solid var(--line);
-  background: var(--bg);
+  background: var(--nav);
 }
-.run-setup .cfg-inner .cfg-isolation button {
+
+.run-setup h3 {
+  margin: 1.15em 0 0.55em;
+  font-size: 1.07em;
+  font-weight: 600;
+  color: var(--ink);
+}
+.cfg-defaults {
+  margin: 0;
+  font-size: 0.92em;
+  color: var(--muted);
+}
+.cfg-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  margin: 1.15em 0 0.55em;
+}
+.cfg-heading h3 {
+  margin: 0;
+}
+.run-setup .cfg-inner .cfg-heading button {
   padding: 0.2em;
-  font-size: 0.97em;
   color: var(--muted);
 }
 .run-setup .cfg-isolation {
-  flex-wrap: wrap;
-  gap: 0.3em;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85em;
 }
 .cfg-isolation .cfg-check {
-  white-space: nowrap;
-}
-.cfg-check {
+  align-items: flex-start;
+  gap: 0.7em;
+  padding: 1em;
+  border: 1px solid var(--control-border);
+  border-radius: 9px;
+  font-size: 1em;
+  font-weight: 600;
   cursor: pointer;
 }
+.cfg-check:hover {
+  background: var(--hover);
+}
+.cfg-check:has(:checked) {
+  background: var(--sel);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.cfg-check small {
+  display: block;
+  margin-top: 0.25em;
+  font-size: 0.92em;
+  font-weight: 400;
+  color: var(--muted);
+}
+.cfg-check:has(:checked) small {
+  color: color-mix(in srgb, var(--accent) 60%, var(--ink));
+}
 .cfg-check input {
-  margin: 0;
-  width: 17px;
-  height: 17px;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0.2em 0 0;
   accent-color: #6974ec;
 }
-.run-dock p {
-  margin: 0.17em 0 0.7em 29px;
-  font-size: 0.88em;
-  color: var(--muted);
-  max-height: 14vh;
-  overflow: auto;
-}
-.run-dock .cfg-warning {
+.cfg-warning {
+  margin: 0.6em 0 0;
+  font-size: 0.92em;
   color: var(--yellow);
+}
+.run-setup .cfg-inner .cfg-end button.run-action:disabled {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--muted);
+  opacity: 1;
+}
+@container (min-width:521px) {
+  .cfg-grid.cfg-target {
+    grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  }
 }
 .run-setup .cfg-inner .cfg-warning button {
   display: inline-flex;
@@ -445,8 +496,8 @@
   .cfg-groups .cfg-grid {
     padding-inline: 0.3em;
   }
-  .run-dock p {
-    margin-left: 0;
+  .run-setup .cfg-isolation {
+    grid-template-columns: 1fr;
   }
 }
 @container (max-width:400px) {
@@ -460,8 +511,5 @@
 @media (max-height: 680px) {
   .run-setup .run-dock {
     padding: 0.48em 0 0.55em;
-  }
-  .run-dock p {
-    margin-bottom: 0.4em;
   }
 }

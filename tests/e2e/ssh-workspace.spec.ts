@@ -904,7 +904,7 @@ net.createServer(socket => {
     const config = page.getByRole('button', { name: '运行配置', exact: true });
     await expect(config).toHaveAttribute('aria-expanded', 'false');
     await config.click();
-    await page.getByRole('tab', { name: 'Workflow Controller Session', exact: true }).click();
+    await page.getByRole('tab', { name: '独立会话', exact: true }).click();
     await page.getByLabel('提示词', { exact: true }).fill('Run on the server');
     await page.getByLabel('模型', { exact: true }).selectOption('fixture-model');
     await page.getByRole('radio', { name: '当前工作区调试' }).check();

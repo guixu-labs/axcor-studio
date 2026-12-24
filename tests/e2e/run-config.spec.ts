@@ -1254,7 +1254,7 @@ test.describe('run configuration', () => {
     test(`saves ordinary ${runtime} only on demand and reopens without a file snapshot`, async () => {
       await window.getByRole('button', { name: '运行配置', exact: true }).click();
       if (runtime === 'session') {
-        await window.getByRole('tab', { name: 'Workflow Controller Session', exact: true }).click();
+        await window.getByRole('tab', { name: '独立会话', exact: true }).click();
         await window.getByLabel('提示词', { exact: true }).fill('普通调试');
         await window.getByLabel('模型', { exact: true }).selectOption('claude-sonnet-4-6');
       } else {
@@ -1335,7 +1335,10 @@ test.describe('run configuration', () => {
       .click();
     await expect(window.getByRole('heading', { name: 'workflow.yaml', exact: true })).toBeVisible();
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
-    await expect(window.getByRole('tab', { name: 'Graph', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(window.getByRole('tab', { name: '工作流 · Graph', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     await expect(window.getByLabel('运行文件', { exact: true })).toHaveValue('');
     await expect(window.getByLabel('运行文件', { exact: true })).toHaveAttribute(
       'placeholder',
@@ -1348,17 +1351,28 @@ test.describe('run configuration', () => {
     await rows.first().getByPlaceholder('键').fill('dataset');
     await rows.first().getByPlaceholder('值').fill('core');
     await window.getByLabel('最大并行数').fill('4');
+    const modelGroup = window.locator('.cfg-groups summary').filter({ hasText: '模型与提示词' });
+    await expect(window.getByLabel('提示词', { exact: true })).toBeHidden();
+    await modelGroup.click();
     await window.getByLabel('提示词', { exact: true }).fill('按计划推进发布准备');
     await window.getByLabel('Agent 运行时', { exact: true }).selectOption('opencode');
     await window.getByLabel('模型', { exact: true }).selectOption('glm-4.7');
     await window.getByLabel('系统提示词').fill('保持输出简洁');
+    await modelGroup.click();
+    await expect(modelGroup).toContainText('glm-4.7');
+    await expect(modelGroup).toContainText('自定义提示词');
     await window.getByText('执行策略', { exact: true }).click();
     await window.getByLabel('最大迭代').fill('3');
     await window.locator('.cfg-groups summary').filter({ hasText: 'Reviewer' }).click();
     await window.getByLabel('Reviewer', { exact: true }).selectOption('false');
     await window.getByLabel('评估器', { exact: true }).fill('max_iteration');
     await window.getByRole('radio', { name: '当前工作区调试' }).check();
-    await confirmRun(window);
+    await window.getByRole('button', { name: '核对运行配置' }).click();
+    const confirmation = window.getByRole('dialog', { name: '确认启动', exact: true });
+    for (const value of ['按计划推进发布准备', '保持输出简洁', 'dataset', 'core', 'max_iteration']) {
+      await expect(confirmation).toContainText(value);
+    }
+    await confirmation.getByRole('button', { name: '确认启动', exact: true }).click();
     await expect(window.getByRole('option', { name: /release-check/ })).toBeVisible();
     expect(capturedBodies).toHaveLength(1);
     expect(capturedBodies[0]['program_path']).toBe(path.join(workspaceDir, 'workflow.yaml'));
@@ -1503,23 +1517,15 @@ test.describe('run configuration', () => {
     await expect(programPath).toHaveAttribute('placeholder', '');
     await expect(window.getByRole('radio', { name: '隔离工作区运行' })).toBeChecked();
     const run = window.getByRole('button', { name: '核对运行配置', exact: true });
-    await run.click();
-    const error = window.getByRole('dialog', { name: '无法启动运行' });
-    await expect(error).toHaveAccessibleDescription('请打开一个工作流文件，或在「运行文件」中填写路径。');
-    const close = error.getByRole('button', { name: '关闭', exact: true });
-    await expect(close).toBeFocused();
+    await expect(run).toBeDisabled();
+    await expect(window.locator('.run-target')).toContainText('请先选择工作流文件');
+    await programPath.press('ControlOrMeta+Enter');
+    await expect(window.getByRole('dialog')).toHaveCount(0);
     expect(capturedBodies).toHaveLength(0);
-    await window.keyboard.press('Escape');
-    await expect(error).toBeHidden();
-    await expect(run).toBeFocused();
-    await run.click();
-    await expect(error).toBeVisible();
-    await close.click();
-
     await programPath.fill('workflow.yaml');
+    await expect(run).toBeEnabled();
     await confirmRun(window);
     await expect.poll(() => capturedBodies.length).toBe(1);
-    await expect(error).toBeHidden();
   });
 
   test('displays the backend error for a file that is not a workflow', async () => {
@@ -1553,7 +1559,7 @@ test.describe('run configuration', () => {
     const nativeWindow = await app.browserWindow(window);
     await nativeWindow.evaluate(current => current.setSize(1024, 640));
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
-    await window.getByRole('tab', { name: 'Workflow Controller Session', exact: true }).click();
+    await window.getByRole('tab', { name: '独立会话', exact: true }).click();
     await window.getByLabel('提示词', { exact: true }).fill('采集两轮会话的最终证据');
     await window.getByLabel('模型', { exact: true }).selectOption('claude-sonnet-4-6');
     await expect(window.getByRole('radio', { name: '隔离工作区运行' })).toBeChecked();
@@ -1607,12 +1613,12 @@ test.describe('run configuration', () => {
     const file = path.join(workspaceDir, 'workflow-controller.yaml');
     await fs.writeFile(file, 'model: [broken');
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
-    const session = window.getByRole('tab', { name: 'Workflow Controller Session', exact: true });
+    const session = window.getByRole('tab', { name: '独立会话', exact: true });
     await session.click();
     const error = window.getByRole('dialog', { name: '无法读取 workflow-controller.yaml' });
     await expect(error).toBeVisible();
     await error.getByRole('button', { name: '关闭' }).click();
-    await window.getByRole('tab', { name: 'Graph', exact: true }).click();
+    await window.getByRole('tab', { name: '工作流 · Graph', exact: true }).click();
     await fs.writeFile(file, 'starting_prompt: 修复后的配置');
     await session.click();
     await expect(window.getByLabel('提示词', { exact: true })).toHaveValue('修复后的配置');
@@ -1637,7 +1643,7 @@ reviewer:
 `;
     await fs.writeFile(file, yaml);
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
-    const session = window.getByRole('tab', { name: 'Workflow Controller Session', exact: true });
+    const session = window.getByRole('tab', { name: '独立会话', exact: true });
     await session.click();
     const field = (name: string) => window.getByLabel(name, { exact: true });
     await expect(field('Agent 运行时')).toHaveValue('opencode');
@@ -1657,7 +1663,7 @@ reviewer:
     await expect(window.getByText('使用项目配置', { exact: true })).toHaveCount(0);
     await field('系统提示词').fill('使用中文');
     await field('通过 cpx 捕获').selectOption('');
-    await window.getByRole('tab', { name: 'Graph', exact: true }).click();
+    await window.getByRole('tab', { name: '工作流 · Graph', exact: true }).click();
     const updated = yaml.replace('max_iterations: 12', 'max_iterations: 24');
     await fs.writeFile(file, updated);
     await session.click();
@@ -1689,7 +1695,9 @@ reviewer:
   test('starts a session with cpx and advanced agent options in a compact window', async () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 640));
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
-    await window.getByRole('tab', { name: 'Workflow Controller Session', exact: true }).click();
+    await window.getByRole('tab', { name: '独立会话', exact: true }).click();
+    await expect(window.getByRole('heading', { name: '会话任务' })).toBeVisible();
+    await expect(window.getByText('模型与提示词', { exact: true })).toHaveCount(0);
     await window.getByLabel('提示词', { exact: true }).fill('整理当前项目结构');
     const agentRuntime = window.getByLabel('Agent 运行时');
     const model = window.getByLabel('模型', { exact: true });
@@ -1744,7 +1752,12 @@ reviewer:
     reviewerAvailable = true;
     await reopen();
     await window.getByRole('radio', { name: '当前工作区调试' }).check();
-    await confirmRun(window);
+    await window.getByRole('button', { name: '核对运行配置' }).click();
+    const confirmation = window.getByRole('dialog', { name: '确认启动', exact: true });
+    for (const value of ['保持简洁', 'max_iteration', '4096', '校验输出结构', '通过 cpx 捕获']) {
+      await expect(confirmation).toContainText(value);
+    }
+    await confirmation.getByRole('button', { name: '确认启动', exact: true }).click();
     await expect(window.getByRole('option', { name: /整理当前项目结构/ })).toBeVisible();
     await expect.poll(() => capturedBodies.length).toBe(1);
     expect(capturedBodies[0]['project_dir']).toBe(workspaceDir);

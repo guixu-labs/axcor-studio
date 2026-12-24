@@ -67,14 +67,17 @@ test('a sample opens in the editor without running, committing or overwriting an
     await button(page, '运行记录').click();
     await expect(page.getByRole('heading', { name: '暂无运行记录' })).toBeVisible();
     await button(page, '配置 Graph').click();
-    await expect(page.getByRole('tab', { name: 'Graph', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: '工作流 · Graph', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     await button(page, '首页').click();
     await expect(button(page, '新建工作流')).toBeVisible();
     await expect(page.getByRole('heading', { name: '当前任务' })).toHaveCount(0);
     await expect(page.locator('.home-wrap').getByText('发起独立会话')).toHaveCount(0);
     await button(page, '运行记录').click();
     await button(page, '发起独立会话').click();
-    await expect(page.getByRole('tab', { name: /Controller Session/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: '独立会话', exact: true })).toHaveAttribute('aria-selected', 'true');
     await button(page, '模型供应商').click();
     await expect(page.locator('.pv')).toBeVisible();
   });
@@ -171,6 +174,12 @@ test('Graph excludes text and Python workflows even for typed paths', async () =
       await button(page, '运行配置').click();
       const program = page.getByLabel('运行文件', { exact: true });
       await expect(program).toHaveAttribute('placeholder', '');
+      await program.fill('verify.yaml');
+      await expect(page.locator('.cfg-warning')).toContainText('还没有 Git 仓库');
+      await expect(button(page, '核对运行配置')).toBeDisabled();
+      await page.getByText('可能修改原文件，不自动保存快照。').click();
+      await expect(page.getByRole('radio', { name: '当前工作区调试' })).toBeChecked();
+      await expect(button(page, '核对运行配置')).toBeEnabled();
       for (const name of ['x.workflow.py', 'notes.workflow.md']) {
         await program.fill(name);
         await button(page, '核对运行配置').click();
