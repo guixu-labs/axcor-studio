@@ -397,9 +397,9 @@
   max-height: 84vh;
   padding: 22px;
   border: 1px solid var(--control-border);
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   background: var(--pop);
-  box-shadow: 0 20px 100px #0006;
+  box-shadow: var(--shadow-xl);
   font-size: calc(15px * var(--ui-ratio, 1));
   overflow-wrap: anywhere;
 }
