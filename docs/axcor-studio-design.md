@@ -10,12 +10,13 @@ Axcor Studio 首先服务编写和迭代 Agent 工作流的 AI 应用开发工�
 
 ## 2. 去哪里读
 
-| 当前任务                           | 先读                                               | 需要深入时                                             |
-| ---------------------------------- | -------------------------------------------------- | ------------------------------------------------------ |
-| 设计首页、导航、会话或运行界面     | [工作台交互](design/workbench.md)                  | [算子原型与验收](design/prototypes.md)                 |
-| 定义工作流、版本、运行、实验或环境 | [领域模型](design/domain.md)                       | [术语表](../GLOSSARY.md)与[决策索引](agents/domain.md) |
-| 处理旧数据、共享、评分、基线       | [实验记录兼容规则](experiment-workbench-design.md) | [版本、证据与团队协作](workflow-version-management.md) |
-| 调研交互或定义格式的其他选项       | [竞品调研](axcor-studio-competitive-research.md)   | [表达方式调研](workflow-representation-research.md)    |
+| 当前任务                           | 先读                                                            | 需要深入时                                                        |
+| ---------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------- |
+| 设计首页、导航、会话或运行界面     | [工作台交互](design/workbench.md)                               | [算子原型与验收](design/prototypes.md)                            |
+| 定义工作流、版本、运行、实验或环境 | [领域模型](design/domain.md)                                    | [术语表](../GLOSSARY.md)与[决策索引](agents/domain.md)            |
+| 处理旧数据、共享、评分、基线       | [实验记录兼容规则](experiment-workbench-design.md)              | [版本、证据与团队协作](workflow-version-management.md)            |
+| 调研交互或定义格式的其他选项       | [竞品调研](axcor-studio-competitive-research.md)                | [表达方式调研](workflow-representation-research.md)               |
+| 设计跨用户 Agent 协作              | [Agent 协作能力文档](axcor-agent-collaboration-capabilities.md) | [P0 PRD：协作任务与证据闭环](axcor-agent-collaboration-p0-prd.md) |
 
 调研材料提供备选方案。验证现有行为可从[回归测试入口](agents/engineering.md#回归测试入口)选取相关场景。确定需求时优先使用本页与对应专题的已确认决策，判断已实现行为时核对代码和测试。若两者有差距，记录差距与目标阶段，保留现有兼容路径。
 
