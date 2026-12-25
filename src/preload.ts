@@ -4,6 +4,7 @@ import type { RunEvent } from './shared/protocol';
 import type { ExecutionBackendBridge } from './shared/executionBackendIpc';
 import type { WorkspaceBridge, WorkspaceFileChange } from './shared/workspace';
 import type { StartupBridge, StartupState } from './shared/startup';
+import type { CollaborationBridge } from './shared/collaboration';
 
 const startup: StartupBridge = {
   supportsSshPassword: process.platform !== 'win32',
@@ -236,3 +237,13 @@ const ideAgent: Window['ideAgent'] = {
   testAndSave: draft => ipcRenderer.invoke('ide-agent:test-save', draft),
 };
 contextBridge.exposeInMainWorld('ideAgent', ideAgent);
+
+const collaboration: CollaborationBridge = {
+  create: input => ipcRenderer.invoke('collaboration:create', input),
+  list: () => ipcRenderer.invoke('collaboration:list'),
+  get: taskId => ipcRenderer.invoke('collaboration:get', taskId),
+  approveAndSend: (taskId, config) => ipcRenderer.invoke('collaboration:approve-and-send', taskId, config),
+  cancel: taskId => ipcRenderer.invoke('collaboration:cancel', taskId),
+  captureSnapshot: taskId => ipcRenderer.invoke('collaboration:capture-snapshot', taskId),
+};
+contextBridge.exposeInMainWorld('collaboration', collaboration);

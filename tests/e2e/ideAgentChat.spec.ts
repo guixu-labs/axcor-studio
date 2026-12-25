@@ -181,6 +181,9 @@ test('Agent opens settings, streams replies and tool progress, recovers from int
     }
     await expect(bar).toHaveValue('第二个现在怎么样？');
     await button('Agent').click();
+    await button('Agent 协作').click();
+    await expect(page.getByRole('region', { name: 'Agent 协作' })).toContainText('请先打开工作流文件。');
+    await page.getByRole('region', { name: 'Agent 协作' }).getByRole('button', { name: '关闭' }).click();
     scenario = 'normal';
     const input = page.getByLabel('询问 Agent');
     await button('最近有哪些运行？').click();

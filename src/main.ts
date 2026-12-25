@@ -2,6 +2,7 @@ import { configureBundledServices } from './bundledServices';
 import { stat } from 'node:fs/promises';
 import { statSync } from 'node:fs';
 import { registerAgent } from './main/ideAgentIpc';
+import { registerCollaboration } from './main/collaborationIpc';
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, type WebContents } from 'electron';
 import path from 'node:path';
 import sshAskpass from '../remote/ssh-askpass.sh?raw';
@@ -327,6 +328,10 @@ app.whenReady().then(() => {
     evidence,
     workspaces,
     scoreOptimization,
+  );
+  registerCollaboration(
+    () => workbenchWindow?.webContents,
+    () => workspaces.workspace,
   );
   ipcMain.handle('insight:show', (_event, path: string, bounds: InsightBounds, isDark: boolean) => {
     return showInsight(path, bounds, isDark, workspaces.insightTarget());

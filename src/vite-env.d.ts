@@ -5,6 +5,7 @@ declare const MAIN_WINDOW_VITE_NAME: string;
 
 interface Window {
   ideAgent: import('./shared/ideAgent').AgentSettingsBridge;
+  collaboration: import('./shared/collaboration').CollaborationBridge;
   setNativeColorScheme(scheme: 'light' | 'dark'): void;
   startup: import('./shared/startup').StartupBridge;
   workbench: import('./shared/workspace').WorkspaceBridge;

@@ -10,11 +10,13 @@ import {
   SlidersHorizontal,
   Sparkle,
   Stop,
+  UsersThree,
   X,
 } from '@phosphor-icons/react';
 import { agentContext } from './agentContext';
 import './agentSidebar.css';
 import { AgentMarkdown } from './AgentMarkdown';
+import { CollaborationPanel } from './CollaborationPanel';
 import type { ReportError } from './WorkbenchErrorDialog';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
@@ -373,6 +375,7 @@ export function AgentSidebar({
 }) {
   const { report } = chat;
   const [model, setModel] = useState<string>();
+  const [collaborationOpen, setCollaborationOpen] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const setup = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -415,6 +418,7 @@ export function AgentSidebar({
     english,
   );
   const settings = english ? 'Agent settings' : 'Agent 设置';
+  const collaboration = english ? 'Agent collaboration' : 'Agent 协作';
   const closeAgent = english ? 'Close Agent' : '收起 Agent';
   const runSettings = english ? 'Run settings' : '设置运行参数';
   const setupModel = english ? 'Configure model' : '配置模型';
@@ -468,6 +472,14 @@ export function AgentSidebar({
         <button className="icon-button" aria-label={settings} title={settings} onClick={configure}>
           <GearSix size={17} />
         </button>
+        <button
+          className="icon-button"
+          aria-label={collaboration}
+          title={collaboration}
+          onClick={() => setCollaborationOpen(previous => !previous)}
+        >
+          <UsersThree size={17} />
+        </button>
         <button className="icon-button" aria-label={closeAgent} title={closeAgent} onClick={close}>
           <X size={16} />
         </button>
@@ -498,6 +510,14 @@ export function AgentSidebar({
           </button>
         )}
       </div>
+      {collaborationOpen && (
+        <CollaborationPanel
+          workspace={workspace}
+          workflow={chat.workflow}
+          english={english}
+          onClose={() => setCollaborationOpen(false)}
+        />
+      )}
       <div role="log" aria-label="Agent" ref={log}>
         {(!chat.lines.length || model === '') && model !== undefined && (
           <div className="agent-welcome">
