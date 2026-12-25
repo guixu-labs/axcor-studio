@@ -40,6 +40,89 @@
 .agent-sidebar .agent-context {
   padding: 10px 12px 10px var(--agent-pad);
 }
+.collaboration-panel {
+  margin: 0 12px 12px var(--agent-pad);
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+}
+.collaboration-panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 9px;
+}
+.collaboration-panel label {
+  display: grid;
+  gap: 4px;
+  margin-top: 9px;
+  font-size: 0.8125rem;
+}
+.collaboration-panel :is(input, textarea) {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 7px;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--control-border);
+  border-radius: 5px;
+}
+.collaboration-panel textarea {
+  resize: vertical;
+}
+.collaboration-panel > button,
+.collaboration-task-detail > button {
+  width: 100%;
+  margin-top: 10px;
+}
+.collaboration-task-list,
+.collaboration-task-detail {
+  display: grid;
+  gap: 7px;
+  margin-top: 12px;
+}
+.collaboration-task-list button {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px;
+  text-align: left;
+  border: 0;
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--ink);
+}
+.collaboration-task-list button:hover {
+  background: var(--hover);
+}
+.collaboration-task-list span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.collaboration-task-list small,
+.collaboration-task-detail > small,
+.collaboration-conclusions small {
+  color: var(--muted);
+}
+.collaboration-snapshot-summary {
+  padding: 7px;
+  border-radius: 5px;
+  background: var(--bg);
+  font-size: 0.8125rem;
+}
+.collaboration-conclusions {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 0.8125rem;
+}
+.collaboration-error {
+  margin: 9px 0 0;
+  color: var(--danger, #d55);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
 .agent-sidebar .agent-target {
   anchor-name: --agent-target;
   padding: 3px 7px;
