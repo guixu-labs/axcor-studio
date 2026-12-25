@@ -7,6 +7,7 @@ import path from 'node:path';
 import { ServiceStartupError, serviceExitError, serviceSpawnError } from '../serviceStartupError';
 import { localControllerPort, localControllerUrl } from '../localRuntime';
 import { EXECUTION_BACKEND_COMMAND } from '../shared/executionBackendConfig';
+import { executableName, localToolDirectories } from '../platform';
 
 const PROBE_TIMEOUT_MS = 1_500;
 const STARTUP_WAIT_MS = 20_000;
@@ -61,8 +62,7 @@ function spawnExecutionBackend(port: string, bin?: string): Promise<BackendProce
     PATH: [
       bin,
       process.env.PATH,
-      path.join(home, '.local', 'bin'),
-      '/usr/local/bin',
+      ...localToolDirectories(home),
       path.join(uvTools, 'workflow-controller-kernel', 'bin'),
       path.join(uvTools, 'workflow-controller', 'bin'),
     ]
@@ -73,10 +73,14 @@ function spawnExecutionBackend(port: string, bin?: string): Promise<BackendProce
   const hookPort = process.env.AXCOR_STUDIO_CONTROLLER_HOOK_PORT;
   if (hookPort) args.push('--hook-port', hookPort);
   return new Promise((resolve, reject) => {
-    const child = spawn(bin ? path.join(bin, EXECUTION_BACKEND_COMMAND) : EXECUTION_BACKEND_COMMAND, args, {
+    const command = bin
+      ? path.join(bin, executableName(EXECUTION_BACKEND_COMMAND))
+      : executableName(EXECUTION_BACKEND_COMMAND);
+    const child = spawn(command, args, {
       env,
       cwd,
       detached: true,
+      shell: process.platform === 'win32' && command.endsWith('.cmd'),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const instance: BackendProcess = { child, port, output: captureStartupOutput(child) };

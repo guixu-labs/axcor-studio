@@ -1,5 +1,6 @@
 import { configureBundledServices } from './bundledServices';
 import { stat } from 'node:fs/promises';
+import { statSync } from 'node:fs';
 import { registerAgent } from './main/ideAgentIpc';
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, type WebContents } from 'electron';
 import path from 'node:path';
@@ -33,7 +34,13 @@ if (userData) {
   app.setPath('sessionData', userData);
 }
 
-if (app.isPackaged && process.platform === 'darwin' && process.arch === 'arm64') {
+const bundledArchive = process.platform === 'win32' ? 'services.zip' : 'services.tar.gz';
+if (
+  app.isPackaged &&
+  ((process.platform === 'darwin' && process.arch === 'arm64') ||
+    (process.platform === 'win32' && process.arch === 'x64')) &&
+  statSync(path.join(process.resourcesPath, bundledArchive), { throwIfNoEntry: false })
+) {
   configureBundledServices(process.resourcesPath, app.getPath('userData'));
 }
 

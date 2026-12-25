@@ -8,7 +8,7 @@ Axcor Studio 是用于编写、运行和观察工作流的桌面工作台。你�
 
 ### 安装桌面应用
 
-发布包面向搭载 Apple 芯片的 Mac（macOS arm64）。版本发布后，从 [Releases](https://github.com/guixu-labs/axcor-studio/releases) 下载 ZIP，解压并打开 `axcor-studio.app`。
+发布包支持 macOS arm64 和 Windows x64。macOS 版本从 Releases 下载 ZIP，解压并打开 `axcor-studio.app`。Windows 版本使用 Squirrel 安装包或 ZIP。Windows CI 会单独运行格式、lint、类型和单元测试，发布前还需要在 Windows runner 上验证安装、启动和本地服务。
 
 发布包已内置 Workflow Controller、Graph 插件和 Context Insight，以及启动它们所需的 Python 和 Node.js。首次打开本地工作区时，Studio 会按需将服务解压到应用用户数据目录的 `services/` 下，无需联网安装。相同构建会复用已解压的文件。已有健康服务仍优先复用。模型供应商、外部 Agent CLI 和远程主机或容器中的服务仍需单独配置。
 
