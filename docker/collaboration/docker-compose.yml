@@ -1,0 +1,30 @@
+services:
+  requester-agent:
+    build:
+      context: ../..
+      dockerfile: docker/collaboration/Dockerfile
+    environment:
+      COLLABORATOR_AGENT_ID: requester-agent
+      COLLABORATOR_AGENT_PORT: 8711
+    networks: [agent-network]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+
+  collaborator-agent:
+    build:
+      context: ../..
+      dockerfile: docker/collaboration/Dockerfile
+    environment:
+      COLLABORATOR_AGENT_ID: collaborator-agent
+      COLLABORATOR_AGENT_PORT: 8710
+    ports:
+      - '127.0.0.1:8710:8710'
+    networks: [agent-network]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+
+networks:
+  agent-network:
+    driver: bridge
