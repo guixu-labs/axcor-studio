@@ -50,7 +50,11 @@ CI 在 Electron E2E 前运行 `bash scripts/prepare-runtime.sh --service-tests`�
 | `npm run package` | 在 `out/` 下生成对应平台的应用目录。        |
 | `npm run make`    | 先打包应用，再在 `out/make/` 下生成分发包。 |
 
-[Forge 配置](../forge.config.ts)启用了 macOS ZIP、Windows Squirrel 和 ZIP，以及 Linux DEB、RPM 和 ZIP。平台配置表示可生成的目标格式，实际分发前需要在目标系统上验证启动。
+[Forge 配置](../forge.config.ts)启用了 macOS ZIP、Windows Squirrel 和 ZIP，以及 Linux DEB、RPM 和 ZIP。平台配置表示可生成的目标格式，实际分发前需要在目标系统上验证启动。Windows 构建必须在 Windows runner 上执行，不能把 macOS 生成的包当作 Windows 验证结果。
+
+Windows 使用 `services.zip` 解包内置服务，macOS 使用 `services.tar.gz`。若构建目录没有对应服务包，应用会跳过内置服务解包并按 PATH 查找 `workflow-controller` 和 `context-insight`，适合先验证界面和远程工作区。要发布可离线运行的 Windows 包，必须在 Windows runner 上先准备 Windows 版本的 Node.js、Python、Controller、Graph 和 Context Insight，再将它们打入 `.runtime/services.zip`。
+
+Windows 打包钩子会调用 `scripts/bundle-runtime.ps1`。该脚本要求 `.runtime/services-root/` 已包含 `bin/`、Python 运行时和 Context Insight 文件，并生成 `services.zip` 及 `services.sha256`。服务目录中的 Windows launcher 应使用 `.exe` 或 `.cmd` 文件名。
 
 macOS arm64 打包前先执行 `bash scripts/prepare-runtime.sh`。Forge 在同架构主机上运行 `scripts/bundle-runtime.sh`，把预构建的 Insight、当前 Node.js 和独立 Python 3.12 及服务依赖打入资源目录。请使用可独立运行的 Node.js 发行版和干净的构建环境。验证脚本会在临时目录解包并核对三项版本和 Graph 插件加载。
 

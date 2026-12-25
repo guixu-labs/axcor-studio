@@ -1,14 +1,19 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import type { ForgeConfig } from '@electron-forge/shared-types';
 import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { VitePlugin } from '@electron-forge/plugin-vite';
+import { bundledResourceNames } from './src/platform';
 
-const bundle = process.platform === 'darwin' && process.arch === 'arm64';
+const bundle =
+  (process.platform === 'darwin' && process.arch === 'arm64') ||
+  (process.platform === 'win32' && process.arch === 'x64');
+const bundledResources = bundle ? bundledResourceNames().map(name => `.runtime/${name}`) : [];
 const config: ForgeConfig = {
   packagerConfig: {
     asar: true,
-    extraResource: ['LICENSE', ...(bundle ? ['.runtime/services.tar.gz', '.runtime/services.sha256'] : [])],
+    extraResource: ['LICENSE', ...bundledResources],
     osxSign: {
       identity: '-',
       identityValidation: false,
@@ -19,11 +24,25 @@ const config: ForgeConfig = {
   },
   hooks: {
     prePackage: async (_, platform, arch) => {
-      if (bundle || (platform === 'darwin' && arch === 'arm64')) {
+      if (platform === 'darwin' && arch === 'arm64') {
         if (!bundle || platform !== process.platform || arch !== process.arch) {
           throw new Error('Build bundled services on the target macOS arm64 host');
         }
         execFileSync('bash', ['scripts/bundle-runtime.sh'], { stdio: 'inherit' });
+      }
+      if (
+        platform === 'win32' &&
+        arch === 'x64' &&
+        process.platform === 'win32' &&
+        !existsSync('.runtime/services.zip')
+      ) {
+        execFileSync(
+          'powershell.exe',
+          ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/bundle-runtime.ps1'],
+          {
+            stdio: 'inherit',
+          },
+        );
       }
     },
   },

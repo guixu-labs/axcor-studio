@@ -19,6 +19,19 @@ function matches(pid: number, role: Role, home: string, port: number): boolean {
       const cmd = readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ');
       return commands[role].test(cmd) && keys.every(key => env.includes(key));
     }
+    if (process.platform === 'win32') {
+      const script =
+        '$p=Get-CimInstance Win32_Process -Filter "ProcessId=' +
+        pid +
+        '"; ' +
+        'if ($null -eq $p) { exit 1 }; $p.CommandLine | ConvertTo-Json -Compress';
+      const command = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+        encoding: 'utf8',
+        timeout: 2000,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
+      return commands[role].test(JSON.parse(command));
+    }
     if (process.platform !== 'darwin') return false;
     const ps = (flags: string) =>
       execFileSync('/bin/ps', [flags, '-p', String(pid), '-o', 'command='], {

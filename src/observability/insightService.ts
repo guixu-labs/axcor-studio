@@ -12,6 +12,7 @@ import type { InsightImportResult } from '../shared/executionBackendIpc';
 import { localInsightPort } from '../localRuntime';
 import { recordedInsights } from './insightInstance';
 import { captureStartupOutput, stopOwned } from '../serviceProcess';
+import { executableName, localToolDirectories } from '../platform';
 
 export let insightBaseUrl = `http://127.0.0.1:${localInsightPort}`;
 
@@ -35,9 +36,7 @@ function findExecutable(path: string, command: string): string | undefined {
 }
 
 async function insightLaunchPath(home: string): Promise<string> {
-  const path = [process.env.PATH, join(home, '.local', 'bin'), '/usr/local/bin', '/opt/homebrew/bin']
-    .filter(Boolean)
-    .join(delimiter);
+  const path = [process.env.PATH, ...localToolDirectories(home)].filter(Boolean).join(delimiter);
   if (process.platform === 'win32') return path;
   const canLaunch = (searchPath: string) =>
     findExecutable(searchPath, 'context-insight') && findExecutable(searchPath, 'node');
@@ -215,7 +214,8 @@ async function startInsight(onStarting?: () => void): Promise<void> {
     ? [bin, process.env.PATH, '/usr/bin', '/bin'].filter(Boolean).join(delimiter)
     : await insightLaunchPath(home);
   if (stopping) throw new Error('The workbench is closing');
-  const instance = spawn(bin ? join(bin, 'context-insight') : 'context-insight', [], {
+  const command = bin ? join(bin, executableName('context-insight')) : executableName('context-insight');
+  const instance = spawn(command, [], {
     cwd: home,
     env: {
       ...process.env,
@@ -227,6 +227,7 @@ async function startInsight(onStarting?: () => void): Promise<void> {
     detached: process.platform !== 'win32',
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
+    shell: process.platform === 'win32' && command.endsWith('.cmd'),
   });
   child = instance;
   const output = captureStartupOutput(instance);
