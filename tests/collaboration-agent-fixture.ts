@@ -24,9 +24,12 @@ export async function startProjectAgent(root: string, files: string[], config: R
     child.kill();
     await closed;
   };
+  // Cold Python startup on hosted macOS can exceed 7s. Keep the wait inside Playwright's 30s test limit.
+  const startupTimeoutMs = 15_000;
+  const startup = AbortSignal.timeout(startupTimeoutMs);
   try {
     const [line] = await Promise.race([
-      once(output, 'line', { signal: AbortSignal.timeout(7000) }),
+      once(output, 'line', { signal: startup }),
       once(output, 'close').then(() => ['']),
     ]);
     const match = /^Listening on (\d+)$/.exec(line);
@@ -34,6 +37,10 @@ export async function startProjectAgent(root: string, files: string[], config: R
     return { endpoint: 'http://127.0.0.1:' + match[1], close };
   } catch (error) {
     await close();
+    if (startup.aborted && error instanceof Error && error.cause === startup.reason)
+      throw new Error(`Project agent did not announce its listening port within ${startupTimeoutMs} ms`, {
+        cause: error,
+      });
     throw error;
   } finally {
     output.close();
