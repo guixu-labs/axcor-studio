@@ -16,7 +16,7 @@ import {
 import { agentContext } from './agentContext';
 import './agentSidebar.css';
 import { AgentMarkdown } from './AgentMarkdown';
-import { CollaborationPanel } from './CollaborationPanel';
+import { CollaborationPanel, taskError } from './CollaborationPanel';
 import type { ReportError } from './WorkbenchErrorDialog';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
@@ -376,6 +376,16 @@ export function AgentSidebar({
   const { report } = chat;
   const [model, setModel] = useState<string>();
   const [collaborationOpen, setCollaborationOpen] = useState(false);
+  const [unread, setUnread] = useState(false);
+  useEffect(() => {
+    setUnread(false);
+    if (collaborationOpen || workspace?.kind !== 'local') return;
+    return window.collaboration.subscribe(task => {
+      if (task.source.workspaceId !== workspace.id) return;
+      if (task.error) report(taskError(task, english), task.title);
+      if (task.error || task.status === 'completed' || task.status === 'cancelled') setUnread(true);
+    });
+  }, [collaborationOpen, workspace, report, english]);
   const input = useRef<HTMLTextAreaElement>(null);
   const setup = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -475,7 +485,9 @@ export function AgentSidebar({
         <button
           className="icon-button"
           aria-label={collaboration}
-          title={collaboration}
+          title={unread ? (english ? 'New collaboration result' : '有新的协作结果') : collaboration}
+          aria-expanded={collaborationOpen}
+          data-unread={unread || undefined}
           onClick={() => setCollaborationOpen(previous => !previous)}
         >
           <UsersThree size={17} />

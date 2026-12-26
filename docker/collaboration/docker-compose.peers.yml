@@ -1,0 +1,56 @@
+x-peer: &peer
+  build:
+    context: ../..
+    dockerfile: docker/collaboration/Dockerfile
+  user: '${AXCOR_PEER_USER:?Run prepare-peers.sh first}'
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  pids_limit: 32
+  mem_limit: 256m
+  tmpfs: ['/tmp:rw,noexec,nosuid,size=8m']
+
+x-environment: &environment
+  AXCOR_COLLABORATION_HOME: /identity
+  AXCOR_COLLABORATION_STATE: /queue
+  COLLABORATOR_PROJECT_ROOT: /project
+  COLLABORATOR_ALLOW_READ: '1'
+
+services:
+  alice:
+    <<: *peer
+    networks: [alice-entry]
+    ports:
+      - '127.0.0.1:${AXCOR_PEER_ALICE_PORT:?}:8710'
+    environment:
+      <<: *environment
+      COLLABORATOR_PROJECT_ID: orders
+      COLLABORATOR_FILES: '["orders.py"]'
+    volumes:
+      - ${AXCOR_PEER_DIR:?}/alice/identity.key:/identity/identity.key:ro
+      - ${AXCOR_PEER_DIR:?}/alice/identity.pem:/identity/identity.pem:ro
+      - ${AXCOR_PEER_DIR:?}/alice/identity.json:/identity/identity.json:ro
+      - ${AXCOR_PEER_DIR:?}/alice/grants:/identity/grants:ro
+      - ${AXCOR_PEER_DIR:?}/alice-queue:/queue
+      - ${AXCOR_PEER_DIR:?}/orders:/project:ro
+
+  bob:
+    <<: *peer
+    networks: [bob-entry]
+    ports:
+      - '127.0.0.1:${AXCOR_PEER_BOB_PORT:?}:8710'
+    environment:
+      <<: *environment
+      COLLABORATOR_PROJECT_ID: checkout
+      COLLABORATOR_FILES: '["src/checkout.py","tests/test_checkout.py"]'
+    volumes:
+      - ${AXCOR_PEER_DIR:?}/bob/identity.key:/identity/identity.key:ro
+      - ${AXCOR_PEER_DIR:?}/bob/identity.pem:/identity/identity.pem:ro
+      - ${AXCOR_PEER_DIR:?}/bob/identity.json:/identity/identity.json:ro
+      - ${AXCOR_PEER_DIR:?}/bob/grants:/identity/grants:ro
+      - ${AXCOR_PEER_DIR:?}/bob-queue:/queue
+      - ${AXCOR_PEER_DIR:?}/checkout:/project:ro
+
+networks:
+  alice-entry: {}
+  bob-entry: {}

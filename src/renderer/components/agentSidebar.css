@@ -40,6 +40,22 @@
 .agent-sidebar .agent-context {
   padding: 10px 12px 10px var(--agent-pad);
 }
+.agent-heading [data-unread] {
+  position: relative;
+}
+.agent-heading [data-unread]::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  width: 7px;
+  height: 7px;
+  background: var(--accent);
+  border-radius: 50%;
+}
+.agent-sidebar > .collaboration-panel ~ :is([role='log'], .agent-composer) {
+  display: none;
+}
 .collaboration-panel {
   overflow-y: auto;
   min-height: 0;
@@ -62,7 +78,7 @@
   margin-top: 9px;
   font-size: 0.8125rem;
 }
-.collaboration-panel :is(input, textarea) {
+.collaboration-panel :is(input, textarea, select) {
   width: 100%;
   min-width: 0;
   padding: 6px 7px;
@@ -91,8 +107,24 @@
 .collaboration-task-list,
 .collaboration-task-detail {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 7px;
   margin-top: 12px;
+}
+.collaboration-actions {
+  display: flex;
+  gap: 8px;
+}
+.collaboration-actions button {
+  flex: 1;
+}
+.collaboration-task-list small {
+  flex: none;
+}
+.collaboration-recipient summary {
+  color: var(--accent);
+  cursor: pointer;
 }
 .collaboration-task-list button {
   display: flex;

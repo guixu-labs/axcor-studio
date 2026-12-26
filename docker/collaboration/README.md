@@ -1,6 +1,45 @@
 # 让两个 Agent 检查 Python 接口变更
 
-在仓库根目录启动示例。默认只使用 Python 语法分析，无需模型账号。
+在仓库根目录启动示例。默认只使用 Python 语法分析，无需模型账号。实际跨设备部署请按[身份配对和授权指南](../../docs/axcor-agent-collaboration-v2.md)各自生成身份。
+
+## v2 双向配对演示
+
+准备 Docker Compose、Python 3.10+ 和 OpenSSL，在 macOS 或 Linux 上用普通用户执行。脚本只为本地联调生成两套临时身份，并在两个方向上授予检索权限。Alice 和 Bob 各有独立网络、只读项目、私钥和可写队列。两个接收服务只向宿主机回环地址发布端口，Studio 作为发起方连接对方的服务。
+
+```sh
+PEERS="$(sh docker/collaboration/prepare-peers.sh)"
+printf '%s\n' "$PEERS"
+docker compose -p axcor-peers --env-file "$PEERS/compose.env" \
+  -f docker/collaboration/docker-compose.peers.yml up -d --build
+AXCOR_COLLABORATION_HOME="$PEERS/alice" npm start
+```
+
+1. 打开上面输出的临时目录下的 `orders` 工作区，选中 `build.yaml`。按 Cmd/Ctrl + L，点击「Agent 协作」。不要把整个临时目录当成工作区。
+2. 选择 `bob · reviewer / checkout`，提问「修改 submit_task() 会影响哪些调用方？」。保持默认检索权限，创建任务、生成快照、核对身份与范围、一次确认并发送。
+3. 可以关闭协作面板，等协作图标出现结果提示再打开。预期收到 `src/checkout.py:5` 和 `tests/test_checkout.py:5`。试着申请读取匹配行，默认会收到拒绝提示。
+4. 退出 Studio，使用 `AXCOR_COLLABORATION_HOME="$PEERS/bob" npm start` 启动 Bob 的工作台。打开 `$PEERS/checkout` 中的 `build.yaml`，向 Alice 的 `author / orders` 询问相同问题，应只收到 `orders.py:1`。
+
+默认端口是 18711 和 18712。端口冲突时在运行准备脚本前设置 `AXCOR_ALICE_PORT` 和 `AXCOR_BOB_PORT`。保留本次输出的 `PEERS` 路径，重新运行脚本会生成新的身份。
+
+要重复验证双向收发和持久化，按[工程约定](../../docs/agents/engineering.md)准备 Electron，在接收服务启动后运行以下命令。第二次仅查询原任务，不重新提交。
+
+```sh
+node --import tsx tests/collaboration-containers.ts "$PEERS"
+docker compose -p axcor-peers --env-file "$PEERS/compose.env" \
+  -f docker/collaboration/docker-compose.peers.yml restart
+node --import tsx tests/collaboration-containers.ts "$PEERS" --verify-stored
+```
+
+结束演示后停止两套服务。临时目录包含本地密钥、任务和队列，不应分享或提交。确认已结束演示后可删除该目录。
+
+```sh
+docker compose -p axcor-peers --env-file "$PEERS/compose.env" \
+  -f docker/collaboration/docker-compose.peers.yml down
+```
+
+## v1 本机转发演示
+
+未设置 `AXCOR_COLLABORATION_HOME` 时，可在本机体验不带身份认证的同步演示。
 
 ```bash
 docker compose -f docker/collaboration/docker-compose.yml up --build -d
