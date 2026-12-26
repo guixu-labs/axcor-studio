@@ -346,6 +346,44 @@ test.describe('workspace tree', () => {
   });
 });
 
+test('keeps the workbench alive when native visibility lags behind the startup handoff', async () => {
+  const app = await launchWorkbench({
+    args: ['--no-sandbox', '--user-data-dir=' + test.info().outputPath('handoff-profile')],
+  });
+  try {
+    const chooser = await app.firstWindow();
+    await app.evaluate(({ app }) => {
+      app.once('browser-window-created', (_event, window) => {
+        // Let the native window become visible on the next turn, after the splash closes.
+        const show = window.show.bind(window);
+        window.show = () => {
+          window.show = show;
+          setImmediate(show);
+        };
+      });
+    });
+    const page = await workbenchPage(app);
+    expect(chooser.isClosed()).toBe(true);
+    await expect(page.locator('.app-shell')).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
+test('closing the startup chooser explicitly still quits the app', async () => {
+  const app = await launchWorkbench({
+    args: ['--no-sandbox', '--user-data-dir=' + test.info().outputPath('close-profile')],
+  });
+  try {
+    const chooser = await app.firstWindow();
+    const closed = app.waitForEvent('close', { timeout: 10000 });
+    await chooser.getByRole('button', { name: '关闭启动窗口' }).click();
+    await closed;
+  } finally {
+    await app.close();
+  }
+});
+
 test('chooses a local directory before checking services or opening the workspace', async () => {
   const root = test.info().outputPath('selected-workspace');
   await fs.mkdir(root, { recursive: true });

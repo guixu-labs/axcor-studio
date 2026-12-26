@@ -410,8 +410,12 @@ export class RunEvidenceCollector {
   private async projectRoots(canonical: string) {
     const roots = new Set([canonical]);
     const listing = await git(canonical, ['worktree', 'list', '--porcelain', '-z']).catch(() => '');
-    const paths = listing.split('\0\0').map(entry => entry.split('\0')[0].slice('worktree '.length));
-    if (paths.includes(canonical)) for (const directory of paths) if (directory) roots.add(directory);
+    // Git for Windows reports forward slashes, whereas fs.realpath returns native separators.
+    const paths = listing
+      .split('\0\0')
+      .filter(entry => entry.startsWith('worktree '))
+      .map(entry => path.normalize(entry.split('\0')[0].slice('worktree '.length)));
+    if (paths.includes(canonical)) for (const directory of paths) roots.add(directory);
     return roots;
   }
 

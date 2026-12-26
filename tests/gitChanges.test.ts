@@ -15,6 +15,7 @@ import { commitFiles, commitDiff, previewGitChange, applyGitChange } from '../sr
 async function fixture() {
   const root = await mkdtemp(path.join(tmpdir(), 'studio-index-'));
   await git(root, ['init', '-q']);
+  await git(root, ['config', 'core.autocrlf', 'false']);
   await git(root, ['config', 'user.name', 'Test']);
   await git(root, ['config', 'user.email', 'test@example.org']);
   return root;
@@ -25,8 +26,10 @@ test('stages literal paths before first commit, including inside a workspace sub
   t.after(() => rm(root, { recursive: true, force: true }));
   const sub = path.join(root, '流程');
   await mkdir(sub);
-  for (const name of ['*', 'other']) await writeFile(path.join(sub, name), 'new\n');
-  const item = { path: '流程/*', staged: false };
+  // A literal pathspec must not select the sibling that matches the glob.
+  const literal = process.platform === 'win32' ? '[ab]' : '*';
+  for (const name of [literal, 'a']) await writeFile(path.join(sub, name), 'new\n');
+  const item = { path: '流程/' + literal, staged: false };
   assert.match((await previewGitChange(sub, item))!.hunks[0], /\+new/);
   await applyGitChange(sub, item);
   assert.equal(await git(root, ['ls-files', '-z']), item.path + '\0');
