@@ -188,12 +188,19 @@ export interface CollaborationReview {
 }
 
 export interface CollaborationBridge {
+  contacts(): Promise<{ configured: boolean; peers: CollaborationPeer[] }>;
+  subscribe(listener: (task: CollaborationTask) => void): () => void;
   create(input: CollaborationDraft): Promise<CollaborationTask>;
   list(): Promise<CollaborationTask[]>;
   get(taskId: string): Promise<CollaborationTask | undefined>;
   approveAndSend(taskId: string, token: string): Promise<CollaborationTask>;
   cancel(taskId: string): Promise<CollaborationTask>;
+  refresh(taskId: string): Promise<CollaborationTask>;
   captureSnapshot(taskId: string): Promise<CollaborationReview>;
+}
+
+export function isActiveDelivery(task: CollaborationTask): boolean {
+  return task.protocolVersion === 2 && ['queued', 'running'].includes(task.status) && Boolean(task.delivery);
 }
 
 export function isCollaborationTaskStatus(value: unknown): value is CollaborationTaskStatus {

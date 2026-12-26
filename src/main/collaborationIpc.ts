@@ -1,8 +1,9 @@
 import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
-import type { CollaborationBridge, CollaborationDraft } from '../shared/collaboration';
+import type { CollaborationBridge, CollaborationDraft, CollaborationTask } from '../shared/collaboration';
 import type { Workspace } from '../shared/workspace';
 import { CollaborationService } from '../collaboration/collaborationService';
 import { CollaborationTaskStore } from '../collaboration/taskStore';
+import { TaskMonitor } from '../collaboration/taskMonitor';
 
 export function registerCollaboration(
   sender: () => WebContents | undefined,
@@ -10,6 +11,8 @@ export function registerCollaboration(
 ): void {
   let activeWorkspaceId: string | undefined;
   let service: CollaborationService | undefined;
+  let monitor: TaskMonitor | undefined;
+  let window: WebContents | undefined;
 
   const authorize = (event: IpcMainInvokeEvent): void => {
     if (event.sender !== sender() || event.senderFrame !== event.sender.mainFrame) throw new Error('Forbidden');
@@ -18,16 +21,51 @@ export function registerCollaboration(
   const currentService = (): CollaborationService => {
     const target = workspace();
     if (!target || target.kind !== 'local') throw new Error('Collaboration currently requires a local workspace.');
-    if (target.id !== activeWorkspaceId || !service) {
+    if (target.id !== activeWorkspaceId || !service || window !== sender()) {
+      monitor?.stop();
+      window = sender();
       activeWorkspaceId = target.id;
       service = new CollaborationService(new CollaborationTaskStore(target.root), target.id);
+      const current = service;
+      monitor = new TaskMonitor(
+        current,
+        () => current === service && workspace()?.id === target.id && !!window && window === sender(),
+        task => window?.send('collaboration:updated', task),
+      );
     }
     return service;
   };
 
+  const watch = async (promise: Promise<CollaborationTask>) => {
+    const current = monitor;
+    const task = await promise;
+    current?.watch(task);
+    return task;
+  };
+  const resume = async () => {
+    const current = currentService();
+    const tasks = await current.list();
+    if (current === service) for (const task of tasks) monitor?.watch(task);
+    return tasks;
+  };
+
+  ipcMain.on('startup:workbench-loaded', (event, error?: string) => {
+    if (error || !process.env.AXCOR_COLLABORATION_HOME || workspace()?.kind !== 'local') return;
+    if (event.sender !== sender() || event.senderFrame !== event.sender.mainFrame) return;
+    // The panel retries and surfaces any local configuration or storage errors on open.
+    void resume().catch(() => {});
+  });
+  ipcMain.handle('collaboration:contacts', event => {
+    authorize(event);
+    return currentService().contacts();
+  });
+  ipcMain.handle('collaboration:refresh', (event, taskId: string) => {
+    authorize(event);
+    return watch(currentService().refresh(taskId));
+  });
   ipcMain.handle('collaboration:list', (event): ReturnType<CollaborationBridge['list']> => {
     authorize(event);
-    return currentService().list();
+    return resume();
   });
   ipcMain.handle('collaboration:get', (event, taskId: string): ReturnType<CollaborationBridge['get']> => {
     authorize(event);
@@ -41,12 +79,12 @@ export function registerCollaboration(
     'collaboration:approve-and-send',
     (event, taskId: string, token: string): ReturnType<CollaborationBridge['approveAndSend']> => {
       authorize(event);
-      return currentService().approveAndSend(taskId, token);
+      return watch(currentService().approveAndSend(taskId, token));
     },
   );
   ipcMain.handle('collaboration:cancel', (event, taskId: string): ReturnType<CollaborationBridge['cancel']> => {
     authorize(event);
-    return currentService().cancel(taskId);
+    return watch(currentService().cancel(taskId));
   });
   ipcMain.handle(
     'collaboration:capture-snapshot',

@@ -239,6 +239,15 @@ const ideAgent: Window['ideAgent'] = {
 contextBridge.exposeInMainWorld('ideAgent', ideAgent);
 
 const collaboration: CollaborationBridge = {
+  contacts: () => ipcRenderer.invoke('collaboration:contacts'),
+  refresh: taskId => ipcRenderer.invoke('collaboration:refresh', taskId),
+  subscribe(listener) {
+    const handler = (_: Electron.IpcRendererEvent, task: Parameters<typeof listener>[0]) => listener(task);
+    ipcRenderer.on('collaboration:updated', handler);
+    return () => {
+      ipcRenderer.removeListener('collaboration:updated', handler);
+    };
+  },
   create: input => ipcRenderer.invoke('collaboration:create', input),
   list: () => ipcRenderer.invoke('collaboration:list'),
   get: taskId => ipcRenderer.invoke('collaboration:get', taskId),

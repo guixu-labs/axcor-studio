@@ -6,10 +6,11 @@ import re
 import threading
 import time
 from datetime import datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+from socketserver import ThreadingMixIn
 
-from collaboration_agent import LIMIT
+from collaboration_agent import LIMIT, ProjectHTTPServer
 from collaboration_identity import fingerprint, read_card, server_context
 from collaboration_queue import ProtocolError, Queue
 
@@ -106,7 +107,9 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-class Server(ThreadingHTTPServer):
+class Server(ThreadingMixIn, ProjectHTTPServer):
+    daemon_threads = True
+
     def __init__(self, address, home, state):
         self.home = home
         self.card = read_card(home / "identity.json")

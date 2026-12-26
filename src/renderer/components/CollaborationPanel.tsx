@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { CollaborationTask, CollaborationReview } from '../../shared/collaboration';
+import {
+  isActiveDelivery,
+  type CollaborationBridge,
+  type CollaborationReview,
+  type CollaborationTask,
+} from '../../shared/collaboration';
 import type { Workspace } from '../../shared/workspace';
 import { useReportError } from './WorkbenchErrorDialog';
 
@@ -10,9 +15,47 @@ interface CollaborationPanelProps {
   onClose: () => void;
 }
 
+function statusLabel(task: CollaborationTask, english: boolean) {
+  if (task.protocolVersion === 1) return task.status;
+  if (isActiveDelivery(task)) {
+    if (task.delivery?.cancelling) return english ? 'Cancellation pending' : '取消待确认';
+    if (task.error) return english ? 'Waiting to reconnect' : '等待重连';
+    if (!task.delivery?.revision) return english ? 'Awaiting receipt' : '等待受理';
+  }
+  const labels: Partial<Record<CollaborationTask['status'], string>> = {
+    awaiting_approval: '待确认',
+    queued: '已排队',
+    running: '分析中',
+    cancelled: '已取消',
+    blocked: '受阻',
+    completed: '已完成',
+    failed: '失败',
+    stale: '已过期',
+  };
+  return english ? task.status.replaceAll('_', ' ') : (labels[task.status] ?? task.status);
+}
+
+function updateTask(tasks: CollaborationTask[], next: CollaborationTask) {
+  return [next, ...tasks.filter(item => item.id !== next.id)];
+}
+
+export function taskError(task: CollaborationTask, english: boolean) {
+  if (english || task.protocolVersion !== 2 || !task.error) return task.error;
+  if (task.error.startsWith('Agent denied')) return '协作方未授权此操作。请核对项目权限，或仅勾选已获授权的工具。';
+  if (task.error.startsWith('Cannot establish'))
+    return '暂时无法与对方建立可信连接。请检查网络、身份凭据和项目授权，工作台会自动重试。';
+  if (task.error.startsWith('Collaboration timed out')) return '等待协作方响应超时，工作台会自动重试。';
+  if (task.error.startsWith('Invalid agent response')) return '协作结果校验失败，请核对对方身份与协议版本。';
+  return task.error;
+}
+
 export function CollaborationPanel({ workspace, workflow, english, onClose }: CollaborationPanelProps): JSX.Element {
   const [tasks, setTasks] = useState<CollaborationTask[]>([]);
-  const [task, setTask] = useState<CollaborationTask>();
+  const [selectedId, selectTask] = useState<string>();
+  const task = tasks.find(item => item.id === selectedId);
+  const [contacts, setContacts] = useState<Awaited<ReturnType<CollaborationBridge['contacts']>>>();
+  const [peerId, setPeerId] = useState('');
+  const peer = contacts?.peers.find(item => item.collaborator.fingerprint === peerId);
   const [review, setReview] = useState<CollaborationReview>();
   const snapshot = review?.snapshot;
   const locations = task?.evidence.filter(item => item.sourceKind === 'file' && item.locator) ?? [];
@@ -27,16 +70,26 @@ export function CollaborationPanel({ workspace, workflow, english, onClose }: Co
   useEffect(() => {
     if (workspace?.kind !== 'local') return;
     let live = true;
-    void window.collaboration
-      .list()
-      .then(rows => {
-        if (live) setTasks(rows);
+    const unsubscribe = window.collaboration.subscribe(updated => {
+      if (updated.source.workspaceId !== workspace.id) return;
+      setTasks(previous => updateTask(previous, updated));
+      if (updated.error) report(taskError(updated, english), updated.title);
+    });
+    void Promise.all([window.collaboration.list(), window.collaboration.contacts()])
+      .then(([rows, directory]) => {
+        if (!live) return;
+        setTasks(rows);
+        setContacts(directory);
+        setPeerId(directory.peers[0]?.collaborator.fingerprint ?? '');
       })
-      .catch(report);
+      .catch(error => {
+        if (live) report(error);
+      });
     return () => {
       live = false;
+      unsubscribe();
     };
-  }, [workspace, report]);
+  }, [workspace, report, english]);
 
   const createTask = async (): Promise<void> => {
     if (!workspace || workspace.kind !== 'local' || !workflow || !question.trim()) return;
@@ -46,12 +99,13 @@ export function CollaborationPanel({ workspace, workflow, english, onClose }: Co
         workspaceId: workspace.id,
         workflow,
         question,
-        endpoint,
-        agentId,
+        peerId: peer?.collaborator.fingerprint,
+        endpoint: peer?.endpoint ?? endpoint,
+        agentId: peer?.collaborator.agentId ?? agentId,
         allowRead,
       });
       setReview(undefined);
-      setTask(created);
+      selectTask(created.id);
       setTasks(previous => [created, ...previous]);
     } catch (reason) {
       report(reason);
@@ -66,7 +120,7 @@ export function CollaborationPanel({ workspace, workflow, english, onClose }: Co
     try {
       const prepared = await window.collaboration.captureSnapshot(task.id);
       setReview(prepared);
-      setTask(prepared.task);
+      setTasks(previous => updateTask(previous, prepared.task));
     } catch (reason) {
       report(reason);
     } finally {
@@ -74,16 +128,18 @@ export function CollaborationPanel({ workspace, workflow, english, onClose }: Co
     }
   };
 
-  const send = async (): Promise<void> => {
-    if (!task || review?.task.id !== task.id) return;
+  const act = async (action: 'send' | 'refresh' | 'cancel'): Promise<void> => {
+    if (!task || (action === 'send' && review?.task.id !== task.id)) return;
     setBusy(true);
     setReview(undefined);
     try {
-      const updated = await window.collaboration.approveAndSend(task.id, review.token);
+      const updated =
+        action === 'send'
+          ? await window.collaboration.approveAndSend(task.id, review!.token)
+          : await window.collaboration[action](task.id);
       if (updated.error || updated.status === 'failed')
-        report(updated.error || (english ? 'Task failed.' : '协作失败。'));
-      setTask(updated);
-      setTasks(previous => previous.map(item => (item.id === updated.id ? updated : item)));
+        report(taskError(updated, english) || (english ? 'Task failed.' : '协作失败。'));
+      setTasks(previous => updateTask(previous, updated));
     } catch (reason) {
       report(reason);
     } finally {
@@ -116,22 +172,57 @@ export function CollaborationPanel({ workspace, workflow, english, onClose }: Co
               disabled={!local || !workflow || busy}
             />
           </label>
-          <label>
-            {english ? 'Collaborator ID' : '协作 Agent ID'}
-            <input
-              value={agentId}
-              onChange={e => setAgentId(e.target.value)}
-              disabled={!local || !workflow || busy}
-            />
-          </label>
-          <label>
-            {english ? 'Remote collaborator endpoint' : '远程协作 Agent 地址'}
-            <input
-              value={endpoint}
-              onChange={event => setEndpoint(event.target.value)}
-              disabled={!local || !workflow || busy}
-            />
-          </label>
+          {contacts?.configured ? (
+            <>
+              <label>
+                {english ? 'Paired agent' : '已配对的协作 Agent'}
+                <select
+                  value={peerId}
+                  onChange={event => setPeerId(event.target.value)}
+                  disabled={busy || !contacts.peers.length}
+                >
+                  {contacts.peers.map(({ collaborator: recipient }) => (
+                    <option key={recipient.fingerprint} value={recipient.fingerprint}>
+                      {recipient.principalId} · {recipient.agentId} / {recipient.projectId} ·{' '}
+                      {recipient.fingerprint.slice(0, 8)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <small>
+                {peer
+                  ? (english ? 'Sending as ' : '发起身份 · ') +
+                    peer.requester.principalId +
+                    ' / ' +
+                    peer.requester.agentId
+                  : english
+                    ? 'Add a verified contact and reopen the panel.'
+                    : '请先配对联系人，再重新打开协作面板。'}
+              </small>
+            </>
+          ) : (
+            contacts && (
+              <>
+                <small>{english ? 'Local demo · no authentication' : '本机演示 · 未认证'}</small>
+                <label>
+                  {english ? 'Collaborator ID' : '协作 Agent ID'}
+                  <input
+                    value={agentId}
+                    onChange={e => setAgentId(e.target.value)}
+                    disabled={!local || !workflow || busy}
+                  />
+                </label>
+                <label>
+                  {english ? 'Remote collaborator endpoint' : '远程协作 Agent 地址'}
+                  <input
+                    value={endpoint}
+                    onChange={event => setEndpoint(event.target.value)}
+                    disabled={!local || !workflow || busy}
+                  />
+                </label>
+              </>
+            )
+          )}
           <label className="collaboration-option">
             <input
               type="checkbox"
@@ -145,25 +236,33 @@ export function CollaborationPanel({ workspace, workflow, english, onClose }: Co
             className="primary-button"
             type="button"
             onClick={() => void createTask()}
-            disabled={busy || !local || !workflow || !question.trim() || !agentId.trim() || !endpoint.trim()}
+            disabled={
+              busy ||
+              !local ||
+              !workflow ||
+              !question.trim() ||
+              !contacts ||
+              (contacts.configured ? !peer : !agentId.trim() || !endpoint.trim())
+            }
           >
             {english ? 'Create task' : '创建协作任务'}
           </button>
           {tasks.length > 0 && (
             <div className="collaboration-task-list">
               <strong>{english ? 'Recent tasks' : '最近任务'}</strong>
-              {tasks.slice(0, 3).map(item => (
+              {tasks.map(item => (
                 <button
                   key={item.id}
                   type="button"
                   disabled={busy}
                   onClick={() => {
                     setReview(undefined);
-                    setTask(item);
+                    selectTask(item.id);
+                    if (item.error) report(taskError(item, english), item.title);
                   }}
                 >
                   <span>{item.title}</span>
-                  <small>{item.status}</small>
+                  <small>{statusLabel(item, english)}</small>
                 </button>
               ))}
             </div>
@@ -172,12 +271,44 @@ export function CollaborationPanel({ workspace, workflow, english, onClose }: Co
       ) : (
         <div className="collaboration-task-detail">
           <strong>{task.question}</strong>
-          <small>{task.status}</small>
-          {task.error && <p>{task.error}</p>}
+          <small role="status">{statusLabel(task, english)}</small>
+          {task.error && <p>{taskError(task, english)}</p>}
           <div className="collaboration-recipient">
-            <strong>{task.collaborator.agentId}</strong>
+            {task.protocolVersion === 2 ? (
+              <>
+                <strong>
+                  {task.requester.principalId} / {task.requester.agentId} → {task.collaborator.principalId} /{' '}
+                  {task.collaborator.agentId}
+                </strong>
+                <div>
+                  {task.requester.projectId} → {task.collaborator.projectId}
+                </div>
+                <details>
+                  <summary>{english ? 'Paired fingerprints' : '核对身份指纹'}</summary>
+                  <div>{task.requester.fingerprint}</div>
+                  <div>{task.collaborator.fingerprint}</div>
+                </details>
+              </>
+            ) : (
+              <strong>{task.collaborator.agentId}</strong>
+            )}
             <div>{task.collaborator.endpoint ?? (english ? 'Recreate this legacy task.' : '旧任务请重新创建。')}</div>
           </div>
+          {isActiveDelivery(task) && (
+            <div className="collaboration-actions">
+              <button type="button" className="secondary-button" disabled={busy} onClick={() => void act('refresh')}>
+                {english ? 'Refresh' : '刷新状态'}
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={busy || task.delivery?.cancelling}
+                onClick={() => void act('cancel')}
+              >
+                {english ? 'Cancel task' : '取消任务'}
+              </button>
+            </div>
+          )}
           {!snapshot && task.collaborator.endpoint && task.status === 'awaiting_approval' && (
             <button className="secondary-button" type="button" onClick={() => void capture()} disabled={busy}>
               {english ? 'Prepare controlled snapshot' : '生成受控证据快照'}
@@ -200,9 +331,13 @@ export function CollaborationPanel({ workspace, workflow, english, onClose }: Co
                 </div>
               ))}
               <p>
-                {english
-                  ? 'Send the question and file manifest. Contents stay local.'
-                  : '发送问题和文件清单，文件正文仅保存在本地。'}
+                {task.protocolVersion === 2
+                  ? english
+                    ? 'Send identities, question, scope, manifest hash and expiry. Paths and contents stay local.'
+                    : '发送双方身份、问题、范围、清单哈希和到期时间。文件路径和正文保留在本机。'
+                  : english
+                    ? 'Send the question and file manifest. Contents stay local.'
+                    : '发送问题和文件清单，文件正文仅保存在本地。'}
               </p>
               <details>
                 <summary>{english ? 'Manifest' : '查看清单'}</summary>
@@ -211,7 +346,7 @@ export function CollaborationPanel({ workspace, workflow, english, onClose }: Co
             </div>
           )}
           {review && review.task.id === task.id && task.status === 'awaiting_approval' && (
-            <button className="primary-button" type="button" onClick={() => void send()} disabled={busy}>
+            <button className="primary-button" type="button" onClick={() => void act('send')} disabled={busy}>
               {english ? 'Approve once and send' : '一次确认并发送'}
             </button>
           )}
@@ -254,8 +389,9 @@ export function CollaborationPanel({ workspace, workflow, english, onClose }: Co
             type="button"
             onClick={() => {
               setReview(undefined);
-              setTask(undefined);
+              selectTask(undefined);
               setQuestion('');
+              setAllowRead(false);
             }}
             disabled={busy}
           >

@@ -1,14 +1,48 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { PeerDirectory } from '../src/collaboration/peerDirectory';
-import { identity, listen } from './collaboration-identity-fixture';
+import { identity, listen, pairedAgents } from './collaboration-identity-fixture';
 import { startPair } from './collaboration-server-fixture';
 
 const unix = { skip: process.platform === 'win32' };
 const newId = () => 'collab_' + randomUUID();
+
+test('both receivers can bind and announce their port without reverse DNS', unix, async t => {
+  const pair = await pairedAgents();
+  t.after(pair.cleanup);
+  const script = `
+import runpy
+from unittest.mock import patch
+
+def ready(server):
+    assert server.server_name == server.server_address[0] == '127.0.0.1'
+    assert server.server_port == server.socket.getsockname()[1] > 0
+
+with patch('socket.getfqdn', side_effect=AssertionError('unexpected reverse DNS lookup')):
+    with patch('socketserver.BaseServer.serve_forever', ready):
+        runpy.run_path('remote/collaboration_agent.py', run_name='__main__')
+`;
+  const start = (config: Record<string, string>) =>
+    execFileSync('python3', ['-IB', '-c', script], {
+      encoding: 'utf8',
+      timeout: 7000,
+      env: {
+        PATH: process.env.PATH,
+        COLLABORATOR_AGENT_PORT: '0',
+        COLLABORATOR_PROJECT_ROOT: pair.workspace,
+        ...config,
+      },
+    });
+  assert.match(start({}), /^Listening on [1-9]\d*\n$/);
+  assert.match(
+    start({ AXCOR_COLLABORATION_HOME: pair.bob, AXCOR_COLLABORATION_STATE: pair.root + '/queue' }),
+    /^Listening on [1-9]\d*\n$/,
+  );
+});
 
 test('v2 validates both participants, exact scope, expiry, idempotency and per-owner results', unix, async t => {
   const { cleanup, state, body, exchange, status, workspace, alice, root, bob, bobId, aliceId } = await startPair();
