@@ -1,5 +1,18 @@
 export const COLLABORATION_PROTOCOL_VERSION = 1;
 
+export interface AgentIdentity {
+  principalId: string;
+  agentId: string;
+  projectId: string;
+  fingerprint: string;
+}
+
+export interface CollaborationPeer {
+  requester: AgentIdentity;
+  collaborator: AgentIdentity;
+  endpoint: string;
+}
+
 export type CollaborationTaskType = 'interface_impact_analysis';
 export type CollaborationTaskStatus =
   | 'draft'
