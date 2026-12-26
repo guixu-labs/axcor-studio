@@ -512,6 +512,7 @@ export function AgentSidebar({
       </div>
       {collaborationOpen && (
         <CollaborationPanel
+          key={JSON.stringify([workspace?.id, chat.workflow])}
           workspace={workspace}
           workflow={chat.workflow}
           english={english}

@@ -242,7 +242,7 @@ const collaboration: CollaborationBridge = {
   create: input => ipcRenderer.invoke('collaboration:create', input),
   list: () => ipcRenderer.invoke('collaboration:list'),
   get: taskId => ipcRenderer.invoke('collaboration:get', taskId),
-  approveAndSend: (taskId, config) => ipcRenderer.invoke('collaboration:approve-and-send', taskId, config),
+  approveAndSend: (taskId, token) => ipcRenderer.invoke('collaboration:approve-and-send', taskId, token),
   cancel: taskId => ipcRenderer.invoke('collaboration:cancel', taskId),
   captureSnapshot: taskId => ipcRenderer.invoke('collaboration:capture-snapshot', taskId),
 };

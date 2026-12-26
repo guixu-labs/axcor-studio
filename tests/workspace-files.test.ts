@@ -60,6 +60,13 @@ test('discovers workflow candidates and creates files exclusively inside existin
   const root = path.join(scratch, 'workspace');
   t.after(() => fs.rm(scratch, { recursive: true, force: true }));
   await fs.mkdir(path.join(root, 'nested/.git'), { recursive: true });
+  await fs.mkdir(path.join(root, '.axcor/collaboration/tasks'), { recursive: true });
+  await fs.writeFile(path.join(root, '.axcor/collaboration/tasks/private.yaml'), 'saved snapshot');
+  await fs.writeFile(path.join(root, '.axcor/config.json'), '{}');
+  assert.deepEqual(
+    (await listWorkspaceDirectory(root, '.axcor')).map(node => node.name),
+    ['config.json'],
+  );
   for (const file of ['notes.md', 'run.py', 'nested/.git/index.yaml', 'ignored.yml.bak']) {
     await fs.writeFile(path.join(root, file), '');
   }

@@ -41,6 +41,9 @@
   padding: 10px 12px 10px var(--agent-pad);
 }
 .collaboration-panel {
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1 1 auto;
   margin: 0 12px 12px var(--agent-pad);
   padding: 12px;
   border: 1px solid var(--line);
@@ -67,6 +70,15 @@
   background: var(--bg);
   border: 1px solid var(--control-border);
   border-radius: 5px;
+}
+.collaboration-panel .collaboration-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.collaboration-panel .collaboration-option input {
+  width: auto;
+  accent-color: var(--accent);
 }
 .collaboration-panel textarea {
   resize: vertical;
@@ -106,6 +118,16 @@
 .collaboration-conclusions small {
   color: var(--muted);
 }
+.collaboration-snapshot-summary pre {
+  max-height: 132px;
+  white-space: pre-wrap;
+  overflow: auto;
+}
+.collaboration-snapshot-summary summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.collaboration-recipient,
 .collaboration-snapshot-summary {
   padding: 7px;
   border-radius: 5px;
@@ -116,12 +138,6 @@
   margin: 4px 0 0;
   padding-left: 18px;
   font-size: 0.8125rem;
-}
-.collaboration-error {
-  margin: 9px 0 0;
-  color: var(--danger, #d55);
-  font-size: 0.8125rem;
-  overflow-wrap: anywhere;
 }
 .agent-sidebar .agent-target {
   anchor-name: --agent-target;

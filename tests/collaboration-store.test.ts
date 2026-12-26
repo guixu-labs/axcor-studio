@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, symlink } from 'node:fs/promises';
+import { mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { CollaborationTaskStore } from '../src/collaboration/taskStore';
@@ -9,6 +9,7 @@ test('collaboration task store persists tasks, events, and controlled snapshots'
   const root = await temporaryWorkspace();
   t.after(() => rm(root, { recursive: true, force: true }));
   const store = new CollaborationTaskStore(root);
+  assert.equal(store.directory, path.join(await realpath(root), '.axcor', 'collaboration'));
   const task = await store.create(input(root));
   assert.equal(task.status, 'awaiting_approval');
   assert.equal((await store.list()).length, 1);
@@ -37,5 +38,32 @@ test('collaboration task store persists tasks, events, and controlled snapshots'
   await assert.rejects(
     store.captureSnapshot(task.id, { ...task.snapshot!, paths: ['linked-src'] }),
     /symbolic links/,
+  );
+});
+
+test('snapshot rejects nested links, binary input, and a redirected storage directory', async t => {
+  const root = await temporaryWorkspace();
+  const outside = await temporaryWorkspace();
+  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  const store = new CollaborationTaskStore(root);
+  assert.deepEqual(await store.list(), []);
+  await symlink(outside, root + '/linked', 'junction');
+  await symlink(outside, root + '/.axcor', 'junction');
+  await assert.rejects(store.create(input(root)), /symbolic/);
+  await rm(root + '/.axcor');
+  const task = await store.create(input(root));
+  await assert.rejects(
+    store.captureSnapshot(task.id, { ...task.snapshot!, paths: ['linked/build.yaml'] }),
+    /symbolic/,
+  );
+  await writeFile(root + '/src/src.ts', Buffer.from([0, 127]));
+  await assert.rejects(store.captureSnapshot(task.id, task.snapshot!), /Binary/);
+  await mkdir(root + '/sub');
+  await writeFile(root + '/sub/build.yaml', 'name: local');
+  const snapshot = await store.captureSnapshot(task.id, { ...task.snapshot!, paths: ['sub/build.yaml'] });
+  assert.deepEqual(
+    snapshot.files.map(f => f.path),
+    ['sub/build.yaml'],
   );
 });

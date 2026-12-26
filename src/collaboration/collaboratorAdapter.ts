@@ -10,13 +10,14 @@ export interface CollaboratorAdapter {
   send(request: CollaboratorRequest, signal?: AbortSignal): Promise<CollaboratorResponse>;
 }
 
-function endpointFor(base: string): string {
+export function collaboratorEndpoint(base: string): string {
   const url = new URL(base);
-  if (url.protocol !== 'http:' && url.protocol !== 'https:')
-    throw new Error('Collaborator endpoint must use HTTP or HTTPS.');
-  if (url.username || url.password) throw new Error('Collaborator endpoint must not include credentials.');
-  url.pathname = url.pathname.replace(/\/$/, '') + '/v1/collaboration/tasks';
-  return url.toString();
+  const local = ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !(local && url.protocol === 'http:'))
+    throw new Error('Use HTTPS or a local HTTP collaborator endpoint.');
+  if (url.username || url.password || /[?#]/.test(url.href))
+    throw new Error('Collaborator endpoint must not include credentials, query or fragment.');
+  return url.href.replace(/\/$/, '');
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -55,7 +56,7 @@ export class HttpCollaboratorAdapter implements CollaboratorAdapter {
   private readonly timeoutMs: number;
 
   constructor(private readonly config: CollaboratorAgentConfig) {
-    this.endpoint = endpointFor(config.endpoint);
+    this.endpoint = collaboratorEndpoint(config.endpoint) + '/v1/collaboration/tasks';
     this.timeoutMs = Math.max(1000, Math.min(config.timeoutMs ?? 30_000, 5 * 60_000));
   }
 
@@ -66,6 +67,7 @@ export class HttpCollaboratorAdapter implements CollaboratorAdapter {
     try {
       response = await fetch(this.endpoint, {
         method: 'POST',
+        redirect: 'error',
         headers: { accept: 'application/json', 'content-type': 'application/json' },
         body: JSON.stringify(request),
         signal: combined,

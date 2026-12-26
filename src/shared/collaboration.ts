@@ -59,7 +59,7 @@ export interface CollaborationTask {
   question: string;
   deliverables: string[];
   requester: { principalId: string; agentId: string };
-  collaborator: { principalId: string; agentId: string; configId: string };
+  collaborator: { principalId: string; agentId: string; configId: string; endpoint?: string };
   source: CollaborationSource;
   scope: CollaborationScope;
   snapshot?: ControlledSnapshotPolicy;
@@ -132,7 +132,10 @@ export interface CollaborationTaskInput {
 
 export interface CollaboratorRequest {
   protocolVersion: number;
-  task: CollaborationTask;
+  task: Pick<CollaborationTask, 'id' | 'type' | 'question' | 'deliverables' | 'scope' | 'requester'> & {
+    collaborator: Pick<CollaborationTask['collaborator'], 'agentId'>;
+    source: Pick<CollaborationSource, 'workflowId' | 'paths'>;
+  };
   snapshot?: EvidenceSnapshot;
 }
 
@@ -144,13 +147,28 @@ export interface CollaboratorResponse {
   error?: string;
 }
 
+export interface CollaborationDraft {
+  workspaceId: string;
+  workflow: string;
+  question: string;
+  agentId: string;
+  endpoint: string;
+  allowRead: boolean;
+}
+
+export interface CollaborationReview {
+  token: string;
+  task: CollaborationTask;
+  snapshot: EvidenceSnapshot;
+}
+
 export interface CollaborationBridge {
-  create(input: CollaborationTaskInput): Promise<CollaborationTask>;
+  create(input: CollaborationDraft): Promise<CollaborationTask>;
   list(): Promise<CollaborationTask[]>;
   get(taskId: string): Promise<CollaborationTask | undefined>;
-  approveAndSend(taskId: string, config: CollaboratorAgentConfig): Promise<CollaborationTask>;
+  approveAndSend(taskId: string, token: string): Promise<CollaborationTask>;
   cancel(taskId: string): Promise<CollaborationTask>;
-  captureSnapshot(taskId: string): Promise<EvidenceSnapshot>;
+  captureSnapshot(taskId: string): Promise<CollaborationReview>;
 }
 
 export function isCollaborationTaskStatus(value: unknown): value is CollaborationTaskStatus {
