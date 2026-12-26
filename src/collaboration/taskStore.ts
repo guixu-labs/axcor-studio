@@ -82,7 +82,8 @@ export class CollaborationTaskStore {
   private readonly tasksDirectory: string;
 
   constructor(private readonly workspaceRoot: string) {
-    this.workspaceRoot = realpathSync(workspaceRoot);
+    // Match fs.promises.realpath, including expansion of Windows 8.3 temporary paths.
+    this.workspaceRoot = realpathSync.native(workspaceRoot);
     this.directory = path.join(this.workspaceRoot, '.axcor', 'collaboration');
     this.tasksDirectory = path.join(this.directory, 'tasks');
   }

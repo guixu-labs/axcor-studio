@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { CollaborationTaskStore } from '../src/collaboration/taskStore';
@@ -9,6 +9,7 @@ test('collaboration task store persists tasks, events, and controlled snapshots'
   const root = await temporaryWorkspace();
   t.after(() => rm(root, { recursive: true, force: true }));
   const store = new CollaborationTaskStore(root);
+  assert.equal(store.directory, path.join(await realpath(root), '.axcor', 'collaboration'));
   const task = await store.create(input(root));
   assert.equal(task.status, 'awaiting_approval');
   assert.equal((await store.list()).length, 1);
