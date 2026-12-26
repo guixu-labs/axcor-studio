@@ -83,11 +83,13 @@ test('scope and recipient are constrained by the host and changed tasks need a f
   await assert.rejects(service.approveAndSend(task.id, review.token), /changed/);
   const updated = await service.captureSnapshot(task.id);
   assert.equal(updated.task.collaborator.endpoint, 'https://other.invalid');
+  await assert.rejects(service.approveAndSend(task.id, updated.token), /Pair a verified agent/);
+  const next = await service.captureSnapshot(task.id);
   await store.update(task.id, current => ({
     ...current,
     scope: { ...current.scope, tools: ['search', 'shell'] },
   }));
-  await assert.rejects(service.approveAndSend(task.id, updated.token), /changed/);
+  await assert.rejects(service.approveAndSend(task.id, next.token), /changed/);
   await assert.rejects(service.captureSnapshot(task.id), /Scope changed/);
 });
 

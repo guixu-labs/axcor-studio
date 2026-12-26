@@ -93,42 +93,46 @@ export class HttpCollaboratorAdapter implements CollaboratorAdapter {
       const detail = isObject(payload) && typeof payload.error === 'string' ? payload.error : response.statusText;
       throw new Error('Collaborator returned HTTP ' + response.status + ': ' + detail);
     }
-    if (!isObject(payload) || payload.protocolVersion !== request.protocolVersion) {
-      throw new Error('Collaborator returned an unsupported protocol version.');
-    }
-    if (
-      typeof payload.status !== 'string' ||
-      !['completed', 'waiting_human', 'blocked', 'failed'].includes(payload.status)
-    ) {
-      throw new Error('Collaborator returned an invalid task status.');
-    }
-    if (
-      !Array.isArray(payload.conclusions) ||
-      !payload.conclusions.every(isConclusion) ||
-      !Array.isArray(payload.evidence) ||
-      !payload.evidence.every(isEvidence)
-    ) {
-      throw new Error('Collaborator response is missing conclusions or evidence.');
-    }
-    const evidenceIds = new Set(payload.evidence.map(item => item.id));
-    if (
-      evidenceIds.size !== payload.evidence.length ||
-      new Set(payload.conclusions.map(item => item.id)).size !== payload.conclusions.length ||
-      payload.conclusions.some(
-        item =>
-          item.sourceAgent !== request.task.collaborator.agentId ||
-          (item.type === 'fact' && !item.evidenceIds.length) ||
-          item.evidenceIds.some((id: string) => !evidenceIds.has(id)),
-      )
-    ) {
-      throw new Error('Collaborator identity or evidence references do not match the task.');
-    }
-    return {
-      protocolVersion: request.protocolVersion,
-      status: payload.status as CollaboratorResponse['status'],
-      conclusions: payload.conclusions as CollaboratorResponse['conclusions'],
-      evidence: payload.evidence as CollaboratorResponse['evidence'],
-      error: typeof payload.error === 'string' ? payload.error : undefined,
-    };
+    return parseResult(payload, request.protocolVersion, this.config.id);
   }
+}
+
+export function parseResult(payload: unknown, version: number, agentId: string): CollaboratorResponse {
+  if (!isObject(payload) || payload.protocolVersion !== version) {
+    throw new Error('Collaborator returned an unsupported protocol version.');
+  }
+  if (
+    typeof payload.status !== 'string' ||
+    !['completed', 'waiting_human', 'blocked', 'failed'].includes(payload.status)
+  ) {
+    throw new Error('Collaborator returned an invalid task status.');
+  }
+  if (
+    !Array.isArray(payload.conclusions) ||
+    !payload.conclusions.every(isConclusion) ||
+    !Array.isArray(payload.evidence) ||
+    !payload.evidence.every(isEvidence)
+  ) {
+    throw new Error('Collaborator response is missing conclusions or evidence.');
+  }
+  const evidenceIds = new Set(payload.evidence.map(item => item.id));
+  if (
+    evidenceIds.size !== payload.evidence.length ||
+    new Set(payload.conclusions.map(item => item.id)).size !== payload.conclusions.length ||
+    payload.conclusions.some(
+      item =>
+        item.sourceAgent !== agentId ||
+        (item.type === 'fact' && !item.evidenceIds.length) ||
+        item.evidenceIds.some((id: string) => !evidenceIds.has(id)),
+    )
+  ) {
+    throw new Error('Collaborator identity or evidence references do not match the task.');
+  }
+  return {
+    protocolVersion: version,
+    status: payload.status as CollaboratorResponse['status'],
+    conclusions: payload.conclusions as CollaboratorResponse['conclusions'],
+    evidence: payload.evidence as CollaboratorResponse['evidence'],
+    error: typeof payload.error === 'string' ? payload.error : undefined,
+  };
 }

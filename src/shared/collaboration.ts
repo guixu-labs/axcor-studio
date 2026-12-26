@@ -1,4 +1,4 @@
-export const COLLABORATION_PROTOCOL_VERSION = 1;
+export const COLLABORATION_PROTOCOL_VERSION = 2;
 
 export interface AgentIdentity {
   principalId: string;
@@ -11,6 +11,16 @@ export interface CollaborationPeer {
   requester: AgentIdentity;
   collaborator: AgentIdentity;
   endpoint: string;
+}
+
+type Participant = Pick<AgentIdentity, 'principalId' | 'agentId'> & Partial<AgentIdentity>;
+
+export interface TaskDelivery {
+  revision: number;
+  receipt: string;
+  manifestHash: string;
+  expiresAt: string;
+  cancelling: boolean;
 }
 
 export type CollaborationTaskType = 'interface_impact_analysis';
@@ -71,8 +81,9 @@ export interface CollaborationTask {
   title: string;
   question: string;
   deliverables: string[];
-  requester: { principalId: string; agentId: string };
-  collaborator: { principalId: string; agentId: string; configId: string; endpoint?: string };
+  requester: Participant;
+  collaborator: Participant & { configId: string; endpoint?: string };
+  delivery?: TaskDelivery;
   source: CollaborationSource;
   scope: CollaborationScope;
   snapshot?: ControlledSnapshotPolicy;
@@ -162,6 +173,7 @@ export interface CollaboratorResponse {
 
 export interface CollaborationDraft {
   workspaceId: string;
+  peerId?: string;
   workflow: string;
   question: string;
   agentId: string;
