@@ -31,13 +31,20 @@ export async function workbenchPage(app: ElectronApplication, chooseLocal = true
   await expect
     .poll(
       async () => {
+        // Avoid a main-process inspector call while Electron is creating the new window and closing the chooser.
+        const pages = app.windows().filter(candidate => !candidate.isClosed());
+        if (
+          !pages.length ||
+          pages.some(candidate => !candidate.url() || new URL(candidate.url()).searchParams.has('startup'))
+        )
+          return false;
         const url = await app.evaluate(({ BrowserWindow }) => {
           const windows = BrowserWindow.getAllWindows();
           if (windows.length !== 1 || !windows[0].isVisible()) return undefined;
           const current = windows[0].webContents.getURL();
           return new URL(current).searchParams.has('startup') ? undefined : current;
         });
-        page = url ? app.windows().find(candidate => !candidate.isClosed() && candidate.url() === url) : undefined;
+        page = url ? pages.find(candidate => !candidate.isClosed() && candidate.url() === url) : undefined;
         return Boolean(page);
       },
       { timeout: 10_000 },
