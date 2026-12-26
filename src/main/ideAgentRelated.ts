@@ -72,7 +72,7 @@ export function relatedFiles(workflow: string, graph: Record<string, unknown>, n
 }
 
 const maxBytes = 256 * 1024;
-async function localText(root: string, file: string) {
+export async function localText(root: string, file: string) {
   const target = path.join(await realpath(root), file);
   if ((await realpath(target)) !== target) throw Error();
   const original = await lstat(target);

@@ -32,6 +32,7 @@ async function readDirectory(realRoot: string, directory: string): Promise<Works
     .filter(
       entry =>
         (entry.isDirectory() || entry.isFile()) &&
+        (ignoreCase ? (prefix + entry.name).toLowerCase() : prefix + entry.name) !== '.axcor/collaboration' &&
         !excludedNames.has(ignoreCase ? entry.name.toLowerCase() : entry.name),
     )
     .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))

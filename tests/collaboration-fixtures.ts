@@ -31,8 +31,18 @@ export async function temporaryWorkspace(): Promise<string> {
   const root = await mkdtemp(path.join(tmpdir(), 'axcor-collaboration-'));
   await mkdir(path.join(root, 'src'));
   await writeFile(path.join(root, 'src', 'src.ts'), 'const apiKey = "do-not-share";\nexport const value = 1;\n');
+  await writeFile(path.join(root, 'build.yaml'), 'name: original\napi_key: do-not-share\n');
   await writeFile(path.join(root, '.env'), 'PASSWORD=do-not-share\n');
   return root;
 }
 
 export { rm };
+
+export const draft = (root: string) => ({
+  workspaceId: 'local:' + root,
+  workflow: 'build.yaml',
+  question: 'Which callers use submitTask?',
+  endpoint: 'http://127.0.0.1:8710',
+  agentId: 'agent-b',
+  allowRead: false,
+});

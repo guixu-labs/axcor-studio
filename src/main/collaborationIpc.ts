@@ -1,5 +1,5 @@
 import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
-import type { CollaborationBridge, CollaborationTaskInput, CollaboratorAgentConfig } from '../shared/collaboration';
+import type { CollaborationBridge, CollaborationDraft } from '../shared/collaboration';
 import type { Workspace } from '../shared/workspace';
 import { CollaborationService } from '../collaboration/collaborationService';
 import { CollaborationTaskStore } from '../collaboration/taskStore';
@@ -8,7 +8,7 @@ export function registerCollaboration(
   sender: () => WebContents | undefined,
   workspace: () => Workspace | undefined,
 ): void {
-  let activeRoot: string | undefined;
+  let activeWorkspaceId: string | undefined;
   let service: CollaborationService | undefined;
 
   const authorize = (event: IpcMainInvokeEvent): void => {
@@ -18,9 +18,9 @@ export function registerCollaboration(
   const currentService = (): CollaborationService => {
     const target = workspace();
     if (!target || target.kind !== 'local') throw new Error('Collaboration currently requires a local workspace.');
-    if (target.root !== activeRoot || !service) {
-      activeRoot = target.root;
-      service = new CollaborationService(new CollaborationTaskStore(target.root));
+    if (target.id !== activeWorkspaceId || !service) {
+      activeWorkspaceId = target.id;
+      service = new CollaborationService(new CollaborationTaskStore(target.root), target.id);
     }
     return service;
   };
@@ -33,18 +33,15 @@ export function registerCollaboration(
     authorize(event);
     return currentService().get(taskId);
   });
-  ipcMain.handle('collaboration:create', async (event, input: CollaborationTaskInput) => {
+  ipcMain.handle('collaboration:create', async (event, input: CollaborationDraft) => {
     authorize(event);
-    const current = workspace();
-    if (!current || current.kind !== 'local' || input?.source?.workspaceId !== current.id)
-      throw new Error('Collaboration task workspace does not match the active workspace.');
     return currentService().create(input);
   });
   ipcMain.handle(
     'collaboration:approve-and-send',
-    (event, taskId: string, config: CollaboratorAgentConfig): ReturnType<CollaborationBridge['approveAndSend']> => {
+    (event, taskId: string, token: string): ReturnType<CollaborationBridge['approveAndSend']> => {
       authorize(event);
-      return currentService().approveAndSend(taskId, config);
+      return currentService().approveAndSend(taskId, token);
     },
   );
   ipcMain.handle('collaboration:cancel', (event, taskId: string): ReturnType<CollaborationBridge['cancel']> => {
