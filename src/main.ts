@@ -122,8 +122,9 @@ function createSplash(localRoot?: string): void {
   });
   window.on('closed', () => {
     clearTimeout(timeout);
+    if (splashWindow !== window) return;
     splashWindow = undefined;
-    if (!quitting && !workbenchWindow?.isVisible()) app.quit();
+    if (!quitting) app.quit();
   });
   void loadRenderer(window, 'startup').catch(failStartup);
 }
@@ -301,7 +302,8 @@ app.whenReady().then(() => {
   });
   ipcMain.on('startup:workbench-loaded', ({ sender }, error?: string) => {
     const window = workbenchWindow;
-    if (quitting || !window || sender !== window.webContents || !splashWindow) return;
+    const splash = splashWindow;
+    if (quitting || !window || sender !== window.webContents || !splash) return;
     if (error) {
       showWorkbenchFailure(window, error);
       return;
@@ -309,7 +311,9 @@ app.whenReady().then(() => {
     attachInsightViewTo(window);
     window.show();
     if (workspaces.workspace) rememberWorkspace(workspaces.workspace);
-    splashWindow.destroy();
+    // Native visibility can lag behind show(). Mark the handoff before firing the splash's closed event.
+    splashWindow = undefined;
+    splash.destroy();
   });
   workspaces.register(sender => sender === workbenchWindow?.webContents, isRemoteChooser);
   const { evidence, scoreOptimization } = registerExecutionBackendIpc(
