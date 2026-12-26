@@ -155,14 +155,23 @@ def analyze(payload):
     question = task["question"]
     if not isinstance(question, str) or len(question) > 4000:
         return result("blocked", "协作问题最多包含 4000 个字符。")
+    return analyze_symbol(query_symbol(question), "read" in scope["tools"], agent, project)
+
+
+def query_symbol(question):
     names = set(re.findall(r"`(" + IDENTIFIER + r")`", question))
     if not names:
         names = set(re.findall(r"(?<![\w.])(" + IDENTIFIER + r")\s*\(", question, re.ASCII))
     if len(names) != 1 or len(next(iter(names))) > 128:
+        return None
+    return names.pop()
+
+
+def analyze_symbol(symbol, read, agent, project):
+    if not symbol:
         return result("blocked", "请在问题中明确一个 Python 接口名，例如 submit_task()。")
-    symbol = names.pop()
     now = datetime.now(timezone.utc).isoformat()
-    can_read = "read" in scope["tools"] and os.getenv("COLLABORATOR_ALLOW_READ") == "1"
+    can_read = read and os.getenv("COLLABORATOR_ALLOW_READ") == "1"
     hits, truncated = find_calls(symbol, can_read, project, now)
     if not hits:
         return result("blocked", f"授权文件中未找到 {symbol} 的直接调用。请核对接口名和检索范围。")
@@ -214,6 +223,15 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     host = os.getenv("COLLABORATOR_BIND", "127.0.0.1")
     port = int(os.getenv("COLLABORATOR_AGENT_PORT", "8710"))
+    if "AXCOR_COLLABORATION_HOME" in os.environ or "AXCOR_COLLABORATION_STATE" in os.environ:
+        import sys
+        # -I deliberately excludes the working directory. Only import adjacent trusted modules.
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from collaboration_server import serve
+        serve(host, port)
+        sys.exit(0)
+    if host not in ("127.0.0.1", "localhost") and os.getenv("COLLABORATOR_LOCAL_DEMO") != "1":
+        raise ValueError("Configure a collaboration identity before listening outside loopback")
     with HTTPServer((host, port), Handler) as server:
         print(f"Listening on {server.server_port}", flush=True)
         server.serve_forever()
