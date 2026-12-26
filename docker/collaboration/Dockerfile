@@ -2,6 +2,7 @@ ARG BASE_IMAGE=registry.access.redhat.com/ubi9/python-312-minimal@sha256:cefb10a
 FROM ${BASE_IMAGE}
 WORKDIR /app
 COPY remote/collaboration_agent.py /app/collaboration_agent.py
+COPY remote/collaboration_identity.py remote/collaboration_server.py remote/collaboration_queue.py /app/
 USER 1001:1001
 ENV COLLABORATOR_BIND=0.0.0.0
 EXPOSE 8710

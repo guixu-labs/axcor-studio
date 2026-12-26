@@ -2,3 +2,6 @@
 !remote/
 remote/*
 !remote/collaboration_agent.py
+!remote/collaboration_identity.py
+!remote/collaboration_server.py
+!remote/collaboration_queue.py

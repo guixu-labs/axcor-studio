@@ -14,6 +14,7 @@ services:
     <<: *runtime
     environment:
       AGENT_ROLE: requester
+      COLLABORATOR_LOCAL_DEMO: '1'
     ports:
       - '127.0.0.1:${AXCOR_COLLABORATION_PORT:-8710}:8710'
     networks: [entry, agent-network]
@@ -23,6 +24,7 @@ services:
     <<: *runtime
     environment:
       COLLABORATOR_AGENT_ID: collaborator-agent
+      COLLABORATOR_LOCAL_DEMO: '1'
       COLLABORATOR_ALLOWED_REQUESTER: requester-agent
       COLLABORATOR_PROJECT_ID: checkout
       COLLABORATOR_PROJECT_ROOT: /project

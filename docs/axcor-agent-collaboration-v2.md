@@ -41,3 +41,35 @@ python3 -IB remote/collaboration_identity.py --home "$HOME/.axcor-bob" allow ali
 - 只向可信同事开放最小范围。授权针对整个指定项目文件白名单，不能把同一个身份目录或队列跨项目复用。私钥丢失时应通知已配对方立即撤销。
 
 认证使用 [Python TLS 客户端证书验证](https://docs.python.org/3/library/ssl.html#ssl.CERT_REQUIRED)和 [Node TLS 主机名校验](https://nodejs.org/api/tls.html#tlscheckserveridentityhostname-cert)，并额外核对联系人证书。部署时保留端到端双向 TLS，反向代理只能透传 TCP。
+
+## 在 Bob 的项目侧运行接收服务
+
+接收服务需要 macOS 或 Linux、Python 3.10+、SQLite 和可写的独立状态目录。以下示例使用仓库内的只读样例。换成实际项目时，逐个列出允许检索的文件，按需设置 `COLLABORATOR_ALLOW_READ=1`。Bob 的授权文件和服务配置都允许读取时，Alice 才能请求参数摘要。
+
+```sh
+AXCOR_COLLABORATION_HOME="$HOME/.axcor-bob" \
+AXCOR_COLLABORATION_STATE="$HOME/.axcor-bob-queue" \
+COLLABORATOR_BIND=0.0.0.0 COLLABORATOR_AGENT_PORT=8710 \
+COLLABORATOR_PROJECT_ID=checkout \
+COLLABORATOR_PROJECT_ROOT="$PWD/docker/collaboration/example" \
+COLLABORATOR_FILES='["src/checkout.py","tests/test_checkout.py"]' \
+python3 -IB remote/collaboration_agent.py
+```
+
+跨机器部署时，限制防火墙来源，在私有网络内提供直连服务。仅本机使用时把 `COLLABORATOR_BIND` 设为 `127.0.0.1`。设置身份或状态变量后，只提供 v2 双向 TLS 入口，配置缺失时启动失败。v1 的 `COLLABORATOR_LOCAL_DEMO=1` 只用于隔离的演示网络。
+
+## v2 任务资源
+
+一次授权对应一个固定任务 ID。以 `/v2/collaboration/tasks` 为根路径，使用 UTF-8 JSON，提交请求最多 64 KiB。采用 [HTTP 202 受理语义](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.3.3)和[异步状态查询](https://learn.microsoft.com/en-us/azure/architecture/patterns/asynchronous-request-reply)。
+
+| 操作                                      | 约定                                                                                                                                          |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /v2/collaboration/tasks`            | 首次写入返回 `202 queued`、相对 `Location` 和 `Retry-After: 2`。同一发送者、同一 ID 和相同请求字节返回 `200` 及当前状态。更换内容返回 `409`。 |
+| `GET /v2/collaboration/tasks/{taskId}`    | 查询自己的任务。未找到或属于其他身份时返回 `404`。                                                                                            |
+| `DELETE /v2/collaboration/tasks/{taskId}` | 将排队中或执行中的任务置为 `cancelled`。重复取消和已结束的任务都返回最终状态。已发出的模型调用可能继续执行，迟到的结果不会发布。              |
+
+请求由 `protocolVersion: 2`、`task` 和 `snapshot` 组成。`task` 只接受 ID、双方身份、接口影响分析类型、问题、交付物和工具范围。`snapshot` 只含 `manifestHash` 和 `expiresAt`。响应绑定双方身份、`taskId`、原始请求体的 SHA-256 `requestHash` 和单调递增的 `revision`。状态由 `queued` 进入 `running`，最终为 `completed`、`blocked`、`failed` 或 `cancelled`。完成后可读取结论和证据。可运行的请求示例见[协议集成测试](../tests/collaboration-server.test.ts)。
+
+- 身份未授权时 TLS 握手失败。身份声明、工具或可见范围不符返回 `403`，过期或有效期超过 14 天返回 `410`，队列已满返回 `429`。重复提交不会扩展授权期限。
+- 任务完整记录和受控快照仍在发起方工作区。接收端 SQLite 保留身份指纹、请求哈希、必要的检索参数、执行状态及结果，按快照到期时间清理。接收端不保存问题原文和发起方文件。过期清理最迟在下次队列维护时执行，空闲时每分钟检查一次。
+- 每个身份独占一个状态目录。一个工作线程按顺序处理，最多同时受理 64 个待办、保留 4096 条记录。重启恢复队列，被中断的分析最多自动重跑一次，可能产生第二次模型调用。每次执行和返回结果前都会核对授权。服务或密钥丢失时不要把旧队列直接交给其他身份。

@@ -25,7 +25,10 @@ export async function startProjectAgent(root: string, files: string[], config: R
     await closed;
   };
   try {
-    const [line] = await once(output, 'line', { signal: AbortSignal.timeout(7000) });
+    const [line] = await Promise.race([
+      once(output, 'line', { signal: AbortSignal.timeout(7000) }),
+      once(output, 'close').then(() => ['']),
+    ]);
     const match = /^Listening on (\d+)$/.exec(line);
     if (!match) throw Error('Project agent failed to start');
     return { endpoint: 'http://127.0.0.1:' + match[1], close };
