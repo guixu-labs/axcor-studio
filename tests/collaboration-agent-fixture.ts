@@ -1,19 +1,9 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
-import { setTimeout as delay } from 'node:timers/promises';
-
-// Report the Python stack without local values if a POSIX receiver stalls before readiness.
-const traceStartup = [
-  'import faulthandler, runpy, signal, sys',
-  'faulthandler.register(signal.SIGUSR1)',
-  'runpy.run_path(sys.argv[1], run_name="__main__")',
-].join('\n');
 
 export async function startProjectAgent(root: string, files: string[], config: Record<string, string> = {}) {
-  const diagnostic = process.platform !== 'win32';
-  const args = diagnostic ? ['-IB', '-c', traceStartup] : ['-IB'];
-  const child = spawn('python3', [...args, 'remote/collaboration_agent.py'], {
+  const child = spawn('python3', ['-IB', 'remote/collaboration_agent.py'], {
     env: {
       PATH: process.env.PATH,
       COLLABORATOR_AGENT_PORT: '0',
@@ -45,7 +35,6 @@ export async function startProjectAgent(root: string, files: string[], config: R
     if (!match) throw Error('Project agent failed to start');
     return { endpoint: 'http://127.0.0.1:' + match[1], close };
   } catch (error) {
-    if (diagnostic && startup.aborted && child.kill('SIGUSR1')) await delay(150);
     await close();
     if (startup.aborted && error instanceof Error && error.cause === startup.reason)
       throw new Error(`Project agent did not announce its listening port within ${startupTimeoutMs} ms`, {

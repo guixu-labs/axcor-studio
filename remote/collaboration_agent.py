@@ -9,6 +9,7 @@ import stat
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 from urllib.parse import urlsplit
 
 ROUTE = "/v1/collaboration/tasks"
@@ -188,6 +189,13 @@ def analyze_symbol(symbol, read, agent, project):
     return result("completed", conclusions=[fact, advice], evidence=hits)
 
 
+class ProjectHTTPServer(HTTPServer):
+    def server_bind(self):
+        # HTTPServer reverse-resolves even loopback addresses. Readiness only needs the bound socket.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 10
 
@@ -232,6 +240,6 @@ if __name__ == "__main__":
         sys.exit(0)
     if host not in ("127.0.0.1", "localhost") and os.getenv("COLLABORATOR_LOCAL_DEMO") != "1":
         raise ValueError("Configure a collaboration identity before listening outside loopback")
-    with HTTPServer((host, port), Handler) as server:
+    with ProjectHTTPServer((host, port), Handler) as server:
         print(f"Listening on {server.server_port}", flush=True)
         server.serve_forever()
