@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { isAgentWorkflow } from '../shared/ideAgent';
 import type {
   CollaborationDraft,
+  CollaborationPeer,
   CollaborationTask,
   CollaborationTaskInput,
   CollaboratorRequest,
@@ -10,7 +11,11 @@ import type {
 import { collaboratorEndpoint } from './collaboratorAdapter';
 
 // The renderer selects a workflow and a recipient. Only the host constructs the capability set.
-export function taskInput(draft: CollaborationDraft, workspaceId: string): CollaborationTaskInput {
+export function taskInput(
+  draft: CollaborationDraft,
+  workspaceId: string,
+  peer?: CollaborationPeer,
+): CollaborationTaskInput {
   const { workflow, agentId, allowRead } = draft;
   if (draft.workspaceId !== workspaceId) throw Error('Collaboration workspace changed.');
   if (
@@ -24,14 +29,18 @@ export function taskInput(draft: CollaborationDraft, workspaceId: string): Colla
     throw Error('Invalid collaboration agent or tools.');
   const question = draft.question.trim();
   if (!question || question.length > 4000) throw Error('Enter a question of up to 4000 characters.');
-  const endpoint = collaboratorEndpoint(draft.endpoint);
+  if (peer && (peer.collaborator.agentId !== agentId || peer.endpoint !== draft.endpoint))
+    throw Error('Contact changed. Select the paired agent again.');
+  const endpoint = peer?.endpoint ?? collaboratorEndpoint(draft.endpoint);
   return {
     type: 'interface_impact_analysis',
     title: question.slice(0, 120),
     question,
     deliverables: ['affected_call_sites', 'compatibility_tests'],
-    requester: { principalId: 'local-user', agentId: 'requester-agent' },
-    collaborator: { principalId: 'remote-user', agentId, configId: agentId, endpoint },
+    requester: peer?.requester ?? { principalId: 'local-user', agentId: 'requester-agent' },
+    collaborator: peer
+      ? { ...peer.collaborator, configId: peer.collaborator.fingerprint, endpoint }
+      : { principalId: 'remote-user', agentId, configId: agentId, endpoint },
     source: { workspaceId, workflowId: workflow, paths: [workflow] },
     scope: {
       dataClasses: ['source'],
@@ -50,7 +59,7 @@ export function taskInput(draft: CollaborationDraft, workspaceId: string): Colla
   };
 }
 
-export function checkScope(task: CollaborationTask, workspaceId: string) {
+export function checkScope(task: CollaborationTask, workspaceId: string, peer?: CollaborationPeer) {
   const { source, question, collaborator, scope } = task;
   const { agentId, endpoint } = collaborator;
   if (!endpoint || !source.workflowId) throw Error('Missing saved recipient or workflow. Create a new task.');
@@ -64,12 +73,12 @@ export function checkScope(task: CollaborationTask, workspaceId: string) {
       allowRead: scope.tools.includes('read'),
     },
     workspaceId,
+    peer,
   );
   for (const key of Object.keys(input) as (keyof CollaborationTaskInput)[]) {
     if (!isDeepStrictEqual(input[key], task[key])) throw Error('Scope changed. Create and review a new task.');
   }
-  if (task.protocolVersion !== 1 || task.status !== 'awaiting_approval')
-    throw Error('Collaboration task is no longer awaiting approval.');
+  if (task.protocolVersion !== (peer ? 2 : 1)) throw Error('Collaboration protocol changed. Create a new task.');
   return { id: agentId, name: agentId, endpoint, timeoutMs: 60_000 };
 }
 

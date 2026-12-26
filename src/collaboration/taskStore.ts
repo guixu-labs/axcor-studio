@@ -5,6 +5,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { localText } from '../main/ideAgentRelated';
 import { display } from '../main/ideAgentDisplay';
+import { COLLABORATION_PROTOCOL_VERSION } from '../shared/collaboration';
 import type {
   CollaborationTask,
   CollaborationTaskEvent,
@@ -81,7 +82,7 @@ export class CollaborationTaskStore {
   readonly directory: string;
   private readonly tasksDirectory: string;
 
-  constructor(private readonly workspaceRoot: string) {
+  constructor(readonly workspaceRoot: string) {
     // Match fs.promises.realpath, including expansion of Windows 8.3 temporary paths.
     this.workspaceRoot = realpathSync.native(workspaceRoot);
     this.directory = path.join(this.workspaceRoot, '.axcor', 'collaboration');
@@ -105,7 +106,7 @@ export class CollaborationTaskStore {
     const task: CollaborationTask = {
       ...input,
       id: 'collab_' + randomUUID(),
-      protocolVersion: 1,
+      protocolVersion: input.collaborator.fingerprint ? COLLABORATION_PROTOCOL_VERSION : 1,
       status: 'awaiting_approval',
       conclusions: [],
       evidence: [],

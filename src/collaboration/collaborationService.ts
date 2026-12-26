@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { checkScope, requestFor, taskInput } from './approval';
+import { prepareDelivery, synchronize } from './asyncDelivery';
+import { PeerDirectory } from './peerDirectory';
 import type {
   CollaborationTask,
   CollaborationDraft,
@@ -27,29 +29,74 @@ function snapshotEvidence(snapshot: EvidenceSnapshot) {
 
 export class CollaborationService {
   private pending?: CollaborationReview;
+  private readonly operations = new Map<string, Promise<unknown>>();
   constructor(
     private readonly store: CollaborationTaskStore,
     private readonly workspaceId: string,
     private readonly createAdapter: (config: CollaboratorAgentConfig) => CollaboratorAdapter = config =>
       new HttpCollaboratorAdapter(config),
+    private readonly peers = new PeerDirectory(store.workspaceRoot),
   ) {}
 
+  async contacts() {
+    return { configured: this.peers.configured, peers: await this.peers.list() };
+  }
+
+  private async connection(pin?: string) {
+    if (pin !== undefined) return this.peers.connect(pin);
+    if (this.peers.configured) throw Error('Select a paired agent. Unauthenticated dispatch is disabled.');
+  }
+
+  private async exclusive<T>(taskId: string, run: () => Promise<T>) {
+    const operation = (this.operations.get(taskId) ?? Promise.resolve()).then(run, run);
+    this.operations.set(taskId, operation);
+    try {
+      return await operation;
+    } finally {
+      if (this.operations.get(taskId) === operation) this.operations.delete(taskId);
+    }
+  }
+
   async create(draft: CollaborationDraft): Promise<CollaborationTask> {
-    return this.store.create(taskInput(draft, this.workspaceId));
+    const connection = await this.connection(draft.peerId);
+    const input = taskInput(draft, this.workspaceId, connection?.peer);
+    if (!connection) this.requireLoopback(input.collaborator.endpoint!);
+    return this.store.create(input);
   }
 
-  list(): Promise<CollaborationTask[]> {
-    return this.store.list();
+  private requireLoopback(endpoint: string) {
+    if (!['127.0.0.1', '[::1]', 'localhost'].includes(new URL(endpoint).hostname))
+      throw Error('Pair a verified agent before sending outside the local demo.');
   }
 
-  get(taskId: string): Promise<CollaborationTask | undefined> {
-    return this.store.get(taskId);
+  async list(): Promise<CollaborationTask[]> {
+    const owner = await this.peers.localId();
+    return (await this.store.list()).filter(
+      task => task.protocolVersion === 1 || (owner && task.requester.fingerprint === owner),
+    );
+  }
+
+  async get(taskId: string): Promise<CollaborationTask | undefined> {
+    const task = await this.store.get(taskId);
+    if (
+      task &&
+      task.protocolVersion !== 1 &&
+      (!task.requester.fingerprint || task.requester.fingerprint !== (await this.peers.localId()))
+    )
+      return;
+    return task;
   }
 
   async captureSnapshot(taskId: string): Promise<CollaborationReview> {
+    return this.exclusive(taskId, () => this.review(taskId));
+  }
+
+  private async review(taskId: string) {
     this.pending = undefined;
     let task = await this.requireTask(taskId);
-    checkScope(task, this.workspaceId);
+    if (task.status !== 'awaiting_approval') throw Error('Collaboration task is no longer awaiting approval.');
+    const connection = await this.connection(task.collaborator.fingerprint);
+    checkScope(task, this.workspaceId, connection?.peer);
     if (!task.snapshotId) {
       const snapshot = await this.store.captureSnapshot(taskId, task.snapshot!);
       task = await this.store.update(taskId, current => ({
@@ -57,7 +104,8 @@ export class CollaborationService {
         evidence: [...current.evidence, snapshotEvidence(snapshot)],
       }));
     }
-    checkScope(task, this.workspaceId);
+    checkScope(task, this.workspaceId, connection?.peer);
+    if (task.status !== 'awaiting_approval') throw Error('Collaboration task is no longer awaiting approval.');
     const snapshot = await this.store.readSnapshot(task);
     this.pending = { task, snapshot, token: randomUUID() };
     return structuredClone(this.pending);
@@ -69,12 +117,21 @@ export class CollaborationService {
       throw Error('Review this task before sending.');
     // Consume before any asynchronous work, including a second click or a concurrent IPC call.
     this.pending = undefined;
-    const config = checkScope(review.task, this.workspaceId);
+    return this.exclusive(taskId, () => this.sendApproved(review));
+  }
+
+  private async sendApproved(review: CollaborationReview) {
+    const taskId = review.task.id;
+    const connection = await this.connection(review.task.collaborator.fingerprint);
+    const config = checkScope(review.task, this.workspaceId, connection?.peer);
     const snapshot = await this.store.readSnapshot(review.task);
     if (!isDeepStrictEqual(snapshot, review.snapshot)) throw Error('Snapshot changed. Review again.');
     let task = await this.store.update(taskId, current => {
       if (!isDeepStrictEqual(current, review.task)) throw Error('Task changed. Review again.');
-      return { ...current, status: 'queued' };
+      if (!connection) this.requireLoopback(config.endpoint);
+      const queued: CollaborationTask = { ...current, status: 'queued' };
+      if (connection) queued.delivery = prepareDelivery(queued, snapshot, connection);
+      return queued;
     });
     await this.store.appendEvent(taskId, 'task.approved', task.requester.agentId, {
       collaboratorAgent: config.id,
@@ -82,7 +139,9 @@ export class CollaborationService {
       scope: task.scope,
       snapshotId: snapshot.id,
       manifestHash: snapshot.manifestHash,
+      peer: connection?.peer.collaborator.fingerprint,
     });
+    if (connection) return synchronize(this.store, task, connection, 'send');
     task = await this.store.update(taskId, current => ({ ...current, status: 'running' }));
     await this.store.appendEvent(taskId, 'task.sent', task.requester.agentId, { endpoint: config.endpoint });
     const request = requestFor(review.task, review.snapshot);
@@ -111,15 +170,28 @@ export class CollaborationService {
 
   async cancel(taskId: string): Promise<CollaborationTask> {
     if (this.pending?.task.id === taskId) this.pending = undefined;
+    return this.exclusive(taskId, () => this.applyAction(taskId, 'cancel'));
+  }
+
+  async refresh(taskId: string): Promise<CollaborationTask> {
+    return this.exclusive(taskId, () => this.applyAction(taskId, 'refresh'));
+  }
+
+  private async applyAction(taskId: string, action: 'refresh' | 'cancel'): Promise<CollaborationTask> {
     const task = await this.requireTask(taskId);
-    if (['completed', 'failed', 'cancelled'].includes(task.status)) return task;
+    if (task.protocolVersion === 2 && ['queued', 'running'].includes(task.status)) {
+      const connection = await this.peers.connect(task.collaborator.configId);
+      checkScope(task, this.workspaceId, connection.peer);
+      return synchronize(this.store, task, connection, action);
+    }
+    if (action === 'refresh' || task.status !== 'awaiting_approval') return task;
     const updated = await this.store.update(taskId, current => ({ ...current, status: 'cancelled' }));
     await this.store.appendEvent(taskId, 'task.cancelled', task.requester.agentId);
     return updated;
   }
 
   private async requireTask(taskId: string): Promise<CollaborationTask> {
-    const task = await this.store.get(taskId);
+    const task = await this.get(taskId);
     if (!task) throw new Error('Collaboration task not found: ' + taskId);
     return task;
   }
