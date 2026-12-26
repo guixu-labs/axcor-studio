@@ -39,13 +39,14 @@ test('writes an explicit host without replacing existing config bytes or symlink
   const original = '# Keep this comment\nUser fallback\nHost *\n  Port 22\n';
   await fs.mkdir(sshDir);
   await fs.writeFile(target, original, { mode: 0o600 });
+  const originalMode = (await fs.stat(target)).mode & 0o777;
   await fs.symlink(target, config);
   assert.equal(await saveSshHost({ alias: 'lab', destination: 'ubuntu@lab.example', port: 2200 }, home), 'lab');
   assert.equal(await fs.readlink(config), target);
   const updated = await fs.readFile(target, 'utf8');
   assert.ok(updated.startsWith('Host lab\n  HostName lab.example\n  User ubuntu\n  Port 2200\n'));
   assert.ok(updated.endsWith(original));
-  assert.equal((await fs.stat(target)).mode & 0o777, 0o600);
+  assert.equal((await fs.stat(target)).mode & 0o777, originalMode);
   assert.deepEqual(await listSshHosts(home), ['lab']);
 
   if (spawnSync('ssh', ['-V']).status === 0) {
@@ -72,5 +73,9 @@ test('creates a private SSH config and validates manual destinations', async t =
   assert.deepEqual(splitSshDestination('ubuntu@[2001:db8::1]'), { hostname: '2001:db8::1', user: 'ubuntu' });
   await saveSshHost({ alias: 'test', destination: 'host' }, home);
   assert.equal(await fs.readFile(config, 'utf8'), 'Host test\n  HostName host\n\n');
-  assert.equal((await fs.stat(config)).mode & 0o777, 0o600);
+  const metadata = await fs.stat(config);
+  assert.ok(metadata.isFile());
+  // Windows exposes only the read-only flag through Node's POSIX mode API.
+  if (process.platform === 'win32') await fs.access(config, fs.constants.R_OK | fs.constants.W_OK);
+  else assert.equal(metadata.mode & 0o777, 0o600);
 });

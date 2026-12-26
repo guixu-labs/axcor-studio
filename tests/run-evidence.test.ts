@@ -16,6 +16,7 @@ function git(cwd: string, ...args: string[]): string {
 
 function commitFixture(source: string): string {
   git(source, 'init', '-q');
+  git(source, 'config', 'core.autocrlf', 'false');
   git(source, 'config', 'user.name', 'Fixture');
   git(source, 'config', 'user.email', 'fixture@example.test');
   git(source, 'add', '.');
