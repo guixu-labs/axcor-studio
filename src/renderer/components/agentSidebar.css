@@ -123,6 +123,14 @@
   white-space: pre-wrap;
   overflow: auto;
 }
+.collaboration-evidence details {
+  border-top: 1px solid var(--line);
+  padding: 6px 0;
+}
+.collaboration-evidence small {
+  color: var(--muted);
+}
+.collaboration-evidence summary,
 .collaboration-snapshot-summary summary {
   cursor: pointer;
   color: var(--accent);

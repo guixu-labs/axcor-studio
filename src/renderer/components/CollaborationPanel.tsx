@@ -15,6 +15,7 @@ export function CollaborationPanel({ workspace, workflow, english, onClose }: Co
   const [task, setTask] = useState<CollaborationTask>();
   const [review, setReview] = useState<CollaborationReview>();
   const snapshot = review?.snapshot;
+  const locations = task?.evidence.filter(item => item.sourceKind === 'file' && item.locator) ?? [];
   const [agentId, setAgentId] = useState('collaborator-agent');
   const [allowRead, setAllowRead] = useState(false);
   const local = workspace?.kind === 'local';
@@ -79,7 +80,8 @@ export function CollaborationPanel({ workspace, workflow, english, onClose }: Co
     setReview(undefined);
     try {
       const updated = await window.collaboration.approveAndSend(task.id, review.token);
-      if (updated.status === 'failed') report(updated.error || (english ? 'Task failed.' : '协作失败。'));
+      if (updated.error || updated.status === 'failed')
+        report(updated.error || (english ? 'Task failed.' : '协作失败。'));
       setTask(updated);
       setTasks(previous => previous.map(item => (item.id === updated.id ? updated : item)));
     } catch (reason) {
@@ -107,6 +109,7 @@ export function CollaborationPanel({ workspace, workflow, english, onClose }: Co
             {english ? 'Question' : '问题'}
             <textarea
               value={question}
+              placeholder={english ? 'Who calls submit_task()?' : '修改 submit_task() 会影响哪些调用方？'}
               onChange={event => setQuestion(event.target.value)}
               maxLength={4000}
               rows={3}
@@ -216,10 +219,35 @@ export function CollaborationPanel({ workspace, workflow, english, onClose }: Co
             <ul className="collaboration-conclusions">
               {task.conclusions.map(conclusion => (
                 <li key={conclusion.id}>
-                  <small>{conclusion.type}</small> {conclusion.statement}
+                  <small>
+                    {!english && conclusion.type === 'fact'
+                      ? '检索结果'
+                      : !english && conclusion.type === 'recommendation'
+                        ? '建议'
+                        : conclusion.type}
+                  </small>{' '}
+                  {conclusion.statement}
                 </li>
               ))}
             </ul>
+          )}
+          {locations.length > 0 && (
+            <section className="collaboration-evidence" aria-label={english ? 'Call sites' : '调用位置'}>
+              <strong>
+                {english ? 'Call sites' : '调用位置'} · {locations.length}
+              </strong>
+              {locations.map(item => (
+                <details key={item.id}>
+                  <summary>
+                    <code>{item.locator}</code>
+                  </summary>
+                  <div>{item.summary}</div>
+                  <small>
+                    {item.projectId} · {item.versionRef}
+                  </small>
+                </details>
+              ))}
+            </section>
           )}
           <button
             className="secondary-button"
