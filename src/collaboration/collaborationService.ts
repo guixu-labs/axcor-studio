@@ -95,7 +95,7 @@ export class CollaborationService {
         evidence: [...current.evidence, ...response.evidence],
         error: response.error,
       }));
-      await this.store.appendEvent(taskId, 'task.completed', task.requester.agentId, {
+      await this.store.appendEvent(taskId, 'task.' + response.status, config.id, {
         status: response.status,
         conclusions: response.conclusions.length,
         evidence: response.evidence.length,

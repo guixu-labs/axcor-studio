@@ -1,0 +1,4 @@
+*
+!remote/
+remote/*
+!remote/collaboration_agent.py

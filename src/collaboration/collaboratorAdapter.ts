@@ -28,7 +28,8 @@ function isConclusion(value: unknown): value is CollaborationConclusion {
   if (!isObject(value)) return false;
   return (
     typeof value.id === 'string' &&
-    ['fact', 'inference', 'recommendation', 'conflict', 'pending_human', 'blocked'].includes(String(value.type)) &&
+    typeof value.type === 'string' &&
+    ['fact', 'inference', 'recommendation', 'conflict', 'pending_human', 'blocked'].includes(value.type) &&
     typeof value.statement === 'string' &&
     typeof value.sourceAgent === 'string' &&
     Array.isArray(value.evidenceIds) &&
@@ -41,11 +42,15 @@ function isEvidence(value: unknown): value is EvidenceRef {
   if (!isObject(value)) return false;
   return (
     typeof value.id === 'string' &&
+    typeof value.sourceKind === 'string' &&
     ['file', 'commit', 'workflow_version', 'run', 'test', 'issue', 'review', 'adr', 'snapshot'].includes(
-      String(value.sourceKind),
+      value.sourceKind,
     ) &&
     typeof value.sourceId === 'string' &&
     typeof value.summary === 'string' &&
+    (value.locator === undefined || typeof value.locator === 'string') &&
+    (value.versionRef === undefined || typeof value.versionRef === 'string') &&
+    (value.projectId === undefined || typeof value.projectId === 'string') &&
     typeof value.dataClass === 'string' &&
     typeof value.capturedAt === 'string'
   );
@@ -91,7 +96,10 @@ export class HttpCollaboratorAdapter implements CollaboratorAdapter {
     if (!isObject(payload) || payload.protocolVersion !== request.protocolVersion) {
       throw new Error('Collaborator returned an unsupported protocol version.');
     }
-    if (!['completed', 'waiting_human', 'blocked', 'failed'].includes(String(payload.status))) {
+    if (
+      typeof payload.status !== 'string' ||
+      !['completed', 'waiting_human', 'blocked', 'failed'].includes(payload.status)
+    ) {
       throw new Error('Collaborator returned an invalid task status.');
     }
     if (
@@ -101,6 +109,19 @@ export class HttpCollaboratorAdapter implements CollaboratorAdapter {
       !payload.evidence.every(isEvidence)
     ) {
       throw new Error('Collaborator response is missing conclusions or evidence.');
+    }
+    const evidenceIds = new Set(payload.evidence.map(item => item.id));
+    if (
+      evidenceIds.size !== payload.evidence.length ||
+      new Set(payload.conclusions.map(item => item.id)).size !== payload.conclusions.length ||
+      payload.conclusions.some(
+        item =>
+          item.sourceAgent !== request.task.collaborator.agentId ||
+          (item.type === 'fact' && !item.evidenceIds.length) ||
+          item.evidenceIds.some((id: string) => !evidenceIds.has(id)),
+      )
+    ) {
+      throw new Error('Collaborator identity or evidence references do not match the task.');
     }
     return {
       protocolVersion: request.protocolVersion,

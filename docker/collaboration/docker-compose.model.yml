@@ -1,0 +1,9 @@
+services:
+  collaborator-agent:
+    environment:
+      COLLABORATOR_MODEL_BASE_URL: ${COLLABORATOR_MODEL_BASE_URL:?Set the model base URL}
+      COLLABORATOR_MODEL: ${COLLABORATOR_MODEL:?Set the model name}
+    networks: [model-access]
+
+networks:
+  model-access: {}

@@ -1,30 +1,38 @@
+x-runtime: &runtime
+  build:
+    context: ../..
+    dockerfile: docker/collaboration/Dockerfile
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  pids_limit: 32
+  mem_limit: 256m
+  tmpfs: ['/tmp:rw,noexec,nosuid,size=8m']
+
 services:
   requester-agent:
-    build:
-      context: ../..
-      dockerfile: docker/collaboration/Dockerfile
+    <<: *runtime
     environment:
-      COLLABORATOR_AGENT_ID: requester-agent
-      COLLABORATOR_AGENT_PORT: 8711
-    networks: [agent-network]
-    read_only: true
-    tmpfs: [/tmp]
-    security_opt: [no-new-privileges:true]
+      AGENT_ROLE: requester
+    ports:
+      - '127.0.0.1:${AXCOR_COLLABORATION_PORT:-8710}:8710'
+    networks: [entry, agent-network]
+    depends_on: [collaborator-agent]
 
   collaborator-agent:
-    build:
-      context: ../..
-      dockerfile: docker/collaboration/Dockerfile
+    <<: *runtime
     environment:
       COLLABORATOR_AGENT_ID: collaborator-agent
-      COLLABORATOR_AGENT_PORT: 8710
-    ports:
-      - '127.0.0.1:8710:8710'
+      COLLABORATOR_ALLOWED_REQUESTER: requester-agent
+      COLLABORATOR_PROJECT_ID: checkout
+      COLLABORATOR_PROJECT_ROOT: /project
+      COLLABORATOR_FILES: '["src/checkout.py","tests/test_checkout.py"]'
+      COLLABORATOR_ALLOW_READ: '1'
+    volumes:
+      - ./example:/project:ro
     networks: [agent-network]
-    read_only: true
-    tmpfs: [/tmp]
-    security_opt: [no-new-privileges:true]
 
 networks:
+  entry: {}
   agent-network:
-    driver: bridge
+    internal: true
