@@ -1,13 +1,21 @@
 import { useEffect, useState } from 'react';
 import {
   isActiveDelivery,
+  needsInterface,
   type CollaborationBridge,
   type CollaborationReview,
   type CollaborationTask,
+  type InterfaceReply,
 } from '../../shared/collaboration';
 import type { Workspace } from '../../shared/workspace';
 import { useReportError } from './WorkbenchErrorDialog';
 import { CollaborationInbox, type InboxState } from './CollaborationInbox';
+import {
+  CollaborationFollowUp,
+  defaultInteraction,
+  InteractionOptions,
+  type InteractionOption,
+} from './CollaborationFollowUp';
 
 interface CollaborationPanelProps {
   inbox: InboxState;
@@ -22,6 +30,11 @@ function statusLabel(task: CollaborationTask, english: boolean) {
   if (isActiveDelivery(task)) {
     if (task.delivery?.cancelling) return english ? 'Cancellation pending' : '取消待确认';
     if (task.error) return english ? 'Waiting to reconnect' : '等待重连';
+    if (task.status === 'waiting_human') {
+      if (task.delivery?.pendingReply) return english ? 'Sending reply' : '正在补充';
+      if (needsInterface(task)) return english ? 'Your input needed' : '待我补充';
+      return english ? 'Awaiting ' + task.collaborator.principalId : '待 ' + task.collaborator.principalId + ' 确认';
+    }
     if (!task.delivery?.revision) return english ? 'Awaiting receipt' : '等待受理';
   }
   const labels: Partial<Record<CollaborationTask['status'], string>> = {
@@ -44,6 +57,8 @@ function updateTask(tasks: CollaborationTask[], next: CollaborationTask) {
 export function taskError(task: CollaborationTask, english: boolean) {
   if (english || task.protocolVersion !== 2 || !task.error) return task.error;
   if (task.error.startsWith('Agent denied')) return '协作方未授权此操作。请核对项目权限，或仅勾选已获授权的工具。';
+  if (task.interaction && task.error.endsWith('HTTP 400'))
+    return '接收服务拒绝了追问请求。请核对版本，旧版 v2 可新建任务并选择「只分析」。';
   if (task.error.startsWith('Cannot establish'))
     return '暂时无法与对方建立可信连接。请检查网络、身份凭据和项目授权，工作台会自动重试。';
   if (task.error.startsWith('Collaboration timed out')) return '等待协作方响应超时，工作台会自动重试。';
@@ -59,6 +74,7 @@ export function CollaborationPanel({
   onClose,
 }: CollaborationPanelProps): JSX.Element {
   const [tasks, setTasks] = useState<CollaborationTask[]>([]);
+  const orderedTasks = [...tasks].sort((a, b) => Number(needsInterface(b)) - Number(needsInterface(a)));
   const [selectedId, selectTask] = useState<string>();
   const task = tasks.find(item => item.id === selectedId);
   const [contacts, setContacts] = useState<Awaited<ReturnType<CollaborationBridge['contacts']>>>();
@@ -71,6 +87,8 @@ export function CollaborationPanel({
   const [allowRead, setAllowRead] = useState(false);
   const local = workspace?.kind === 'local';
   const [question, setQuestion] = useState('');
+  const [mode, setMode] = useState<InteractionOption>();
+  const interaction = mode ?? defaultInteraction(question);
   const [endpoint, setEndpoint] = useState('http://127.0.0.1:8710');
   const [busy, setBusy] = useState(false);
   const report = useReportError();
@@ -113,6 +131,7 @@ export function CollaborationPanel({
         workflow,
         question,
         peerId: peer?.collaborator.fingerprint,
+        interaction: peer && interaction !== 'off' ? interaction : undefined,
         endpoint: peer?.endpoint ?? endpoint,
         agentId: peer?.collaborator.agentId ?? agentId,
         allowRead,
@@ -141,20 +160,30 @@ export function CollaborationPanel({
     }
   };
 
-  const act = async (action: 'send' | 'refresh' | 'cancel'): Promise<void> => {
+  const act = async (action: 'send' | 'refresh' | 'cancel' | InterfaceReply): Promise<void> => {
     if (!task || (action === 'send' && review?.task.id !== task.id)) return;
     setBusy(true);
     setReview(undefined);
     try {
       const updated =
-        action === 'send'
-          ? await window.collaboration.approveAndSend(task.id, review!.token)
-          : await window.collaboration[action](task.id);
+        typeof action === 'object'
+          ? await window.collaboration.answer(task.id, action)
+          : action === 'send'
+            ? await window.collaboration.approveAndSend(task.id, review!.token)
+            : await window.collaboration[action](task.id);
       if (updated.error || updated.status === 'failed')
         report(taskError(updated, english) || (english ? 'Task failed.' : '协作失败。'));
+      inbox.observe(updated);
       setTasks(previous => updateTask(previous, updated));
     } catch (reason) {
-      report(reason);
+      report(
+        reason,
+        typeof action === 'object'
+          ? english
+            ? 'Check the interface name or refresh the task.'
+            : '请核对接口名或刷新任务，例如填写 submit_task。'
+          : undefined,
+      );
     } finally {
       setBusy(false);
     }
@@ -172,6 +201,7 @@ export function CollaborationPanel({
         <div className="collaboration-choices">
           <button aria-pressed={!receiving} onClick={() => setShowInbox(false)}>
             {english ? 'My tasks' : '我的任务'}
+            {inbox.missing ? ' · ' + inbox.missing : ''}
           </button>
           <button aria-pressed={receiving} onClick={() => setShowInbox(true)}>
             {english ? 'My decisions' : '待我确认'} · {inbox.count}
@@ -224,6 +254,7 @@ export function CollaborationPanel({
                     ? 'Add a verified contact and reopen the panel.'
                     : '请先配对联系人，再重新打开协作面板。'}
               </small>
+              {peer && <InteractionOptions mode={interaction} select={setMode} english={english} busy={busy} />}
             </>
           ) : (
             contacts && (
@@ -275,7 +306,7 @@ export function CollaborationPanel({
           {tasks.length > 0 && (
             <div className="collaboration-task-list">
               <strong>{english ? 'Recent tasks' : '最近任务'}</strong>
-              {tasks.map(item => (
+              {orderedTasks.map(item => (
                 <button
                   key={item.id}
                   type="button"
@@ -294,10 +325,19 @@ export function CollaborationPanel({
           )}
         </>
       ) : (
-        <div className="collaboration-task-detail">
+        <div className="collaboration-task-detail" key={task.status === 'awaiting_approval' ? 'review' : task.id}>
           <strong>{task.question}</strong>
           <small role="status">{statusLabel(task, english)}</small>
           {task.error && <p>{taskError(task, english)}</p>}
+          {task.followUps && (
+            <CollaborationFollowUp
+              key={task.id}
+              task={task}
+              english={english}
+              busy={busy}
+              reply={reply => void act(reply)}
+            />
+          )}
           <div className="collaboration-recipient">
             {task.protocolVersion === 2 ? (
               <>
@@ -342,6 +382,31 @@ export function CollaborationPanel({
           {snapshot && (
             <div className="collaboration-snapshot-summary">
               <strong>{english ? 'Review sharing scope' : '核对共享范围'}</strong>
+              {task.interaction && (
+                <div className="collaboration-review-mode">
+                  {review.suggestedInterface
+                    ? (english ? 'Can auto-reply with ' : '可自动补充 · ') + review.suggestedInterface
+                    : english
+                      ? 'Ask you if the interface is unclear.'
+                      : '接口不明确时向你追问一次。'}
+                  {task.interaction === 'confirm_compatibility' && (
+                    <div>
+                      {english
+                        ? 'Ask ' + task.collaborator.principalId + ' about compatibility'
+                        : '请 ' + task.collaborator.principalId + ' 确认兼容要求'}
+                    </div>
+                  )}
+                </div>
+              )}
+              <p>
+                {task.protocolVersion === 2
+                  ? english
+                    ? 'Send identities, question, scope, manifest hash and expiry. Paths and contents stay local.'
+                    : '发送双方身份、问题、范围、清单哈希和到期时间。文件路径和正文保留在本机。'
+                  : english
+                    ? 'Send the question and file manifest. Contents stay local.'
+                    : '发送问题和文件清单，文件正文仅保存在本地。'}
+              </p>
               <div>{english ? 'Source · participants only' : '源代码 · 仅任务参与者可见'}</div>
               <div>
                 {english ? 'Tools' : '只读工具'} · {task.scope.tools.join(' / ')}
@@ -355,25 +420,11 @@ export function CollaborationPanel({
                   <code>{file.path}</code> · {file.bytes} B{file.redacted && (english ? ' · redacted' : ' · 已脱敏')}
                 </div>
               ))}
-              <p>
-                {task.protocolVersion === 2
-                  ? english
-                    ? 'Send identities, question, scope, manifest hash and expiry. Paths and contents stay local.'
-                    : '发送双方身份、问题、范围、清单哈希和到期时间。文件路径和正文保留在本机。'
-                  : english
-                    ? 'Send the question and file manifest. Contents stay local.'
-                    : '发送问题和文件清单，文件正文仅保存在本地。'}
-              </p>
               <details>
                 <summary>{english ? 'Manifest' : '查看清单'}</summary>
                 <pre>{JSON.stringify(snapshot, null, 2)}</pre>
               </details>
             </div>
-          )}
-          {review && review.task.id === task.id && task.status === 'awaiting_approval' && (
-            <button className="primary-button" type="button" onClick={() => void act('send')} disabled={busy}>
-              {english ? 'Approve once and send' : '一次确认并发送'}
-            </button>
           )}
           {task.conclusions.length > 0 && (
             <ul className="collaboration-conclusions">
@@ -409,6 +460,10 @@ export function CollaborationPanel({
               ))}
             </section>
           )}
+        </div>
+      )}
+      {task && (
+        <div className="collaboration-actions">
           <button
             className="secondary-button"
             type="button"
@@ -416,12 +471,18 @@ export function CollaborationPanel({
               setReview(undefined);
               selectTask(undefined);
               setQuestion('');
+              setMode(undefined);
               setAllowRead(false);
             }}
             disabled={busy}
           >
             {english ? 'New task' : '新建任务'}
           </button>
+          {review && review.task.id === task.id && task.status === 'awaiting_approval' && (
+            <button className="primary-button" type="button" onClick={() => void act('send')} disabled={busy}>
+              {english ? 'Approve once and send' : '一次确认并发送'}
+            </button>
+          )}
         </div>
       )}
     </section>

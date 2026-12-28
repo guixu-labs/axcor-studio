@@ -1,4 +1,5 @@
 import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
+import { needsInterface } from '../shared/collaboration';
 import type {
   CollaborationBridge,
   CollaborationDraft,
@@ -59,7 +60,14 @@ export function registerCollaboration(
     if (error || !process.env.AXCOR_COLLABORATION_HOME || workspace()?.kind !== 'local') return;
     if (event.sender !== sender() || event.senderFrame !== event.sender.mainFrame) return;
     // The panel retries and surfaces any local configuration or storage errors on open.
-    void resume().catch(() => {});
+    void resume()
+      .then(tasks => {
+        for (const task of tasks) {
+          if (needsInterface(task) && workspace()?.id === task.source.workspaceId && event.sender === sender())
+            event.sender.send('collaboration:updated', task);
+        }
+      })
+      .catch(() => {});
   });
   ipcMain.handle('collaboration:contacts', event => {
     authorize(event);

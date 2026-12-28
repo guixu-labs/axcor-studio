@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { CollaborationTaskStore } from '../../src/collaboration/taskStore';
 import { listen } from '../collaboration-identity-fixture';
@@ -8,11 +9,11 @@ import { launchWorkbench, workbenchPage } from './launch';
 
 test.skip(process.platform === 'win32', 'Receiver fixture requires POSIX file isolation');
 
-async function open(workspace: string, home: string) {
+async function open(workspace: string, home: string, profile = 'profile') {
   const app = await launchWorkbench({
     workspace,
     env: { ...process.env, AXCOR_COLLABORATION_HOME: home },
-    args: ['--no-sandbox', '--user-data-dir=' + test.info().outputPath('profile')],
+    args: ['--no-sandbox', '--user-data-dir=' + test.info().outputPath(profile)],
   });
   try {
     const page = await workbenchPage(app);
@@ -41,6 +42,137 @@ async function open(workspace: string, home: string) {
     throw error;
   }
 }
+
+test('two workbenches clarify the approved symbol and return an owner decision with its evidence', async () => {
+  test.setTimeout(60_000);
+  const root = process.env.AXCOR_E2E_PEERS_ROOT;
+  const pair = root
+    ? {
+        workspace: path.join(root, 'orders'),
+        project: path.join(root, 'checkout'),
+        alice: path.join(root, 'alice'),
+        bob: path.join(root, 'bob'),
+        cleanup: async () => {},
+      }
+    : await startPair();
+  const alice = await open(pair.workspace, pair.alice, 'author');
+  const { page, button, panel, show } = alice;
+  let owner: Awaited<ReturnType<typeof open>> | undefined;
+  const shot = (name: string) =>
+    page.screenshot({
+      path: test.info().outputPath(name + '.png'),
+      animations: 'disabled',
+      scale: 'css',
+    });
+  try {
+    await show();
+    await panel.getByRole('textbox', { name: '问题' }).fill('我要修改 submit_task 接口，帮我和 bob 确认兼容性');
+    await expect(button('负责人确认')).toHaveAttribute('aria-pressed', 'true');
+    await shot('request');
+    await button('创建协作任务').click();
+    await alice.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 640));
+    await button('生成受控证据快照').click();
+    await expect(panel).toContainText('可自动补充 · submit_task');
+    await expect(panel).toContainText('请 bob 确认兼容要求');
+    await expect(panel.getByText(/文件路径和正文保留在本机/)).toBeInViewport({ ratio: 1 });
+    await expect(button('一次确认并发送')).toBeInViewport({ ratio: 1 });
+    await shot('scope');
+    await panel.getByText('查看清单', { exact: true }).click();
+    await panel.locator('.collaboration-snapshot-summary pre').scrollIntoViewIfNeeded();
+    await expect(panel.locator('.collaboration-snapshot-summary pre')).toBeInViewport({ ratio: 1 });
+    await expect(button('一次确认并发送')).toBeInViewport({ ratio: 1 });
+    await button('一次确认并发送').click();
+    await expect(panel.getByRole('status')).toHaveText('待 bob 确认', { timeout: 15000 });
+    await expect(panel.getByRole('status')).toBeInViewport({ ratio: 1 });
+    await expect(panel).toContainText('Agent 已自动补充');
+    await expect(panel.getByLabel('补充接口名')).toHaveCount(0);
+    await shot('waiting');
+    await button('Agent').click();
+    await expect(button('Agent')).not.toHaveAttribute('data-pending', '1');
+    owner = await open(pair.project, pair.bob, 'reviewer');
+    await expect(owner.button('Agent')).toHaveAttribute('data-pending', '1');
+    await owner.button('Agent').click();
+    await owner.button('Agent 协作').click();
+    await owner.button('保留兼容').click();
+    await owner.panel.getByLabel('给发起人的说明').fill('旧参数请保留到下一次发布');
+    await owner.page.screenshot({
+      path: test.info().outputPath('decision.png'),
+      animations: 'disabled',
+      scale: 'css',
+    });
+    await owner.button('发送决定').click();
+    await expect(owner.panel).toContainText('已回复 alice');
+    await expect(button('Agent')).toHaveAttribute('title', '有新的协作结果', { timeout: 20000 });
+    await button('Agent').click();
+    await expect(button('Agent 协作')).toHaveAttribute('data-unread', 'true');
+    await button('Agent 协作').click();
+    await panel
+      .getByRole('button', { name: /我要修改 submit_task/ })
+      .first()
+      .click();
+    await expect(panel.getByRole('status')).toHaveText('已完成');
+    await expect(button('Agent')).not.toHaveAttribute('data-unread', 'true');
+    await expect(panel).toContainText('bob · 保留兼容');
+    await expect(panel).toContainText('旧参数请保留到下一次发布');
+    await expect(panel).toContainText('回归测试');
+    await expect(panel.locator('.collaboration-evidence details')).toHaveCount(root ? 2 : 1);
+    await expect(panel).not.toContainText('never-share');
+    expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await shot('result');
+    const [task] = await new CollaborationTaskStore(pair.workspace).list();
+    expect(task.followUps?.map(turn => turn.answer?.choice)).toEqual(['suggest', 'keep']);
+  } finally {
+    await owner?.app.close();
+    await alice.app.close();
+    await pair.cleanup();
+  }
+});
+
+test('missing information is visible outside the sidebar and a person can correct a name or decline', async () => {
+  test.setTimeout(60000);
+  const pair = await startPair();
+  const { app, panel, page, button, show, review } = await open(pair.workspace, pair.alice);
+  try {
+    await show();
+    await review('变更会影响哪些调用方？');
+    await button('一次确认并发送').click();
+    await button('Agent').click();
+    await expect(button('Agent')).toHaveAttribute('data-pending', '1', { timeout: 10000 });
+    await button('Agent').click();
+    await button('Agent 协作').click();
+    await panel.getByRole('button', { name: /变更会影响/ }).click();
+    await expect(panel.getByRole('status')).toHaveText('待我补充');
+    const input = panel.getByLabel('补充接口名');
+    await input.fill('not/a/path');
+    await button('补充并继续').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('接口名');
+    await dialog.getByRole('button').last().click();
+    await input.fill('submit_task');
+    await page.screenshot({ path: test.info().outputPath('manual.png'), animations: 'disabled', scale: 'css' });
+    await button('补充并继续').click();
+    await expect(panel.getByRole('status')).toHaveText('已完成', { timeout: 10000 });
+    await expect(button('Agent')).not.toHaveAttribute('data-pending', '1');
+    await button('新建任务').click();
+    await review('删除 unknown_api() 有影响吗？');
+    await button('一次确认并发送').click();
+    await expect(panel.getByRole('status')).toHaveText('待我补充', { timeout: 10000 });
+    await expect(panel).toContainText('未找到 unknown_api');
+    await button('无法补充').click();
+    await expect(panel.getByRole('status')).toHaveText('受阻');
+    await expect(dialog).toHaveCount(0);
+    await button('新建任务').click();
+    await button('只分析').click();
+    await review('请确认 submit_task() 的兼容性');
+    await button('一次确认并发送').click();
+    await expect(panel.getByRole('status')).toHaveText('已完成', { timeout: 10000 });
+    const [legacy] = await new CollaborationTaskStore(pair.workspace).list();
+    expect(legacy.interaction).toBeUndefined();
+  } finally {
+    await app.close();
+    await pair.cleanup();
+  }
+});
 
 test('an owner sees pending decisions without a workflow and can recover after cancellation', async () => {
   const pair = await startPair();

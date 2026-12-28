@@ -1,3 +1,10 @@
+.topbar .agent-toggle[data-unread]:not([data-pending])::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: var(--accent);
+  border-radius: 50%;
+}
 .topbar .agent-toggle[data-pending]::after {
   content: attr(data-pending);
   padding: 0 5px;
@@ -86,4 +93,48 @@
   align-items: center;
   gap: 6px;
   color: var(--green);
+}
+.collaboration-modes {
+  margin-top: 10px;
+}
+.collaboration-modes small {
+  display: block;
+  color: var(--muted);
+  margin-top: 6px;
+  line-height: 1.5;
+}
+.collaboration-question.follow-up {
+  background: var(--sel);
+  border-radius: 7px;
+}
+.collaboration-question.follow-up strong {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.collaboration-question.follow-up svg {
+  margin-top: 2px;
+  color: var(--accent);
+}
+.collaboration-question blockquote {
+  margin: 0;
+  padding-left: 9px;
+  border-left: 2px solid var(--accent);
+}
+.collaboration-review-mode {
+  color: var(--accent);
+  margin-block: 4px;
+}
+.collaboration-panel:has(> .collaboration-actions) {
+  display: flex;
+  flex-direction: column;
+}
+.collaboration-panel > .collaboration-task-detail {
+  min-height: 0;
+  margin-top: 0;
+  overflow-y: auto;
+}
+.collaboration-panel > .collaboration-actions {
+  flex: none;
+  margin-top: 10px;
 }

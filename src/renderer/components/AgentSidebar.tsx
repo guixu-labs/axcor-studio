@@ -379,14 +379,15 @@ export function AgentSidebar({
   const { report } = chat;
   const [model, setModel] = useState<string>();
   const [collaborationOpen, setCollaborationOpen] = useState(false);
-  const [unread, setUnread] = useState(false);
+  const { unread, markRead } = inbox;
   useEffect(() => {
-    setUnread(false);
+    if (collaborationOpen && unread) markRead();
+  }, [collaborationOpen, unread, markRead]);
+  useEffect(() => {
     if (collaborationOpen || workspace?.kind !== 'local') return;
     return window.collaboration.subscribe(task => {
       if (task.source.workspaceId !== workspace.id) return;
       if (task.error) report(taskError(task, english), task.title);
-      if (task.error || task.status === 'completed' || task.status === 'cancelled') setUnread(true);
     });
   }, [collaborationOpen, workspace, report, english]);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -489,8 +490,8 @@ export function AgentSidebar({
           className="icon-button"
           aria-label={collaboration}
           title={
-            inbox.count
-              ? (english ? 'Pending decisions · ' : '待我确认 · ') + inbox.count
+            inbox.pending
+              ? (english ? 'Pending requests · ' : '协作待办 · ') + inbox.pending
               : unread
                 ? english
                   ? 'New collaboration result'
@@ -498,7 +499,7 @@ export function AgentSidebar({
                 : collaboration
           }
           aria-expanded={collaborationOpen}
-          data-unread={unread || Boolean(inbox.count) || undefined}
+          data-unread={unread || Boolean(inbox.pending) || undefined}
           onClick={() => setCollaborationOpen(previous => !previous)}
         >
           <UsersThree size={17} />
