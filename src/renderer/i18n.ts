@@ -435,6 +435,13 @@ export interface Messages {
     attempts: string;
     skipped: string;
     log: string;
+    rollback: string;
+    rollbackTitle: string;
+    rollbackWarning: string;
+    confirmRollback: string;
+    rollingBack: string;
+    rolledBack: string;
+    rollbackChanged: string;
     hideLog: string;
     noNodeLogs: string;
     waiting: string;
@@ -674,6 +681,13 @@ export const messages: Record<LocaleId, Messages> = {
       attempts: '尝试次数',
       skipped: '已跳过',
       log: '运行日志',
+      rollback: '回滚节点',
+      rollbackTitle: '回滚到节点开始时的检查点？',
+      rollbackWarning: '受影响的任务会停止，工作区文件可能被覆盖，相关下游节点将重新执行。暂停中的运行仍会保持暂停。',
+      confirmRollback: '确认回滚',
+      rollingBack: '回滚中…',
+      rolledBack: '回滚成功',
+      rollbackChanged: '检查点已变化，请重新选择节点。',
       hideLog: '收起日志',
       noNodeLogs: '该节点暂无日志',
       waiting: '等待运行事件…',
@@ -1247,6 +1261,13 @@ export const messages: Record<LocaleId, Messages> = {
       attempts: 'Attempts',
       skipped: 'Skipped',
       log: 'Run log',
+      rollback: 'Roll back',
+      rollbackTitle: 'Restore node start checkpoints?',
+      rollbackWarning: 'Affected tasks stop and may rerun. Files may be overwritten. Paused runs stay paused.',
+      confirmRollback: 'Confirm rollback',
+      rollingBack: 'Rolling back…',
+      rolledBack: 'Rollback succeeded',
+      rollbackChanged: 'Checkpoints changed. Select the nodes again.',
       hideLog: 'Hide log',
       noNodeLogs: 'No logs for this node yet',
       waiting: 'Waiting for run events…',

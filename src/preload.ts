@@ -130,6 +130,7 @@ const executionBackend: ExecutionBackendBridge = {
   commitExperiment: (runId, createdAt, message, experimentId) =>
     ipcRenderer.invoke('execution:commit-experiment', runId, createdAt, message, experimentId),
   stopRun: runId => ipcRenderer.invoke('execution:stop-run', runId),
+  rollbackNodes: (...args) => ipcRenderer.invoke('execution:rollback-nodes', ...args),
   getRunGraph: runId => ipcRenderer.invoke('execution:get-run-graph', runId),
   getRunSessions: runId => ipcRenderer.invoke('execution:get-run-sessions', runId),
   injectPrompt: (runId, sessionId, prompt) => ipcRenderer.invoke('execution:inject-prompt', runId, sessionId, prompt),

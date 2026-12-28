@@ -85,6 +85,10 @@ test.describe('run configuration', () => {
           /* keep empty */
         }
         const fixtureReply = (value: unknown) => res.end(JSON.stringify(value));
+        if (req.url === '/api/v1/runs/run-params-1/driver/op') {
+          fixtureReply({ operation_id: 'op', phase: 'failed', error: 'Checkpoint no longer available' });
+          return;
+        }
         if (req.url === '/api/observe/data?pageSize=1') {
           fixtureReply({ items: [] });
           return;
@@ -343,6 +347,15 @@ test.describe('run configuration', () => {
                         failure_reason: 'reviewer unavailable',
                       },
                     },
+                    {
+                      event_type: 'node_history',
+                      data: {
+                        node_id: 'check',
+                        status: 'running',
+                        attempt: 2,
+                        checkpoint: { ref: 'check-w2:scope_start:e1' },
+                      },
+                    },
                     { event_type: 'process_output', context: 'prep:agents', data: { line: 'setup line' } },
                   ].map((event, index) => ({
                     ...event,
@@ -357,7 +370,7 @@ test.describe('run configuration', () => {
                 JSON.stringify({
                   events: [
                     {
-                      id: 7,
+                      id: 8,
                       run_id: 'run-params-1',
                       source: 'events',
                       session_id: 'exec',
@@ -1461,6 +1474,11 @@ test.describe('run configuration', () => {
       await expect.poll(fitted).toBe(true);
       await window.screenshot({ path: test.info().outputPath('graph-' + size + '.png'), scale: 'css' });
     }
+    await window.getByRole('button', { name: '回滚节点' }).click();
+    await window.getByRole('button', { name: '确认回滚' }).click();
+    const error = window.getByRole('dialog').filter({ hasText: 'Checkpoint no longer available' });
+    await error.getByRole('button', { name: '关闭' }).click();
+    await expect(window.getByRole('button', { name: '回滚节点' })).toBeEnabled();
     await expect(nodeLog).not.toContainText('prepare line');
     await expect(nodeLog).not.toContainText('setup line');
     await check.click();
@@ -1471,7 +1489,7 @@ test.describe('run configuration', () => {
     await window.getByRole('button', { name: '运行日志' }).click();
     await expect(window.getByRole('log')).toBeVisible();
     const groups = window.getByRole('log').locator('.node-log');
-    await expect(groups.locator(':scope > summary')).toHaveText(['prepare · 2', 'check · 4', '其他日志 · 1']);
+    await expect(groups.locator(':scope > summary')).toHaveText(['prepare · 2', 'check · 5', '其他日志 · 1']);
     await expect(groups.nth(0).locator('.event-preview')).toHaveText(['prepare line', 'verify line']);
     await expect(groups.nth(1)).toContainText('check progress');
     await expect(groups.nth(1)).toContainText('previous attempt');

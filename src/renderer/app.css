@@ -2552,6 +2552,25 @@ h3.settings-field-title {
 .graph-toolbar h2 {
   margin-right: 4px;
 }
+.rollback-targets {
+  max-height: 36vh;
+  overflow: auto;
+  margin-bottom: var(--space-4);
+}
+.rollback-targets label {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-1);
+  overflow-wrap: anywhere;
+}
+.rollback-status {
+  padding: 4px 12px;
+  font-size: var(--type-label);
+  color: var(--accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .graph-controls button,
 .graph-counts button {
   border: 1px solid transparent;
