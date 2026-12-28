@@ -63,6 +63,8 @@ export function taskError(task: CollaborationTask, english: boolean) {
     return '暂时无法与对方建立可信连接。请检查网络、身份凭据和项目授权，工作台会自动重试。';
   if (task.error.startsWith('Collaboration timed out')) return '等待协作方响应超时，工作台会自动重试。';
   if (task.error.startsWith('Invalid agent response')) return '协作结果校验失败，请核对对方身份与协议版本。';
+  if (task.error.startsWith('Stored collaboration result'))
+    return '本地协作记录校验失败，已隐藏回复和证据。请核对原始记录和身份目录，或新建任务。';
   return task.error;
 }
 

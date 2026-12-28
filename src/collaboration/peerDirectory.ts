@@ -97,17 +97,25 @@ export class PeerDirectory {
     return { home, peer, local, remote };
   }
 
+  private async signer(home: string) {
+    const approval = await readPrivate(home, 'approval.key');
+    if (approval.length !== 32) throw Error('Invalid collaboration approval key.');
+    return (body: string) =>
+      createHmac('sha256', approval)
+        .update(JSON.stringify([this.workspace, body]))
+        .digest('hex');
+  }
+
+  async localApproval() {
+    return { receipt: await this.signer(await this.directory()) };
+  }
+
   async connect(pin: string) {
     const { home, peer, local, remote } = await this.resolve(pin);
     const send = await transport(home, local, remote);
-    const approval = await readPrivate(home, 'approval.key');
-    if (approval.length !== 32) throw Error('Invalid collaboration approval key.');
     return {
       peer,
-      receipt: (body: string) =>
-        createHmac('sha256', approval)
-          .update(JSON.stringify([this.workspace, body]))
-          .digest('hex'),
+      receipt: await this.signer(home),
       exchange: (method: 'POST' | 'GET' | 'DELETE' | 'ANSWER', taskId: string, body?: string) => {
         if (!TASK_ID.test(taskId)) throw Error('Invalid collaboration task ID.');
         const route = method === 'POST' ? ROUTE : ROUTE + '/' + taskId + (method === 'ANSWER' ? '/answers' : '');

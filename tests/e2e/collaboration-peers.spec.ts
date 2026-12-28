@@ -174,6 +174,47 @@ test('missing information is visible outside the sidebar and a person can correc
   }
 });
 
+test('restart restores a waiting question but hides an altered local answer', async () => {
+  test.setTimeout(60000);
+  const pair = await startPair();
+  let ui = await open(pair.workspace, pair.alice);
+  try {
+    await ui.show();
+    await ui.review('接口调用有哪些？');
+    await ui.button('一次确认并发送').click();
+    await expect(ui.panel.getByRole('status')).toHaveText('待我补充', { timeout: 12000 });
+    await ui.button('新建任务').click();
+    await ui.review('检查 submit_task 接口');
+    await ui.button('一次确认并发送').click();
+    await expect(ui.panel.getByRole('status')).toHaveText('已完成', { timeout: 15000 });
+    await ui.app.close();
+    const store = new CollaborationTaskStore(pair.workspace);
+    const [done] = await store.list();
+    expect(done.followUps?.[0].answer?.choice).toBe('suggest');
+    await store.update(done.id, task => {
+      task.followUps![0].answer!.text = 'unverified_local_answer';
+      return task;
+    });
+    ui = await open(pair.workspace, pair.alice);
+    await expect(ui.button('Agent')).toHaveAttribute('data-pending', '1');
+    await ui.show();
+    await ui.panel.getByRole('button', { name: /检查 submit_task/ }).click();
+    const dialog = ui.page.getByRole('dialog');
+    await expect(dialog).toContainText('本地协作记录校验失败');
+    await dialog.getByRole('button').last().click();
+    await expect(ui.panel).not.toContainText('unverified_local_answer');
+    await expect(ui.panel.getByRole('region', { name: '调用位置' })).toHaveCount(0);
+    await ui.button('新建任务').click();
+    await ui.panel.getByRole('button', { name: /接口调用有哪些/ }).click();
+    await ui.button('无法补充').click();
+    await expect(ui.panel.getByRole('status')).toHaveText('受阻');
+    await expect(ui.button('Agent')).not.toHaveAttribute('data-pending', '1');
+  } finally {
+    await ui.app.close();
+    await pair.cleanup();
+  }
+});
+
 test('an owner sees pending decisions without a workflow and can recover after cancellation', async () => {
   const pair = await startPair();
   const submit = async () => {
