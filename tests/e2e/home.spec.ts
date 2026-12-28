@@ -76,17 +76,14 @@ test('a sample opens in the editor without running, committing or overwriting an
     await button(page, '运行记录').click();
     await expect(page.getByRole('heading', { name: '暂无运行记录' })).toBeVisible();
     await button(page, '配置 Graph').click();
-    await expect(page.getByRole('tab', { name: '工作流 · Graph', exact: true })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    await expect(page.getByRole('tab', { name: '图模式', exact: true })).toHaveAttribute('aria-selected', 'true');
     await button(page, '首页').click();
     await expect(button(page, '新建工作流')).toBeVisible();
     await expect(page.getByRole('heading', { name: '当前任务' })).toHaveCount(0);
     await expect(page.locator('.home-wrap').getByText('发起独立会话')).toHaveCount(0);
     await button(page, '运行记录').click();
     await button(page, '发起独立会话').click();
-    await expect(page.getByRole('tab', { name: '独立会话', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: '会话', exact: true })).toHaveAttribute('aria-selected', 'true');
     await button(page, '模型供应商').click();
     await expect(page.locator('.pv')).toBeVisible();
   });

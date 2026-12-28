@@ -276,7 +276,7 @@ test('Studio starts a workflow, reopens it after cleanup and retains interrupted
     await page.getByText('模型与提示词', { exact: true }).click();
     await page.getByLabel('Agent 运行时', { exact: true }).selectOption('opencode');
     await page.getByLabel('模型', { exact: true }).selectOption('graph-demo');
-    await page.getByRole('tab', { name: '独立会话', exact: true }).click();
+    await page.getByRole('tab', { name: '会话', exact: true }).click();
     await button('收起 Agent').click();
     await page.getByLabel('Magic Bar').fill('start now');
     await button('发送给 Agent').click();

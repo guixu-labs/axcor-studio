@@ -1254,7 +1254,7 @@ test.describe('run configuration', () => {
     test(`saves ordinary ${runtime} only on demand and reopens without a file snapshot`, async () => {
       await window.getByRole('button', { name: '运行配置', exact: true }).click();
       if (runtime === 'session') {
-        await window.getByRole('tab', { name: '独立会话', exact: true }).click();
+        await window.getByRole('tab', { name: '会话', exact: true }).click();
         await window.getByLabel('提示词', { exact: true }).fill('普通调试');
         await window.getByLabel('模型', { exact: true }).selectOption('claude-sonnet-4-6');
       } else {
@@ -1335,10 +1335,9 @@ test.describe('run configuration', () => {
       .click();
     await expect(window.getByRole('heading', { name: 'workflow.yaml', exact: true })).toBeVisible();
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
-    await expect(window.getByRole('tab', { name: '工作流 · Graph', exact: true })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    const modes = window.locator('.cfg-modes').getByRole('tab');
+    await expect(modes).toHaveText(['会话', '图模式']);
+    await expect(modes.last()).toHaveAttribute('aria-selected', 'true');
     await expect(window.getByLabel('运行文件', { exact: true })).toHaveValue('');
     await expect(window.getByLabel('运行文件', { exact: true })).toHaveAttribute(
       'placeholder',
@@ -1559,7 +1558,7 @@ test.describe('run configuration', () => {
     const nativeWindow = await app.browserWindow(window);
     await nativeWindow.evaluate(current => current.setSize(1024, 640));
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
-    await window.getByRole('tab', { name: '独立会话', exact: true }).click();
+    await window.getByRole('tab', { name: '会话', exact: true }).click();
     await window.getByLabel('提示词', { exact: true }).fill('采集两轮会话的最终证据');
     await window.getByLabel('模型', { exact: true }).selectOption('claude-sonnet-4-6');
     await expect(window.getByRole('radio', { name: '隔离工作区运行' })).toBeChecked();
@@ -1613,12 +1612,12 @@ test.describe('run configuration', () => {
     const file = path.join(workspaceDir, 'workflow-controller.yaml');
     await fs.writeFile(file, 'model: [broken');
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
-    const session = window.getByRole('tab', { name: '独立会话', exact: true });
+    const session = window.getByRole('tab', { name: '会话', exact: true });
     await session.click();
     const error = window.getByRole('dialog', { name: '无法读取 workflow-controller.yaml' });
     await expect(error).toBeVisible();
     await error.getByRole('button', { name: '关闭' }).click();
-    await window.getByRole('tab', { name: '工作流 · Graph', exact: true }).click();
+    await window.getByRole('tab', { name: '图模式', exact: true }).click();
     await fs.writeFile(file, 'starting_prompt: 修复后的配置');
     await session.click();
     await expect(window.getByLabel('提示词', { exact: true })).toHaveValue('修复后的配置');
@@ -1643,7 +1642,7 @@ reviewer:
 `;
     await fs.writeFile(file, yaml);
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
-    const session = window.getByRole('tab', { name: '独立会话', exact: true });
+    const session = window.getByRole('tab', { name: '会话', exact: true });
     await session.click();
     const field = (name: string) => window.getByLabel(name, { exact: true });
     await expect(field('Agent 运行时')).toHaveValue('opencode');
@@ -1663,7 +1662,7 @@ reviewer:
     await expect(window.getByText('使用项目配置', { exact: true })).toHaveCount(0);
     await field('系统提示词').fill('使用中文');
     await field('通过 cpx 捕获').selectOption('');
-    await window.getByRole('tab', { name: '工作流 · Graph', exact: true }).click();
+    await window.getByRole('tab', { name: '图模式', exact: true }).click();
     const updated = yaml.replace('max_iterations: 12', 'max_iterations: 24');
     await fs.writeFile(file, updated);
     await session.click();
@@ -1695,7 +1694,7 @@ reviewer:
   test('starts a session with cpx and advanced agent options in a compact window', async () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 640));
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
-    await window.getByRole('tab', { name: '独立会话', exact: true }).click();
+    await window.getByRole('tab', { name: '会话', exact: true }).click();
     await expect(window.getByRole('heading', { name: '会话任务' })).toBeVisible();
     await expect(window.getByText('模型与提示词', { exact: true })).toHaveCount(0);
     await window.getByLabel('提示词', { exact: true }).fill('整理当前项目结构');
