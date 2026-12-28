@@ -69,6 +69,7 @@ async function availablePort(): Promise<number> {
 export interface RemoteWorkspaceScripts {
   helper: string;
   helperBootstrap: string;
+  dockerDirectory: string;
   dockerRelay: string;
   sshAskpass: string;
 }

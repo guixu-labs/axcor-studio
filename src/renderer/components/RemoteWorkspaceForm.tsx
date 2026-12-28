@@ -4,6 +4,7 @@ import { DEFAULT_EXECUTION_BACKEND_PORT } from '../../shared/localServicePorts';
 import {
   DEFAULT_REMOTE_INSIGHT_PORT,
   type DockerContainer,
+  type DockerDirectory,
   type RemoteWorkspaceConfig,
 } from '../../shared/workspace';
 import { loadWorkbenchState } from '../workbench/storage';
@@ -105,6 +106,9 @@ export function RemoteWorkspaceForm({ english, onConnect, onCancel }: Props): JS
   const [containers, setContainers] = useState<DockerContainer[]>();
   const [containerId, setContainerId] = useState(saved?.container?.id ?? '');
   const [loadingContainers, setLoadingContainers] = useState(false);
+  const [directory, setDirectory] = useState<DockerDirectory>();
+  const [reading, setReading] = useState(false);
+  const directoryRequest = useRef(0);
   const containerRequest = useRef(0);
   const [manual, setManual] = useState(false);
   const [host, setHost] = useState('');
@@ -136,7 +140,11 @@ export function RemoteWorkspaceForm({ english, onConnect, onCancel }: Props): JS
 
   const problem = (reason: unknown) => {
     const message = reason instanceof Error ? reason.message : String(reason);
-    return password ? message.replaceAll(password, '••••') : message;
+    const detail = password ? message.replaceAll(password, '••••') : message;
+    if (!english && message.includes('Cannot access Docker directory')) {
+      return '无法访问容器内目录，请检查路径和权限，或点击“浏览”重新选择。' + detail;
+    }
+    return detail;
   };
 
   const checkPort = (name: string, value: string, label: string): boolean => {
@@ -158,7 +166,14 @@ export function RemoteWorkspaceForm({ english, onConnect, onCancel }: Props): JS
   };
   const validHostPort = () => !manual || !sshPort || checkPort('ssh', sshPort, copy.sshPort);
 
+  const resetDirectory = () => {
+    directoryRequest.current += 1;
+    setDirectory(undefined);
+    setReading(false);
+  };
+
   const resetContainers = (clearSelection = true): void => {
+    resetDirectory();
     containerRequest.current += 1;
     setContainers(undefined);
     if (clearSelection) setContainerId('');
@@ -168,6 +183,7 @@ export function RemoteWorkspaceForm({ english, onConnect, onCancel }: Props): JS
 
   const loadContainers = async (): Promise<void> => {
     if (!validHostPort()) return;
+    resetDirectory();
     const request = ++containerRequest.current;
     setLoadingContainers(true);
     setContainers(undefined);
@@ -179,6 +195,25 @@ export function RemoteWorkspaceForm({ english, onConnect, onCancel }: Props): JS
       if (request === containerRequest.current) setError(problem(reason));
     } finally {
       if (request === containerRequest.current) setLoadingContainers(false);
+    }
+  };
+
+  const browse = async (path: string) => {
+    const request = ++directoryRequest.current;
+    setReading(true);
+    setError('');
+    try {
+      const result = await window.workbench.browseDockerDirectory(
+        target,
+        containerId,
+        path,
+        usePassword ? password : undefined,
+      );
+      if (request === directoryRequest.current) setDirectory(result);
+    } catch (reason) {
+      if (request === directoryRequest.current) setError(problem(reason));
+    } finally {
+      if (request === directoryRequest.current) setReading(false);
     }
   };
 
@@ -205,6 +240,7 @@ export function RemoteWorkspaceForm({ english, onConnect, onCancel }: Props): JS
       });
     return () => {
       active = false;
+      directoryRequest.current += 1;
       containerRequest.current += 1;
     };
   }, [saved]);
@@ -254,7 +290,7 @@ export function RemoteWorkspaceForm({ english, onConnect, onCancel }: Props): JS
       }}
       onSubmit={event => {
         event.preventDefault();
-        if (submitting.current || disabled || missingPassword || (docker && !selectedContainer)) return;
+        if (submitting.current || reading || disabled || missingPassword || (docker && !selectedContainer)) return;
         if (
           !event.currentTarget.reportValidity() ||
           !validHostPort() ||
@@ -446,7 +482,10 @@ export function RemoteWorkspaceForm({ english, onConnect, onCancel }: Props): JS
               aria-label={copy.containerTarget}
               value={selectedContainer?.id ?? ''}
               disabled={disabled || loadingContainers || !containers?.length}
-              onChange={event => setContainerId(event.currentTarget.value)}
+              onChange={event => {
+                resetDirectory();
+                setContainerId(event.currentTarget.value);
+              }}
             >
               <option value="">{containers?.length === 0 ? copy.noContainers : copy.chooseContainer}</option>
               {containers?.map(container => (
@@ -466,16 +505,78 @@ export function RemoteWorkspaceForm({ english, onConnect, onCancel }: Props): JS
           </button>
         </div>
       )}
-      <label>
-        {docker ? copy.containerDirectory : copy.root}
-        <input
-          required
-          value={root}
-          placeholder="/home/user/project"
-          disabled={disabled}
-          onChange={event => setRoot(event.currentTarget.value)}
-        />
-      </label>
+      <div className={docker ? 'remote-container-select' : undefined}>
+        <label>
+          {docker ? copy.containerDirectory : copy.root}
+          <input
+            required
+            value={root}
+            placeholder="/home/user/project"
+            disabled={disabled}
+            onChange={event => {
+              resetDirectory();
+              setRoot(event.currentTarget.value);
+            }}
+          />
+        </label>
+        {docker && (
+          <button
+            type="button"
+            disabled={disabled || reading || !selectedContainer}
+            onClick={() => (directory ? setDirectory(undefined) : void browse(root.trim()))}
+          >
+            {reading
+              ? copy.loadingContainers
+              : directory
+                ? english
+                  ? 'Close'
+                  : '收起'
+                : english
+                  ? 'Browse'
+                  : '浏览'}
+          </button>
+        )}
+      </div>
+      {docker && directory && (
+        <div className="docker-browser" aria-busy={reading}>
+          <div className="remote-container-select">
+            <span dir="ltr">{directory.path}</span>
+            <button
+              type="button"
+              disabled={disabled || reading || directory.path === '/'}
+              onClick={() => {
+                setRoot(directory.path);
+                setDirectory(undefined);
+                setError('');
+              }}
+            >
+              {english ? 'Use this folder' : '选择此目录'}
+            </button>
+          </div>
+          <div className="docker-children">
+            {directory.path !== '/' && (
+              <button
+                type="button"
+                disabled={reading || disabled}
+                onClick={() => void browse(directory.path.slice(0, directory.path.lastIndexOf('/')) || '/')}
+              >
+                ↑ {english ? 'Parent directory' : '上级目录'}
+              </button>
+            )}
+            {directory.children.map(name => (
+              <button
+                key={name}
+                type="button"
+                disabled={reading || disabled}
+                onClick={() => void browse((directory.path === '/' ? '' : directory.path) + '/' + name)}
+              >
+                {name}/
+              </button>
+            ))}
+            {!directory.children.length && <span>{english ? 'No subdirectories' : '没有子目录'}</span>}
+          </div>
+        </div>
+      )}
       <details className="remote-advanced" ref={advanced}>
         <summary>
           {english ? 'Advanced' : '高级设置'}{' '}
@@ -527,7 +628,7 @@ export function RemoteWorkspaceForm({ english, onConnect, onCancel }: Props): JS
         </button>
         <button
           type="submit"
-          disabled={disabled || !target.host || missingPassword || (docker && !selectedContainer)}
+          disabled={disabled || reading || !target.host || missingPassword || (docker && !selectedContainer)}
         >
           {busy ? copy.connecting : copy.connect}
         </button>

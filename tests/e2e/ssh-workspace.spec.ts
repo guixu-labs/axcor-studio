@@ -570,29 +570,21 @@ net.createServer(socket => {
     await insightField.fill(insightPort);
     await advanced.click();
     await expect(advanced).toContainText('已修改服务端口');
+    if (docker) {
+      await form.getByRole('button', { name: '连接', exact: true }).click();
+      await expect(form.getByRole('alert')).toContainText('No such file or directory');
+      await expect(form.getByLabel('SSH 密码', { exact: true })).toHaveValue(password);
+      await form.getByRole('button', { name: '浏览', exact: true }).click();
+      await expect(form.getByRole('button', { name: 'workflow.yaml/' })).toHaveCount(0);
+      await form.getByRole('button', { name: 'nested/', exact: true }).click();
+      await expect(form.getByText('没有子目录')).toBeVisible();
+      await form.getByRole('button', { name: '上级目录' }).click();
+      await form.getByRole('button', { name: '选择此目录' }).click();
+      await expect(form.getByLabel('容器内目录')).toHaveValue(workspace);
+    }
     await submitRemoteWorkspace(form);
     const controllerRow = startup.locator('.startup-services li', { hasText: 'Workflow Controller' });
     const retry = controllerRow.getByRole('button', { name: '重试 Workflow Controller' });
-    if (docker) {
-      await expect(controllerRow).toContainText('No such file or directory');
-      const reopenButton = startup.getByRole('button', { name: '打开远程工作区' });
-      await expect
-        .poll(async () => {
-          const [reopenBounds, retryBounds] = await Promise.all([reopenButton.boundingBox(), retry.boundingBox()]);
-          if (!reopenBounds || !retryBounds) return false;
-          return Math.abs(reopenBounds.x + reopenBounds.width - retryBounds.x - retryBounds.width) < 1;
-        })
-        .toBe(true);
-      const reopen = app.waitForEvent('window');
-      await reopenButton.click();
-      const secondForm = await reopen;
-      await expect(secondForm.getByLabel('SSH 密码', { exact: true })).toHaveValue('');
-      await secondForm.getByLabel('SSH 密码', { exact: true }).fill(password);
-      await secondForm.getByRole('button', { name: '加载容器', exact: true }).click();
-      await expect(secondForm.getByLabel('Docker 容器', { exact: true })).toHaveValue(containerId);
-      await secondForm.getByLabel('容器内目录').fill(workspace);
-      await submitRemoteWorkspace(secondForm);
-    }
     await expect(controllerRow).toContainText('端口已被占用 · ' + controllerPort);
     const [installedHelper] = await readdir(installedHelpers);
     const helperPath = path.join(installedHelpers, installedHelper);

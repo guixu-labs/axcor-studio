@@ -6,6 +6,7 @@ import { registerCollaboration } from './main/collaborationIpc';
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, type WebContents } from 'electron';
 import path from 'node:path';
 import sshAskpass from '../remote/ssh-askpass.sh?raw';
+import dockerDirectory from '../remote/docker-directory.py?raw';
 import dockerRelay from '../remote/docker-relay.py?raw';
 import experiments from '../remote/experiments.py?raw';
 import workspaceHelper from '../remote/axcor-workspace-helper?raw';
@@ -51,7 +52,13 @@ let selectedRemoteWorkspace: RemoteWorkspaceConfig | undefined;
 let workbenchWindow: BrowserWindow | undefined;
 let quitting = false;
 const workspaces = new WorkspaceManager(
-  { helper: workspaceHelper.replace('# EXPERIMENTS', () => experiments), helperBootstrap, dockerRelay, sshAskpass },
+  {
+    helper: workspaceHelper.replace('# EXPERIMENTS', () => experiments),
+    helperBootstrap,
+    dockerDirectory,
+    dockerRelay,
+    sshAskpass,
+  },
   id => {
     if (workbenchWindow && !workbenchWindow.isDestroyed()) {
       workbenchWindow.webContents.send('workspace:disconnected', id);
@@ -267,10 +274,12 @@ app.whenReady().then(() => {
     }
     return chooseRemoteWorkspace(splashWindow, english);
   });
-  ipcMain.handle('startup:remote-submit', (event, config: RemoteWorkspaceConfig, password?: string) => {
+  ipcMain.handle('startup:remote-submit', async (event, config: RemoteWorkspaceConfig, password?: string) => {
     if (!remoteWorkspaceWindow || !isRemoteChooser(event.sender) || event.senderFrame !== event.sender.mainFrame)
       throw new Error('Invalid remote workspace request.');
-    selectedRemoteWorkspace = workspaces.prepareRemote(config, password);
+    const prepared = await workspaces.prepareRemote(event.sender, config, password);
+    if (!remoteWorkspaceWindow || event.sender.isDestroyed() || !isRemoteChooser(event.sender)) return;
+    selectedRemoteWorkspace = prepared;
     remoteWorkspaceWindow.close();
   });
   ipcMain.on('startup:remote-resize', (event, height: number) => {
