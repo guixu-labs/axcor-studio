@@ -1,0 +1,89 @@
+.topbar .agent-toggle[data-pending]::after {
+  content: attr(data-pending);
+  padding: 0 5px;
+  font-size: 0.75rem;
+  line-height: 17px;
+  color: white;
+  background: var(--action-bg);
+  border-radius: 9px;
+}
+.collaboration-choices {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  padding: 3px;
+  gap: 3px;
+  background: var(--bg);
+  border-radius: var(--radius-md);
+}
+.collaboration-choices button {
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 6px 2px;
+  color: var(--ink);
+  background: transparent;
+  font-size: 0.8125rem;
+  white-space: normal;
+  cursor: pointer;
+}
+.collaboration-choices button:hover {
+  background: var(--hover);
+}
+.collaboration-choices button[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: var(--sel);
+  color: var(--accent);
+  font-weight: 600;
+}
+.collaboration-inbox {
+  margin-top: 12px;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.collaboration-question,
+.collaboration-decision {
+  line-height: 1.5;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.collaboration-decision {
+  margin-block: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.collaboration-decision summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.collaboration-decision > summary {
+  padding: 10px;
+  background: var(--sel);
+  border-radius: 7px;
+}
+.collaboration-decision > summary div {
+  margin-top: 3px;
+  color: var(--ink);
+}
+.collaboration-question {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  padding: 10px;
+}
+.collaboration-question div > code {
+  display: block;
+  color: var(--muted);
+}
+.collaboration-question small {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.collaboration-question label {
+  margin-top: 0;
+}
+.collaboration-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--green);
+}

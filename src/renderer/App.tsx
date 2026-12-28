@@ -17,6 +17,7 @@ import { WorkspaceStart } from './components/WorkspaceStart';
 import { RunHistory, type RunReadState } from './components/RunHistory';
 import { MagicBar } from './components/MagicBar';
 import { AgentSidebar, useAgentChat } from './components/AgentSidebar';
+import { useCollaborationInbox } from './components/CollaborationInbox';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { WorkbenchExecutionClient } from './services/executionClient';
 import type { SessionModelOption } from '../shared/executionBackendIpc';
@@ -306,6 +307,7 @@ export default function App(): JSX.Element {
   }, []);
   const magicBar = useRef<HTMLInputElement>(null);
   const [agentOpen, setAgentOpen] = useState(false);
+  const inbox = useCollaborationInbox(workspace?.kind === 'local' ? workspace.id : undefined);
   useEffect(() => {
     const current = document.querySelector('.content-tab.active');
     if (!current?.parentElement) return;
@@ -2059,7 +2061,10 @@ export default function App(): JSX.Element {
             aria-label={t.agent}
             aria-pressed={agentOpen}
             aria-keyshortcuts="Control+L Meta+L"
-            title="Agent (⌘ / Ctrl + L)"
+            data-pending={inbox.count || undefined}
+            title={
+              inbox.count ? (english ? 'Pending decisions · ' : '待我确认 · ') + inbox.count : 'Agent (⌘ / Ctrl + L)'
+            }
             onClick={() => setAgentOpen(open => !open)}
           >
             <Sparkle aria-hidden="true" /> Agent
@@ -2709,6 +2714,7 @@ export default function App(): JSX.Element {
             }}
           />
           <AgentSidebar
+            inbox={inbox}
             chat={chat}
             close={() => setAgentOpen(false)}
             openChanges={openChanges}
