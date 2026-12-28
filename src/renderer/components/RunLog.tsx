@@ -122,10 +122,13 @@ function buildLog(events: RunEvent[], labels: Labels, graph: boolean): LogEntry[
     tools.set(key, tool);
   }
 
+  // Claude can echo a delegated prompt as user_message without its parent ID.
+  const pendingPrompts = new Map<ToolCall, string>();
   const attachResult = (event: RunEvent, data: Payload, standalone: boolean): boolean => {
     const key = toolKey(event, data.tool_use_id ?? data.id);
     const tool = key && tools.get(key);
     if (!tool) return false;
+    pendingPrompts.delete(tool);
     const output = data.content ?? data.output ?? data.result ?? data;
     const fields = toolArgumentRecord(output, undefined);
     const text = payloadText(fields ?? output);
@@ -165,13 +168,19 @@ function buildLog(events: RunEvent[], labels: Labels, graph: boolean): LogEntry[
     const data = record(event.payload);
     if (isToolCall(event)) {
       const tool = tools.get(callKey(event));
-      if (tool?.event === event) rows.push(tool);
+      if (tool?.event === event) {
+        rows.push(tool);
+        if (isSubagentTool(tool.name)) {
+          const prompt = nonempty(toolArgumentRecord(tool.input, tool.argument)?.prompt);
+          if (prompt) pendingPrompts.set(tool, prompt.trim());
+        }
+      }
       continue;
     }
     let kind = event.type;
     let preview: string | undefined;
     let blocks: Block[] = [];
-    const subagent = event.type !== 'subagent_context' && Object.hasOwn(labels.subagentEvents, event.type);
+    let subagent = event.type !== 'subagent_context' && Object.hasOwn(labels.subagentEvents, event.type);
     if (
       event.type === 'assistant_message' ||
       event.type === 'user_message' ||
@@ -180,6 +189,24 @@ function buildLog(events: RunEvent[], labels: Labels, graph: boolean): LogEntry[
     ) {
       kind = event.type === 'assistant_message' ? labels.assistant : labels.user;
       blocks = contentBlocks(event, data?.content ?? data?.prompt ?? data?.text ?? event.payload);
+      if (event.type === 'user_message' && blocks.length && blocks.every(block => !block.label)) {
+        const parent = nonempty(data?.parent_tool_use_id);
+        const text = blocks
+          .map(block => block.text)
+          .join('\n')
+          .trim();
+        const dispatch = parent
+          ? tools.get(toolKey(event, parent)!)
+          : [...pendingPrompts].find(([tool, prompt]) => tool.event.stepId === event.stepId && prompt === text)?.[0];
+        if (dispatch && pendingPrompts.get(dispatch) === text) {
+          pendingPrompts.delete(dispatch);
+          continue;
+        }
+        if (parent || nonempty(data?.parent_agent_id)) {
+          kind = labels.subagentInput;
+          subagent = true;
+        }
+      }
     } else if (event.type === 'tool_result') {
       if (data && attachResult(event, data, true)) continue;
       kind = labels.toolResult;

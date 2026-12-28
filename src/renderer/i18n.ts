@@ -487,6 +487,7 @@ export interface Messages {
     subagents: string;
     mainAgent: string;
     subagentDispatched: string;
+    subagentInput: string;
     subagentCall: string;
     subagentEvents: Record<string, string>;
     assistant: string;
@@ -736,6 +737,7 @@ export const messages: Record<LocaleId, Messages> = {
       subagents: '子代理',
       mainAgent: '主代理',
       subagentDispatched: '已调用',
+      subagentInput: '子代理输入',
       subagentCall: '子代理调用',
       assistant: '助手消息',
       user: '用户消息',
@@ -1309,6 +1311,7 @@ export const messages: Record<LocaleId, Messages> = {
       subagents: 'Subagents',
       mainAgent: 'Main agent',
       subagentDispatched: 'Dispatched',
+      subagentInput: 'Subagent input',
       subagentCall: 'Subagent call',
       assistant: 'Assistant message',
       user: 'User message',

@@ -19,6 +19,7 @@ type Labels = Messages['runDetail'];
 function isEcho(row: LogEntry, previous?: LogEntry) {
   return (
     row.event.type === 'user_message' &&
+    !row.subagent &&
     previous &&
     ['log_query', 'log_manual'].includes(previous.event.type) &&
     previous.event.stepId === row.event.stepId &&
