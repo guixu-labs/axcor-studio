@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import test, { type TestContext } from 'node:test';
 import { CollaborationService } from '../src/collaboration/collaborationService';
 import { PeerDirectory } from '../src/collaboration/peerDirectory';
@@ -151,6 +151,51 @@ test('a decision can be retried after an uncertain acknowledgement without repea
   assert.equal(result.status, 'completed');
   assert.equal(result.followUps?.[0].answer?.choice, 'migrate');
 });
+
+test(
+  'reopening offline verifies the saved decision and evidence independently of the contact directory',
+  unix,
+  async t => {
+    const { workspace, sender, receiver, send, decision, stop, alice, bobId } = await fixture(t);
+    const bob = receiver();
+    const id = await send();
+    const [item] = (await bob.inbox())!.items;
+    await bob.decide(decision(item.question.id));
+    const done = await sender().refresh(id);
+    assert.equal(done.status, 'completed');
+    const other = await send();
+    await sender().refresh(other);
+    await stop();
+    await rename(alice + '/contacts/' + bobId + '.json', alice + '/old-contact.json');
+    const valid = (await sender().get(id))!;
+    assert.equal(valid.followUps?.[0].answer?.choice, 'keep');
+    const file = workspace + '/.axcor/collaboration/tasks/' + id + '/task.json';
+    const original = await readFile(file, 'utf8');
+    for (const edit of [
+      (task: typeof valid) => (task.followUps![0].answer!.choice = 'migrate'),
+      (task: typeof valid) => (task.followUps![0].answer!.text = 'unverified response'),
+      (task: typeof valid) => (task.conclusions[0].statement = 'unverified result'),
+      (task: typeof valid) => (task.evidence[1].locator = 'unverified.py:1'),
+      (task: typeof valid) => (task.delivery = undefined),
+    ]) {
+      const altered = structuredClone(valid);
+      edit(altered);
+      await writeFile(file, JSON.stringify(altered));
+      const service = sender();
+      await assert.rejects(service.get(id), /approval/);
+      const rows = await service.list();
+      const record = rows.find(task => task.id === id)!;
+      assert.equal(record.status, 'failed');
+      assert.equal(record.followUps, undefined);
+      assert.deepEqual(record.conclusions, []);
+      assert.deepEqual(record.evidence, []);
+      assert.equal(rows.find(task => task.id === other)?.status, 'waiting_human');
+      assert.equal(await readFile(file, 'utf8'), JSON.stringify(altered));
+    }
+    await writeFile(file, original);
+    assert.deepEqual(await sender().get(id), valid);
+  },
+);
 
 test('rejects malformed inboxes and mismatched acknowledgements', unix, async t => {
   const { receiver, send, decision, project, bob } = await fixture(t);

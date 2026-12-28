@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { checkScope, requestFor, taskInput } from './approval';
-import { prepareDelivery, synchronize } from './asyncDelivery';
+import { prepareDelivery, synchronize, verifyDelivery } from './asyncDelivery';
 import { suggestedInterface } from './followUps';
 import { OwnerInbox } from './decisionInbox';
 import { PeerDirectory } from './peerDirectory';
@@ -29,6 +29,15 @@ function snapshotEvidence(snapshot: EvidenceSnapshot) {
     capturedAt: snapshot.capturedAt,
     snapshotId: snapshot.id,
   };
+}
+
+function requiresVerification(task: CollaborationTask) {
+  return task.followUps !== undefined || Boolean(task.interaction && task.delivery);
+}
+
+function visibleTo(task: CollaborationTask, owner?: string) {
+  if (task.protocolVersion === 1) return task.followUps === undefined && task.interaction === undefined;
+  return task.protocolVersion === 2 && !!owner && task.requester?.fingerprint === owner;
 }
 
 export class CollaborationService {
@@ -86,19 +95,33 @@ export class CollaborationService {
 
   async list(): Promise<CollaborationTask[]> {
     const owner = await this.peers.localId();
-    return (await this.store.list()).filter(
-      task => task.protocolVersion === 1 || (owner && task.requester.fingerprint === owner),
-    );
+    const rows = (await this.store.list()).filter(task => visibleTo(task, owner));
+    if (!rows.some(requiresVerification)) return rows;
+    const approval = await this.peers.localApproval();
+    return rows.map(task => {
+      if (!requiresVerification(task)) return task;
+      try {
+        verifyDelivery(task, approval);
+        return task;
+      } catch {
+        // Keep the original file for recovery. Never show an unverified answer as an owner's decision.
+        return {
+          ...task,
+          status: 'failed' as const,
+          delivery: undefined,
+          followUps: undefined,
+          evidence: [],
+          conclusions: [],
+          error: 'Stored collaboration result could not be verified.',
+        };
+      }
+    });
   }
 
   async get(taskId: string): Promise<CollaborationTask | undefined> {
     const task = await this.store.get(taskId);
-    if (
-      task &&
-      task.protocolVersion !== 1 &&
-      (!task.requester.fingerprint || task.requester.fingerprint !== (await this.peers.localId()))
-    )
-      return;
+    if (!task || !visibleTo(task, task.protocolVersion === 1 ? undefined : await this.peers.localId())) return;
+    if (requiresVerification(task)) verifyDelivery(task, await this.peers.localApproval());
     return task;
   }
 

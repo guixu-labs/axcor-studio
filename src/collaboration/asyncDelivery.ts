@@ -7,11 +7,15 @@ import type { PeerDirectory } from './peerDirectory';
 import type { CollaborationTaskStore } from './taskStore';
 
 type Connection = Awaited<ReturnType<PeerDirectory['connect']>>;
+type Approval = Pick<Connection, 'receipt'> & Partial<Pick<Connection, 'peer'>>;
 type Operation = 'send' | 'refresh' | 'cancel' | InterfaceReply;
 
-function payload(task: CollaborationTask, delivery: TaskDelivery, connection: Connection) {
+function payload(task: CollaborationTask, delivery: TaskDelivery, connection: Approval) {
   const { protocolVersion, id, type, question, deliverables, scope } = task;
-  const { requester, collaborator } = connection.peer;
+  // A live dispatch always uses the pinned contact. Offline verification reconstructs the same wire identities.
+  const { requester, collaborator: target } = connection.peer ?? task;
+  const { principalId, agentId, projectId, fingerprint } = target;
+  const collaborator = { principalId, agentId, projectId, fingerprint };
   const { manifestHash, expiresAt } = delivery;
   return JSON.stringify({
     protocolVersion,
@@ -20,7 +24,7 @@ function payload(task: CollaborationTask, delivery: TaskDelivery, connection: Co
   });
 }
 
-function seal(task: CollaborationTask, delivery: TaskDelivery, connection: Connection) {
+function seal(task: CollaborationTask, delivery: TaskDelivery, connection: Approval) {
   const body = payload(task, delivery, connection);
   const binding: unknown[] = [
     body,
@@ -31,7 +35,17 @@ function seal(task: CollaborationTask, delivery: TaskDelivery, connection: Conne
     delivery.cancelling,
   ];
   if (task.interaction || task.followUps || delivery.pendingReply || delivery.suggestedInterface)
-    binding.push(delivery.suggestedInterface, task.followUps, delivery.pendingReply);
+    binding.push(
+      delivery.suggestedInterface,
+      task.followUps,
+      delivery.pendingReply,
+      task.collaborator,
+      task.title,
+      task.createdAt,
+      task.conclusions,
+      task.evidence,
+      task.error,
+    );
   return { ...delivery, receipt: connection.receipt(JSON.stringify(binding)) };
 }
 
@@ -140,19 +154,25 @@ async function save(
   return updated;
 }
 
+export function verifyDelivery(task: CollaborationTask, connection: Approval) {
+  const delivery = task.delivery;
+  if (
+    !delivery ||
+    typeof delivery.receipt !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(delivery.receipt) ||
+    !timingSafeEqual(Buffer.from(delivery.receipt), Buffer.from(seal(task, delivery, connection).receipt))
+  )
+    throw Error('Missing or changed task approval. Create and review a new task.');
+  return delivery;
+}
+
 export async function synchronize(
   store: CollaborationTaskStore,
   task: CollaborationTask,
   connection: Connection,
   operation: Operation,
 ): Promise<CollaborationTask> {
-  const delivery = task.delivery;
-  if (
-    !delivery ||
-    !/^[a-f0-9]{64}$/.test(delivery.receipt) ||
-    !timingSafeEqual(Buffer.from(delivery.receipt), Buffer.from(seal(task, delivery, connection).receipt))
-  )
-    throw Error('Missing or changed task approval. Create and review a new task.');
+  const delivery = verifyDelivery(task, connection);
   const request = payload(task, delivery, connection);
   if (!(Date.parse(delivery.expiresAt) > Date.now()))
     return save(store, task, connection, { status: 'stale', error: 'Task authorization expired.' }, 'task.stale');
