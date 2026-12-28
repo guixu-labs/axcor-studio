@@ -31,7 +31,8 @@ export class TaskMonitor {
         // A manual refresh, cancellation or workspace switch can supersede a poll.
         if (this.timers.get(id) !== timer || !this.active()) return;
         if (update.updatedAt !== task.updatedAt) this.notify(update);
-        this.watch(update, update.error ? Math.min(wait * 2, 60_000) : 2000);
+        const interval = update.status === 'waiting_human' ? 8000 : 2000;
+        this.watch(update, update.error ? Math.min(wait * 2, 60_000) : interval);
       } catch (error) {
         if (this.timers.get(id) === timer && this.active()) {
           this.timers.delete(id);

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { checkScope, requestFor, taskInput } from './approval';
 import { prepareDelivery, synchronize } from './asyncDelivery';
+import { suggestedInterface } from './followUps';
 import { PeerDirectory } from './peerDirectory';
 import type {
   CollaborationTask,
@@ -9,6 +10,7 @@ import type {
   CollaborationReview,
   CollaboratorAgentConfig,
   EvidenceSnapshot,
+  InterfaceReply,
 } from '../shared/collaboration';
 import { HttpCollaboratorAdapter, type CollaboratorAdapter } from './collaboratorAdapter';
 import { CollaborationTaskStore } from './taskStore';
@@ -106,8 +108,13 @@ export class CollaborationService {
     }
     checkScope(task, this.workspaceId, connection?.peer);
     if (task.status !== 'awaiting_approval') throw Error('Collaboration task is no longer awaiting approval.');
-    const snapshot = await this.store.readSnapshot(task);
-    this.pending = { task, snapshot, token: randomUUID() };
+    const { snapshot, text } = await this.store.readControlledWorkflow(task);
+    this.pending = {
+      task,
+      snapshot,
+      token: randomUUID(),
+      ...(task.interaction && { suggestedInterface: suggestedInterface(task.question, text) }),
+    };
     return structuredClone(this.pending);
   }
 
@@ -130,13 +137,14 @@ export class CollaborationService {
       if (!isDeepStrictEqual(current, review.task)) throw Error('Task changed. Review again.');
       if (!connection) this.requireLoopback(config.endpoint);
       const queued: CollaborationTask = { ...current, status: 'queued' };
-      if (connection) queued.delivery = prepareDelivery(queued, snapshot, connection);
+      if (connection) queued.delivery = prepareDelivery(queued, snapshot, connection, review.suggestedInterface);
       return queued;
     });
     await this.store.appendEvent(taskId, 'task.approved', task.requester.agentId, {
       collaboratorAgent: config.id,
       endpoint: config.endpoint,
       scope: task.scope,
+      interaction: task.interaction,
       snapshotId: snapshot.id,
       manifestHash: snapshot.manifestHash,
       peer: connection?.peer.collaborator.fingerprint,
@@ -177,13 +185,22 @@ export class CollaborationService {
     return this.exclusive(taskId, () => this.applyAction(taskId, 'refresh'));
   }
 
-  private async applyAction(taskId: string, action: 'refresh' | 'cancel'): Promise<CollaborationTask> {
+  async answer(taskId: string, reply: InterfaceReply): Promise<CollaborationTask> {
+    if (!reply || typeof reply !== 'object') throw Error('Invalid interface reply.');
+    return this.exclusive(taskId, () => this.applyAction(taskId, reply));
+  }
+
+  private async applyAction(
+    taskId: string,
+    action: 'refresh' | 'cancel' | InterfaceReply,
+  ): Promise<CollaborationTask> {
     const task = await this.requireTask(taskId);
-    if (task.protocolVersion === 2 && ['queued', 'running'].includes(task.status)) {
+    if (task.protocolVersion === 2 && ['queued', 'running', 'waiting_human'].includes(task.status)) {
       const connection = await this.peers.connect(task.collaborator.configId);
       checkScope(task, this.workspaceId, connection.peer);
       return synchronize(this.store, task, connection, action);
     }
+    if (typeof action === 'object') throw Error('This question is no longer pending.');
     if (action === 'refresh' || task.status !== 'awaiting_approval') return task;
     const updated = await this.store.update(taskId, current => ({ ...current, status: 'cancelled' }));
     await this.store.appendEvent(taskId, 'task.cancelled', task.requester.agentId);

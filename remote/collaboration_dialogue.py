@@ -78,7 +78,7 @@ def answer(db, row, data, owner):
         valid = text == ""
     elif owner:
         valid = (choice in ("keep", "migrate") and len(text) <= 500 and text == text.strip()
-                 and not re.search(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]", text))
+                 and not re.search(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]", text))
     else:
         valid = choice in ("provide", "suggest") and len(text) <= 128 and re.fullmatch(IDENTIFIER, text)
     if not valid:

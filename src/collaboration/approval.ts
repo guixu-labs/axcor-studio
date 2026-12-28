@@ -31,11 +31,14 @@ export function taskInput(
   if (!question || question.length > 4000) throw Error('Enter a question of up to 4000 characters.');
   if (peer && (peer.collaborator.agentId !== agentId || peer.endpoint !== draft.endpoint))
     throw Error('Contact changed. Select the paired agent again.');
+  if (draft.interaction !== undefined && (!peer || !['clarify', 'confirm_compatibility'].includes(draft.interaction)))
+    throw Error('Select a supported interaction with a paired agent.');
   const endpoint = peer?.endpoint ?? collaboratorEndpoint(draft.endpoint);
   return {
     type: 'interface_impact_analysis',
     title: question.slice(0, 120),
     question,
+    ...(draft.interaction && { interaction: draft.interaction }),
     deliverables: ['affected_call_sites', 'compatibility_tests'],
     requester: peer?.requester ?? { principalId: 'local-user', agentId: 'requester-agent' },
     collaborator: peer
@@ -60,6 +63,8 @@ export function taskInput(
 }
 
 export function checkScope(task: CollaborationTask, workspaceId: string, peer?: CollaborationPeer) {
+  if (task.status === 'awaiting_approval' && (task.followUps || task.delivery))
+    throw Error('Unexpected task history. Create and review a new task.');
   const { source, question, collaborator, scope } = task;
   const { agentId, endpoint } = collaborator;
   if (!endpoint || !source.workflowId) throw Error('Missing saved recipient or workflow. Create a new task.');
@@ -68,6 +73,7 @@ export function checkScope(task: CollaborationTask, workspaceId: string, peer?: 
       workspaceId,
       workflow: source.workflowId,
       question,
+      interaction: task.interaction,
       agentId,
       endpoint,
       allowRead: scope.tools.includes('read'),

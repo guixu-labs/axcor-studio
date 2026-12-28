@@ -1,12 +1,13 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import type { CollaborationTask, EvidenceSnapshot, TaskDelivery } from '../shared/collaboration';
+import type { CollaborationTask, EvidenceSnapshot, InterfaceReply, TaskDelivery } from '../shared/collaboration';
 import { parseResult } from './collaboratorAdapter';
+import { automaticReply, checkReply, readFollowUps } from './followUps';
 import type { PeerDirectory } from './peerDirectory';
 import type { CollaborationTaskStore } from './taskStore';
 
 type Connection = Awaited<ReturnType<PeerDirectory['connect']>>;
-type Operation = 'send' | 'refresh' | 'cancel';
+type Operation = 'send' | 'refresh' | 'cancel' | InterfaceReply;
 
 function payload(task: CollaborationTask, delivery: TaskDelivery, connection: Connection) {
   const { protocolVersion, id, type, question, deliverables, scope } = task;
@@ -14,20 +15,38 @@ function payload(task: CollaborationTask, delivery: TaskDelivery, connection: Co
   const { manifestHash, expiresAt } = delivery;
   return JSON.stringify({
     protocolVersion,
-    task: { id, type, question, deliverables, requester, collaborator, scope },
+    task: { id, type, question, deliverables, requester, collaborator, scope, interaction: task.interaction },
     snapshot: { manifestHash, expiresAt },
   });
 }
 
 function seal(task: CollaborationTask, delivery: TaskDelivery, connection: Connection) {
   const body = payload(task, delivery, connection);
-  const binding = [body, task.source, task.snapshotId, task.status, delivery.revision, delivery.cancelling];
+  const binding: unknown[] = [
+    body,
+    task.source,
+    task.snapshotId,
+    task.status,
+    delivery.revision,
+    delivery.cancelling,
+  ];
+  if (task.interaction || task.followUps || delivery.pendingReply || delivery.suggestedInterface)
+    binding.push(delivery.suggestedInterface, task.followUps, delivery.pendingReply);
   return { ...delivery, receipt: connection.receipt(JSON.stringify(binding)) };
 }
 
-export function prepareDelivery(task: CollaborationTask, snapshot: EvidenceSnapshot, connection: Connection) {
+export function prepareDelivery(
+  task: CollaborationTask,
+  snapshot: EvidenceSnapshot,
+  connection: Connection,
+  suggestedInterface?: string,
+) {
   const { manifestHash, expiresAt } = snapshot;
-  return seal(task, { manifestHash, expiresAt, revision: 0, cancelling: false, receipt: '' }, connection);
+  return seal(
+    task,
+    { manifestHash, expiresAt, revision: 0, cancelling: false, receipt: '', suggestedInterface },
+    connection,
+  );
 }
 
 function parseUpdate(
@@ -51,15 +70,28 @@ function parseUpdate(
     (data.revision === delivery.revision && data.status !== task.status)
   )
     throw Error('Invalid task binding or revision.');
-  const updated = { ...delivery, revision: data.revision, cancelling: false };
+  const followUps = readFollowUps(task, data);
+  const updated = { ...delivery, revision: data.revision, cancelling: false, pendingReply: undefined };
+  const snapshots = task.evidence.filter(item => item.sourceKind === 'snapshot');
   if (['queued', 'running', 'cancelled'].includes(data.status)) {
     if (!isDeepStrictEqual(data.conclusions, []) || !isDeepStrictEqual(data.evidence, []))
       throw Error('Unexpected partial result.');
-    return { delivery: updated, status: data.status, error: undefined };
+    return {
+      delivery: updated,
+      status: data.status,
+      error: undefined,
+      followUps,
+      conclusions: [],
+      evidence: snapshots,
+    };
   }
   const result = parseResult(data, 2, collaborator.agentId);
   if (
-    result.status === 'waiting_human' ||
+    (result.status === 'waiting_human' && (result.error || (!result.evidence.length && result.conclusions.length))) ||
+    (followUps?.at(-1)?.kind === 'compatibility' && !result.conclusions.some(item => item.type === 'fact')) ||
+    (task.followUps?.at(-1)?.kind === 'compatibility' &&
+      (!isDeepStrictEqual(task.evidence, [...snapshots, ...result.evidence]) ||
+        !isDeepStrictEqual(task.conclusions, result.conclusions))) ||
     result.evidence.some(
       item =>
         item.sourceKind !== 'file' ||
@@ -73,10 +105,11 @@ function parseUpdate(
     throw Error('Unexpected result scope.');
   return {
     delivery: updated,
+    followUps,
     status: result.status,
     error: result.error,
     conclusions: result.conclusions,
-    evidence: [...task.evidence, ...result.evidence],
+    evidence: [...snapshots, ...result.evidence],
   };
 }
 
@@ -95,9 +128,13 @@ async function save(
     return next;
   });
   const remote = updated.delivery!.revision > task.delivery!.revision;
+  const turn = updated.followUps?.at(-1);
   await store.appendEvent(task.id, event, remote ? task.collaborator.agentId : task.requester.agentId, {
     status: updated.status,
     revision: updated.delivery!.revision,
+    questionId: turn?.id,
+    kind: turn?.kind,
+    choice: turn?.answer?.choice ?? updated.delivery?.pendingReply?.choice,
     error: updated.error,
   });
   return updated;
@@ -120,6 +157,7 @@ export async function synchronize(
   if (!(Date.parse(delivery.expiresAt) > Date.now()))
     return save(store, task, connection, { status: 'stale', error: 'Task authorization expired.' }, 'task.stale');
 
+  if (typeof operation === 'object') return sendReply(store, task, connection, checkReply(task, operation));
   if (operation === 'cancel' && !delivery.cancelling)
     task = await save(
       store,
@@ -128,12 +166,47 @@ export async function synchronize(
       { delivery: { ...delivery, cancelling: true }, error: undefined },
       'task.cancel_requested',
     );
-  const cancelling = task.delivery!.cancelling;
+  const updated = await exchange(store, task, connection, operation, request);
+  const reply = automaticReply(updated);
+  return reply ? sendReply(store, updated, connection, reply) : updated;
+}
+
+async function sendReply(
+  store: CollaborationTaskStore,
+  task: CollaborationTask,
+  connection: Connection,
+  pendingReply: NonNullable<TaskDelivery['pendingReply']>,
+) {
+  // Persist before sending so a lost acknowledgement can only replay the same answer.
+  const delivery = { ...task.delivery!, pendingReply };
+  const pending = await save(store, task, connection, { delivery, error: undefined }, 'task.reply_pending');
+  return exchange(store, pending, connection, 'refresh', payload(task, delivery, connection));
+}
+
+async function exchange(
+  store: CollaborationTaskStore,
+  task: CollaborationTask,
+  connection: Connection,
+  operation: 'send' | 'refresh' | 'cancel',
+  request: string,
+) {
+  const delivery = task.delivery!;
+  const { cancelling, pendingReply, revision } = delivery;
+  if (!cancelling && pendingReply && (await store.readSnapshot(task)).manifestHash !== delivery.manifestHash)
+    throw Error('Approved snapshot changed.');
   const submit = () => connection.exchange('POST', task.id, request);
   let response;
   try {
-    response =
-      operation === 'send' ? await submit() : await connection.exchange(cancelling ? 'DELETE' : 'GET', task.id);
+    if (cancelling) response = await connection.exchange('DELETE', task.id);
+    else if (pendingReply) {
+      const requestHash = createHash('sha256').update(request).digest('hex');
+      response = await connection.exchange(
+        'ANSWER',
+        task.id,
+        JSON.stringify({ ...pendingReply, requestHash, revision }),
+      );
+      if (response.code === 409) response = await connection.exchange('GET', task.id);
+    } else response = operation === 'send' ? await submit() : await connection.exchange('GET', task.id);
   } catch (error) {
     return save(store, task, connection, { error: (error as Error).message }, 'task.disconnected');
   }
@@ -167,7 +240,8 @@ export async function synchronize(
   let update: Partial<CollaborationTask>;
   try {
     update = parseUpdate(task, connection, request, body);
-    if (cancelling && ['queued', 'running'].includes(update.status!)) throw Error('Unconfirmed cancellation.');
+    if (cancelling && ['queued', 'running', 'waiting_human'].includes(update.status!))
+      throw Error('Unconfirmed cancellation.');
   } catch {
     update = { status: 'failed', error: 'Invalid agent response. Verify the paired agent and task protocol.' };
   }

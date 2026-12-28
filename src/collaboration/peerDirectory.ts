@@ -105,15 +105,15 @@ export class PeerDirectory {
         createHmac('sha256', approval)
           .update(JSON.stringify([this.workspace, body]))
           .digest('hex'),
-      exchange: (method: 'POST' | 'GET' | 'DELETE', taskId: string, body?: string) => {
+      exchange: (method: 'POST' | 'GET' | 'DELETE' | 'ANSWER', taskId: string, body?: string) => {
         if (!/^collab_[\da-f-]{36}$/.test(taskId)) throw Error('Invalid collaboration task ID.');
-        const route = method === 'POST' ? ROUTE : ROUTE + '/' + taskId;
+        const route = method === 'POST' ? ROUTE : ROUTE + '/' + taskId + (method === 'ANSWER' ? '/answers' : '');
         return new Promise<{ code: number; body: string }>((resolve, reject) => {
           const signal = AbortSignal.timeout(8000);
           const req = request(
             remote.endpoint + route,
             {
-              method,
+              method: method === 'ANSWER' ? 'POST' : method,
               signal,
               agent: false,
               minVersion: 'TLSv1.2',

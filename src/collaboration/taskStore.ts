@@ -251,6 +251,10 @@ export class CollaborationTaskStore {
   }
 
   async readSnapshot(task: CollaborationTask): Promise<EvidenceSnapshot> {
+    return (await this.readControlledWorkflow(task)).snapshot;
+  }
+
+  async readControlledWorkflow(task: CollaborationTask) {
     const id = safeTaskId(task.snapshotId!);
     const directory = path.join(this.taskDirectory(task.id), 'evidence', 'snapshots', id);
     const read = (name: string) =>
@@ -278,6 +282,6 @@ export class CollaborationTaskStore {
       !task.evidence.some(ref => ref.snapshotId === id && ref.contentHash === manifestHash)
     )
       throw Error('Snapshot invalid or expired. Create a new task.');
-    return manifest;
+    return { snapshot: manifest, text: saved };
   }
 }
