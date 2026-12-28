@@ -1,11 +1,42 @@
 import { ArrowClockwise, CheckCircle, Clock } from '@phosphor-icons/react';
 import { useCallback, useEffect, useState } from 'react';
-import type { CompatibilityChoice, DecisionInbox, DecisionItem } from '../../shared/collaboration';
+import {
+  needsInterface,
+  type CollaborationTask,
+  type CompatibilityChoice,
+  type DecisionInbox,
+  type DecisionItem,
+} from '../../shared/collaboration';
 import { errorMessage, useReportError } from './WorkbenchErrorDialog';
 import './collaboration.css';
 
 export function useCollaborationInbox(workspaceId?: string) {
   const [request, reload] = useState(0);
+  const [unread, setUnread] = useState(false);
+  const markRead = useCallback(() => setUnread(false), []);
+  const [missing, setMissing] = useState<string[]>([]);
+  const observe = useCallback(
+    (task: CollaborationTask) => {
+      if (!workspaceId || task.source.workspaceId !== workspaceId) return;
+      setMissing(ids => {
+        const needed = needsInterface(task);
+        if (needed === ids.includes(task.id)) return ids;
+        return needed ? [task.id, ...ids] : ids.filter(id => id !== task.id);
+      });
+    },
+    [workspaceId],
+  );
+  useEffect(() => {
+    setMissing([]);
+    setUnread(false);
+    if (workspaceId)
+      return window.collaboration.subscribe(task => {
+        if (task.source.workspaceId !== workspaceId) return;
+        observe(task);
+        if (task.error || ['blocked', 'failed', 'completed', 'cancelled', 'stale'].includes(task.status))
+          setUnread(true);
+      });
+  }, [workspaceId, observe]);
   const refresh = useCallback(() => reload(n => n + 1), []);
   const [state, setState] = useState<{ workspaceId: string; inbox?: DecisionInbox; error?: string }>();
   useEffect(() => {
@@ -37,6 +68,11 @@ export function useCollaborationInbox(workspaceId?: string) {
   const current = state?.workspaceId === workspaceId ? state : undefined;
   return {
     ...current,
+    unread,
+    markRead,
+    observe,
+    missing: missing.length,
+    pending: missing.length + (current?.inbox?.items.length ?? 0),
     count: current?.inbox?.items.length ?? 0,
     refresh,
   };
@@ -51,7 +87,7 @@ const changes = {
   signature: ['调整接口', 'Signature change'],
 };
 
-const choices = {
+export const compatibilityLabels = {
   keep: ['保留兼容', 'Keep compatible'],
   migrate: ['协同迁移', 'Coordinate migration'],
   decline: ['暂不确认', 'Decline'],
@@ -141,7 +177,9 @@ function DecisionCard({
         choice,
         text: choice === 'decline' ? '' : note.trim(),
       });
-      onSent((english ? 'Replied to ' : '已回复 ') + requester.principalId + ' · ' + choices[choice][language]);
+      onSent(
+        (english ? 'Replied to ' : '已回复 ') + requester.principalId + ' · ' + compatibilityLabels[choice][language],
+      );
     } catch (error) {
       report(error, english ? 'Decision unconfirmed. Check the inbox.' : '尚未确认回复结果，请核对最新待办');
     } finally {
@@ -174,9 +212,9 @@ function DecisionCard({
           </div>
         </details>
         <div className="collaboration-choices" role="group" aria-label={english ? 'Compatibility' : '兼容要求'}>
-          {(Object.keys(choices) as CompatibilityChoice[]).map(option => (
+          {(Object.keys(compatibilityLabels) as CompatibilityChoice[]).map(option => (
             <button key={option} aria-pressed={choice === option} disabled={busy} onClick={() => select(option)}>
-              {choices[option][language]}
+              {compatibilityLabels[option][language]}
             </button>
           ))}
         </div>

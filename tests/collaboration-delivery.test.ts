@@ -16,6 +16,9 @@ type Exchange = Awaited<ReturnType<PeerDirectory['connect']>>['exchange'];
 test('only one explicitly named symbol can be preapproved', () => {
   assert.equal(suggestedInterface('修改 api.submit_task 接口', ''), 'api.submit_task');
   assert.equal(suggestedInterface('修改接口 submit_task', 'interface: other'), 'submit_task');
+  assert.equal(suggestedInterface('修改 submit_task 接口，和 bob 确认', '', 'bob'), 'submit_task');
+  assert.equal(suggestedInterface('修改 foo 和 bob 接口', '', 'bob'), undefined);
+  assert.equal(suggestedInterface('修改 foo 接口，和 bar 确认', '', 'bob'), undefined);
   assert.equal(suggestedInterface('修改接口', 'interface: "submit_task"'), 'submit_task');
   for (const question of ['修改 foo 和 bar 接口', '修改 foo 接口和 bar 接口', 'foo()', '`foo`', '修改 foo_api']) {
     assert.equal(suggestedInterface(question, 'interface: other'), undefined);

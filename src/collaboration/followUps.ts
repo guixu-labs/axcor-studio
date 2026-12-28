@@ -7,8 +7,13 @@ export function isSymbol(value: unknown): value is string {
 }
 
 // Only a named interface in the question or a single explicit scalar in the reviewed snapshot is eligible.
-export function suggestedInterface(question: string, workflow: string) {
+export function suggestedInterface(question: string, workflow: string, owner?: string) {
   if (/`|[a-zA-Z_0-9]\s*\(/.test(question)) return;
+  // Only ignore the paired principal when the phrase explicitly addresses them.
+  question = question.replace(
+    /(?:和|与|跟|请|找|让)\s*@?([\w.-]+)(?=\s*(?:确认|核对|沟通|讨论|检查))/g,
+    (phrase, name: string) => (name === owner ? ' ' : phrase),
+  );
   const names = new Set<string>();
   for (const match of question.matchAll(/(?<![\w.])([a-zA-Z_][\w.]*)\s*(?:接口|\binterface\b)/gi))
     names.add(match[1]);

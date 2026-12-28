@@ -126,7 +126,9 @@ export class CollaborationService {
       task,
       snapshot,
       token: randomUUID(),
-      ...(task.interaction && { suggestedInterface: suggestedInterface(task.question, text) }),
+      ...(task.interaction && {
+        suggestedInterface: suggestedInterface(task.question, text, task.collaborator.principalId),
+      }),
     };
     return structuredClone(this.pending);
   }

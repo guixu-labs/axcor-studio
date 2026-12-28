@@ -259,6 +259,16 @@ export function isActiveDelivery(task: CollaborationTask): boolean {
   );
 }
 
+export function needsInterface(task: CollaborationTask): boolean {
+  return (
+    task.status === 'waiting_human' &&
+    isActiveDelivery(task) &&
+    !task.delivery?.cancelling &&
+    !task.delivery?.pendingReply &&
+    task.followUps?.at(-1)?.kind === 'interface'
+  );
+}
+
 export function isCollaborationTaskStatus(value: unknown): value is CollaborationTaskStatus {
   return (
     typeof value === 'string' &&

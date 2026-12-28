@@ -107,7 +107,7 @@ function parseUpdate(
     delivery: updated,
     followUps,
     status: result.status,
-    error: result.error,
+    error: followUps?.at(-1)?.answer?.choice === 'decline' ? undefined : result.error,
     conclusions: result.conclusions,
     evidence: [...snapshots, ...result.evidence],
   };

@@ -2075,9 +2075,16 @@ export default function App(): JSX.Element {
             aria-label={t.agent}
             aria-pressed={agentOpen}
             aria-keyshortcuts="Control+L Meta+L"
-            data-pending={inbox.count || undefined}
+            data-pending={inbox.pending || undefined}
+            data-unread={inbox.unread || undefined}
             title={
-              inbox.count ? (english ? 'Pending decisions · ' : '待我确认 · ') + inbox.count : 'Agent (⌘ / Ctrl + L)'
+              inbox.pending
+                ? (english ? 'Pending requests · ' : '协作待办 · ') + inbox.pending
+                : inbox.unread
+                  ? english
+                    ? 'New collaboration result'
+                    : '有新的协作结果'
+                  : 'Agent (⌘ / Ctrl + L)'
             }
             onClick={() => setAgentOpen(open => !open)}
           >
