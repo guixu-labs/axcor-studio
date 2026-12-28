@@ -1,6 +1,6 @@
-import { confirmRun, launchWorkbench, workbenchPage } from './launch';
+import { confirmRun, launchWorkbench, silentMode, workbenchPage } from './launch';
 import { test, expect } from '@playwright/test';
-import { type ElectronApplication, type Page } from 'playwright';
+import { type ElectronApplication, type Locator, type Page } from 'playwright';
 import fs from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
@@ -9,6 +9,19 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 
 const invalidWorkflowError = `工作流文件缺少节点定义：packages/${'generated-workflow-definitions-'.repeat(6)}.yaml`;
+
+async function fillWorkflowFile(input: Locator) {
+  // On macOS a matching datalist suggestion can crash Electron when its window is hidden.
+  // Reconnect the list only after focus leaves the field so it won't open a native popup.
+  const listId = process.platform === 'darwin' && silentMode() ? await input.getAttribute('list') : null;
+  if (listId) await input.evaluate(field => field.removeAttribute('list'));
+  try {
+    await input.fill('workflow.yaml');
+    if (listId) await input.blur();
+  } finally {
+    if (listId) await input.evaluate((field, id) => field.setAttribute('list', id), listId);
+  }
+}
 
 test.describe('run configuration', () => {
   let app: ElectronApplication;
@@ -85,6 +98,10 @@ test.describe('run configuration', () => {
           /* keep empty */
         }
         const fixtureReply = (value: unknown) => res.end(JSON.stringify(value));
+        if (req.url === '/api/v1/runs/run-params-1/driver/op') {
+          fixtureReply({ operation_id: 'op', phase: 'failed', error: 'Checkpoint no longer available' });
+          return;
+        }
         if (req.url === '/api/observe/data?pageSize=1') {
           fixtureReply({ items: [] });
           return;
@@ -343,6 +360,15 @@ test.describe('run configuration', () => {
                         failure_reason: 'reviewer unavailable',
                       },
                     },
+                    {
+                      event_type: 'node_history',
+                      data: {
+                        node_id: 'check',
+                        status: 'running',
+                        attempt: 2,
+                        checkpoint: { ref: 'check-w2:scope_start:e1' },
+                      },
+                    },
                     { event_type: 'process_output', context: 'prep:agents', data: { line: 'setup line' } },
                   ].map((event, index) => ({
                     ...event,
@@ -357,7 +383,7 @@ test.describe('run configuration', () => {
                 JSON.stringify({
                   events: [
                     {
-                      id: 7,
+                      id: 8,
                       run_id: 'run-params-1',
                       source: 'events',
                       session_id: 'exec',
@@ -491,7 +517,7 @@ test.describe('run configuration', () => {
     await expect(program).toHaveValue(file);
     await expect(label).toHaveValue('draft-check');
     expect(capturedBodies).toHaveLength(0);
-    await program.fill('workflow.yaml');
+    await fillWorkflowFile(program);
     await setup.getByRole('button', { name: '核对运行配置' }).click();
     await expect(review).toContainText(path.join(workspaceDir, 'workflow.yaml'));
     await review.getByRole('button', { name: '确认启动', exact: true }).dblclick();
@@ -724,7 +750,7 @@ test.describe('run configuration', () => {
         git(fixture, 'clone', '-q', '-b', 'candidate', bare, clone);
         await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 640));
         await window.getByRole('button', { name: '运行配置', exact: true }).click();
-        await window.getByLabel('运行文件', { exact: true }).fill('workflow.yaml');
+        await fillWorkflowFile(window.getByLabel('运行文件', { exact: true }));
         await window.getByLabel('运行名称').fill('share-' + sharing);
         await expect(window.getByRole('radio', { name: '隔离工作区运行' })).toBeChecked();
         await confirmRun(window);
@@ -1258,7 +1284,7 @@ test.describe('run configuration', () => {
         await window.getByLabel('提示词', { exact: true }).fill('普通调试');
         await window.getByLabel('模型', { exact: true }).selectOption('claude-sonnet-4-6');
       } else {
-        await window.getByLabel('运行文件', { exact: true }).fill('workflow.yaml');
+        await fillWorkflowFile(window.getByLabel('运行文件', { exact: true }));
         await window.getByLabel('运行名称').fill('manual-save');
       }
       await window.getByRole('radio', { name: '当前工作区调试' }).check();
@@ -1461,6 +1487,11 @@ test.describe('run configuration', () => {
       await expect.poll(fitted).toBe(true);
       await window.screenshot({ path: test.info().outputPath('graph-' + size + '.png'), scale: 'css' });
     }
+    await window.getByRole('button', { name: '回滚节点' }).click();
+    await window.getByRole('button', { name: '确认回滚' }).click();
+    const error = window.getByRole('dialog').filter({ hasText: 'Checkpoint no longer available' });
+    await error.getByRole('button', { name: '关闭' }).click();
+    await expect(window.getByRole('button', { name: '回滚节点' })).toBeEnabled();
     await expect(nodeLog).not.toContainText('prepare line');
     await expect(nodeLog).not.toContainText('setup line');
     await check.click();
@@ -1471,7 +1502,7 @@ test.describe('run configuration', () => {
     await window.getByRole('button', { name: '运行日志' }).click();
     await expect(window.getByRole('log')).toBeVisible();
     const groups = window.getByRole('log').locator('.node-log');
-    await expect(groups.locator(':scope > summary')).toHaveText(['prepare · 2', 'check · 4', '其他日志 · 1']);
+    await expect(groups.locator(':scope > summary')).toHaveText(['prepare · 2', 'check · 5', '其他日志 · 1']);
     await expect(groups.nth(0).locator('.event-preview')).toHaveText(['prepare line', 'verify line']);
     await expect(groups.nth(1)).toContainText('check progress');
     await expect(groups.nth(1)).toContainText('previous attempt');
@@ -1521,7 +1552,8 @@ test.describe('run configuration', () => {
     await programPath.press('ControlOrMeta+Enter');
     await expect(window.getByRole('dialog')).toHaveCount(0);
     expect(capturedBodies).toHaveLength(0);
-    await programPath.fill('workflow.yaml');
+    await fillWorkflowFile(programPath);
+    expect(await programPath.evaluate((input: HTMLInputElement) => input.list !== null)).toBe(true);
     await expect(run).toBeEnabled();
     await confirmRun(window);
     await expect.poll(() => capturedBodies.length).toBe(1);
@@ -1547,7 +1579,7 @@ test.describe('run configuration', () => {
     expect(capturedBodies[0]['program_path']).toBe(path.join(workspaceDir, 'invalid.yml'));
     await error.getByRole('button', { name: '关闭', exact: true }).click();
     await expect(label).toHaveValue('retry-run');
-    await window.getByLabel('运行文件', { exact: true }).fill('workflow.yaml');
+    await fillWorkflowFile(window.getByLabel('运行文件', { exact: true }));
     await confirmRun(window);
     await expect(window.getByRole('tab', { name: 'retry-run' })).toHaveAttribute('aria-selected', 'true');
     expect(capturedBodies).toHaveLength(2);

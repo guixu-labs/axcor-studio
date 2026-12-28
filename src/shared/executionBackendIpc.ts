@@ -143,6 +143,11 @@ export interface ExecutionBackendBridge {
   retryExperiment(runId: string, createdAt: string): Promise<RunEvidence>;
   commitExperiment(runId: string, createdAt: string, message: string, experimentId?: string): Promise<RunEvidence>;
   stopRun(runId: string): Promise<void>;
+  rollbackNodes(
+    runId: string,
+    targets: import('./graphRollback').RollbackTarget[],
+    rootEpoch: number,
+  ): Promise<string>;
   getRunGraph(runId: string): Promise<import('./runGraph').GraphSnapshot>;
   getRunSessions(runId: string): Promise<RunSession[]>;
   injectPrompt(runId: string, sessionId: string, prompt: string): Promise<void>;

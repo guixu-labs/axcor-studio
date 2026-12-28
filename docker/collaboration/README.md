@@ -21,6 +21,30 @@ AXCOR_COLLABORATION_HOME="$PEERS/alice" npm start
 
 默认端口是 18711 和 18712。端口冲突时在运行准备脚本前设置 `AXCOR_ALICE_PORT` 和 `AXCOR_BOB_PORT`。保留本次输出的 `PEERS` 路径，重新运行脚本会生成新的身份。
 
+### 单机体验自动追问与负责人确认
+
+1. Alice 在 `orders/build.yaml` 选择 Bob，提问「我要修改 submit_task 接口，帮我和 bob 确认兼容性」。核对「负责人确认」和快照预览中的「可自动补充 · submit_task」。一次确认并发送，等到「待 bob 确认」后退出 Alice 的工作台。保持两个容器运行。
+2. 用 `AXCOR_COLLABORATION_HOME="$PEERS/bob" npm start` 打开 Bob 的工作台和 `$PEERS/checkout` 工作区。在「Agent → Agent 协作 → 待我确认」核对两个调用位置，选「保留兼容」，填写「旧参数请保留到下一次发布」并发送决定。
+3. 退出 Bob 的工作台，使用 `AXCOR_COLLABORATION_HOME="$PEERS/alice" npm start` 打开原来的 `orders` 工作区。回到「最近任务」，检查 Bob 的回复、下一步建议及两处调用证据。
+
+也可以让两个隔离的 Electron 配置同时运行这条流程。以下自动化命令仅用于本节脚本创建的本机临时身份。每次运行测试前按[工程约定](../../docs/agents/engineering.md)安装并检查 Electron。
+
+```sh
+AXCOR_E2E_PEERS_ROOT="$PEERS" npm run test:e2e -- \
+  tests/e2e/collaboration-peers.spec.ts --grep 'two workbenches' --workers=1
+```
+
+要验证待办能跨服务重启恢复，先让两个项目各发起一次负责人确认。重启后，测试分别用对方的临时身份提交保留兼容和协同迁移，并核对回复前后的证据。演示期间只运行一组此类测试。
+
+```sh
+node --import tsx tests/collaboration-containers.ts "$PEERS" --request-decisions
+docker compose -p axcor-peers --env-file "$PEERS/compose.env" \
+  -f docker/collaboration/docker-compose.peers.yml restart
+node --import tsx tests/collaboration-containers.ts "$PEERS" --answer-decisions
+```
+
+### 验证双向收发和清理
+
 要重复验证双向收发和持久化，按[工程约定](../../docs/agents/engineering.md)准备 Electron，在接收服务启动后运行以下命令。第二次仅查询原任务，不重新提交。
 
 ```sh
