@@ -58,9 +58,10 @@ def turns(row):
 
 def inbox_item(row, requester, question):
     sites = json.loads(row["result"])["evidence"]
+    locations = [site["locator"] for site in sites[:3]]
     return dict(taskId=row["id"], requester=requester, question=question, revision=row["revision"],
                 requestHash=row["digest"], expiresAt=int(row["expires"] * 1000), evidenceCount=len(sites),
-                sites=[site["locator"][:240] for site in sites[:3]])
+                sites=[name if len(name) <= 240 else "…" + name[-239:] for name in locations])
 
 
 def answer(db, row, data, owner):

@@ -3,11 +3,13 @@ import { isDeepStrictEqual } from 'node:util';
 import { checkScope, requestFor, taskInput } from './approval';
 import { prepareDelivery, synchronize } from './asyncDelivery';
 import { suggestedInterface } from './followUps';
+import { OwnerInbox } from './decisionInbox';
 import { PeerDirectory } from './peerDirectory';
 import type {
   CollaborationTask,
   CollaborationDraft,
   CollaborationReview,
+  CompatibilityDecision,
   CollaboratorAgentConfig,
   EvidenceSnapshot,
   InterfaceReply,
@@ -31,6 +33,7 @@ function snapshotEvidence(snapshot: EvidenceSnapshot) {
 
 export class CollaborationService {
   private pending?: CollaborationReview;
+  private readonly decisions: OwnerInbox;
   private readonly operations = new Map<string, Promise<unknown>>();
   constructor(
     private readonly store: CollaborationTaskStore,
@@ -38,7 +41,17 @@ export class CollaborationService {
     private readonly createAdapter: (config: CollaboratorAgentConfig) => CollaboratorAdapter = config =>
       new HttpCollaboratorAdapter(config),
     private readonly peers = new PeerDirectory(store.workspaceRoot),
-  ) {}
+  ) {
+    this.decisions = new OwnerInbox(peers, workspaceId);
+  }
+
+  inbox() {
+    return this.decisions.read();
+  }
+
+  decide(input: CompatibilityDecision) {
+    return this.decisions.decide(input);
+  }
 
   async contacts() {
     return { configured: this.peers.configured, peers: await this.peers.list() };

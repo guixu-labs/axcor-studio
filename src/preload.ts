@@ -243,6 +243,9 @@ contextBridge.exposeInMainWorld('ideAgent', ideAgent);
 
 const collaboration: CollaborationBridge = {
   contacts: () => ipcRenderer.invoke('collaboration:contacts'),
+  inbox: () => ipcRenderer.invoke('collaboration:inbox'),
+  decide: input => ipcRenderer.invoke('collaboration:decide', input),
+  answer: (taskId, reply) => ipcRenderer.invoke('collaboration:answer', taskId, reply),
   refresh: taskId => ipcRenderer.invoke('collaboration:refresh', taskId),
   subscribe(listener) {
     const handler = (_: Electron.IpcRendererEvent, task: Parameters<typeof listener>[0]) => listener(task);
