@@ -201,6 +201,10 @@ export function RunConfiguration({
     omitted: messages.reviewerThinkingOmitted,
   };
   const confirmDialog = useRef<HTMLDialogElement>(null);
+  const modes = [
+    { id: 'session', label: english ? 'Session' : '会话' },
+    { id: 'workflow', label: english ? 'Graph mode' : '图模式' },
+  ] as const;
   const graph = runtime === 'workflow';
   const programPath = runProgramPath.trim() || defaultProgramPath;
   const missing = graph
@@ -388,7 +392,7 @@ export function RunConfiguration({
           </div>
           {children}
           <div className="cfg-modes" role="tablist" aria-label={messages.runtime}>
-            {RUNTIMES.map(({ id, label }) => (
+            {modes.map(({ id, label }) => (
               <button
                 type="button"
                 key={id}
@@ -402,14 +406,14 @@ export function RunConfiguration({
                 onKeyDown={event => {
                   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
                   event.preventDefault();
-                  const first = event.key === 'Home' || (event.key !== 'End' && !graph);
-                  const next = first ? 'workflow' : 'session';
+                  const first = event.key === 'Home' || (event.key !== 'End' && id === modes[1].id);
+                  const next = modes[first ? 0 : 1].id;
                   onRuntimeChange(next);
                   requestAnimationFrame(() => document.getElementById(modeId + next)?.focus());
                 }}
               >
                 {id === 'workflow' ? <TreeStructure /> : <TerminalWindow />}
-                {english ? label : id === 'workflow' ? '工作流 · Graph' : '独立会话'}
+                {label}
               </button>
             ))}
           </div>
