@@ -42,13 +42,21 @@ test('a sample opens in the editor without running, committing or overwriting an
     await page.getByRole('button', { name: /创建示例工作流/ }).click();
     await button(page, '创建并编辑').click();
     await expect(page.getByRole('tab', { name: 'verify.workflow.yaml' })).toBeVisible();
-    await expect(page.locator('.home-wrap h1')).toBeHidden();
+    const home = page.locator('.home-wrap h1');
+    await expect(home).toBeHidden();
     expect(await readdir(root)).toEqual(['verify.workflow.yaml']);
     const text = await readFile(path.join(root, 'verify.workflow.yaml'), 'utf8');
     expect(text).toMatch(/workflow:.*verify/);
     expect(text).toContain('id: verify');
-    await button(page, '关闭 verify.workflow.yaml').click();
-    await button(page, '首页').click();
+    await test.step('return home after closing the last file in the sample workspace', async () => {
+      await button(page, '关闭 verify.workflow.yaml').click();
+      const fileHint = page.getByText('从左侧工作区打开文件', { exact: true });
+      await expect(fileHint).toBeVisible();
+      await expect(home).toBeHidden();
+      await button(page, '首页').click();
+      await expect(home).toBeVisible();
+      await expect(fileHint).toBeHidden();
+    });
     await button(page, '新建工作流').click();
     const dialog = page.getByRole('dialog', { name: '新建工作流' });
     await expect(dialog.locator('button[aria-pressed]')).toHaveText(['自然语言', 'YAML', 'Python']);
