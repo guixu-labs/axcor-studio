@@ -228,7 +228,7 @@ function startFixtureBackend(): Promise<{ url: string; close: () => void }> {
                 data: {
                   id: 'call-beijing',
                   name: 'Agent',
-                  input: { description: '查询北京天气', subagent_type: 'general-purpose' },
+                  input: { description: '查询北京天气', prompt: '查明天的气温', subagent_type: 'general-purpose' },
                 },
               },
               { ...assistantEvent, event_type: 'tool_call', data: { tool_use_id: 'call-beijing', name: 'Agent' } },
@@ -241,6 +241,17 @@ function startFixtureBackend(): Promise<{ url: string; close: () => void }> {
                   task_id: 'task-beijing',
                   tool_use_id: 'call-beijing',
                 },
+              },
+              {
+                ...assistantEvent,
+                event_type: 'user_message',
+                data: { content: [{ type: 'text', text: '查明天的气温' }] },
+              },
+              { ...assistantEvent, event_type: 'log_manual', data: { text: '查明天的气温' } },
+              {
+                ...assistantEvent,
+                event_type: 'user_message',
+                data: { parent_tool_use_id: 'call-beijing', content: '补充天气信息' },
               },
               {
                 ...assistantEvent,
@@ -573,6 +584,9 @@ test.describe('execution runs', () => {
     await expect(overview).toContainText('2,100 / 200,000 tokens');
     await expect(overview.locator('.run-context-percent')).toHaveText('1.1%');
     await expect(overview.locator('.run-context-legend')).toContainText('剩余用量');
+    await expect(log.locator('.session-user').filter({ hasText: '查明天的气温' })).toHaveCount(1);
+    await expect(log.locator('.session-activity').filter({ hasText: '查明天的气温' })).toHaveCount(1);
+    await expect(log.locator('summary').filter({ hasText: '补充天气信息' })).toContainText('子代理输入');
     await expect(log).toContainText('子代理调用');
     await expect(log).toContainText('子代理启动');
     await expect(log).toContainText('正在检查工作区。');
