@@ -15,12 +15,33 @@ export interface CollaborationPeer {
 
 type Participant = Pick<AgentIdentity, 'principalId' | 'agentId'> & Partial<AgentIdentity>;
 
+export type CollaborationInteraction = 'clarify' | 'confirm_compatibility';
+export type CompatibilityChoice = 'keep' | 'migrate' | 'decline';
+
+export interface InterfaceReply {
+  questionId: string;
+  choice: 'provide' | 'decline';
+  text: string;
+}
+
+export interface FollowUp {
+  id: string;
+  revision: number;
+  askedAt: string;
+  kind: 'interface' | 'compatibility';
+  reason: 'missing' | 'unmatched' | 'remove' | 'rename' | 'add' | 'signature';
+  symbol?: string;
+  answer?: { choice: 'provide' | 'suggest' | CompatibilityChoice; text: string; at: string };
+}
+
 export interface TaskDelivery {
   revision: number;
   receipt: string;
   manifestHash: string;
   expiresAt: string;
   cancelling: boolean;
+  suggestedInterface?: string;
+  pendingReply?: Omit<InterfaceReply, 'choice'> & { choice: InterfaceReply['choice'] | 'suggest' };
 }
 
 export type CollaborationTaskType = 'interface_impact_analysis';
@@ -80,6 +101,8 @@ export interface CollaborationTask {
   status: CollaborationTaskStatus;
   title: string;
   question: string;
+  interaction?: CollaborationInteraction;
+  followUps?: FollowUp[];
   deliverables: string[];
   requester: Participant;
   collaborator: Participant & { configId: string; endpoint?: string };
@@ -146,6 +169,7 @@ export interface CollaborationTaskInput {
   type: CollaborationTaskType;
   title: string;
   question: string;
+  interaction?: CollaborationInteraction;
   deliverables: string[];
   requester: CollaborationTask['requester'];
   collaborator: CollaborationTask['collaborator'];
@@ -174,6 +198,7 @@ export interface CollaboratorResponse {
 export interface CollaborationDraft {
   workspaceId: string;
   peerId?: string;
+  interaction?: CollaborationInteraction;
   workflow: string;
   question: string;
   agentId: string;
@@ -185,6 +210,7 @@ export interface CollaborationReview {
   token: string;
   task: CollaborationTask;
   snapshot: EvidenceSnapshot;
+  suggestedInterface?: string;
 }
 
 export interface CollaborationBridge {
@@ -200,7 +226,11 @@ export interface CollaborationBridge {
 }
 
 export function isActiveDelivery(task: CollaborationTask): boolean {
-  return task.protocolVersion === 2 && ['queued', 'running'].includes(task.status) && Boolean(task.delivery);
+  return (
+    task.protocolVersion === 2 &&
+    ['queued', 'running', 'waiting_human'].includes(task.status) &&
+    Boolean(task.delivery)
+  );
 }
 
 export function isCollaborationTaskStatus(value: unknown): value is CollaborationTaskStatus {

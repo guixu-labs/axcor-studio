@@ -48,6 +48,7 @@ test('a sample opens in the editor without running, committing or overwriting an
     expect(text).toMatch(/workflow:.*verify/);
     expect(text).toContain('id: verify');
     await button(page, '关闭 verify.workflow.yaml').click();
+    await button(page, '首页').click();
     await button(page, '新建工作流').click();
     const dialog = page.getByRole('dialog', { name: '新建工作流' });
     await expect(dialog.locator('button[aria-pressed]')).toHaveText(['自然语言', 'YAML', 'Python']);
