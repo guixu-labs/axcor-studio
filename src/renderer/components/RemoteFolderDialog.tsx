@@ -15,18 +15,24 @@ export function RemoteFolderDialog({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [directory, setDirectory] = useState<DockerDirectory>();
+  const [draft, setDraft] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState('');
+  const request = useRef(0);
   const browse = async (path: string) => {
+    const id = ++request.current;
     setLoading(true);
     setError('');
     try {
-      setDirectory(await window.startup.browseRemote(path));
+      const result = await window.startup.browseRemote(path);
+      if (id !== request.current) return;
+      setDirectory(result);
+      setDraft(undefined);
     } catch (reason) {
-      setError(String(reason));
+      if (id === request.current) setError(String(reason));
     } finally {
-      setLoading(false);
+      if (id === request.current) setLoading(false);
     }
   };
   useEffect(() => {
@@ -34,7 +40,14 @@ export function RemoteFolderDialog({
     void browse(config.root);
   }, [config.root]);
   const path = directory?.path ?? config.root;
+  const input = draft ?? path;
+  const target = input.trim().replace(/\/+$/, '') || (input.trim() ? '/' : '');
   const busy = loading || opening;
+  const validPath = () => {
+    if (target.startsWith('/')) return true;
+    setError(english ? 'Enter an absolute path.' : '请输入以 / 开头的绝对路径。');
+    return false;
+  };
   return (
     <dialog
       ref={dialog}
@@ -46,6 +59,31 @@ export function RemoteFolderDialog({
       onClose={close}
     >
       <h2 id="remote-folder-title">{english ? 'Open remote folder' : '打开远程文件夹'}</h2>
+      <form
+        className="remote-folder-path"
+        onSubmit={event => {
+          event.preventDefault();
+          if (!busy && target && validPath()) void browse(target);
+        }}
+      >
+        <input
+          aria-label={english ? 'Remote path' : '远程路径'}
+          placeholder={english ? 'Enter an absolute path' : '输入远程绝对路径'}
+          value={input}
+          spellCheck={false}
+          readOnly={opening}
+          onChange={event => {
+            // A slow directory response must not replace a newly typed path.
+            request.current++;
+            setLoading(false);
+            setDraft(event.target.value);
+            setError('');
+          }}
+        />
+        <button type="submit" className="secondary-button" disabled={busy || !target}>
+          {english ? 'Go' : '前往'}
+        </button>
+      </form>
       <p>{remoteWorkspaceLabel(config, path)}</p>
       <div className="remote-folder-list" aria-busy={loading}>
         {path !== '/' && (
@@ -76,11 +114,12 @@ export function RemoteFolderDialog({
         </button>
         <button
           className="primary-button"
-          disabled={busy || !directory || path === '/' || path === config.root}
+          disabled={busy || !target || target === '/' || target === config.root}
           onClick={async () => {
+            if (!validPath()) return;
             setOpening(true);
             try {
-              await select(path);
+              await select(target);
             } finally {
               setOpening(false);
             }
