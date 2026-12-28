@@ -42,7 +42,7 @@ export function workflowItems(
           f
             .split('/')
             .at(-1)!
-            .replace(/(?:\.workflow\.(?:md|py)|\.ya?ml)$/i, '') || f,
+            .replace(/(?:\.workflow\.(?:md|py|ya?ml)|\.ya?ml)$/i, '') || f,
         kind: /\.md$/i.test(f) ? 'text' : /\.py$/i.test(f) ? 'py' : 'yaml',
         dirty: isDirty(f),
         star: stars.has(f),

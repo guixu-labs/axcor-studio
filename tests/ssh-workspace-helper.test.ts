@@ -175,12 +175,13 @@ test(
       await writeFile(path.join(scratch, 'large', '.jj', 'private.yml'), '');
       await writeFile(path.join(scratch, 'node_modules', 'library.yml'), '');
       await writeFile(path.join(scratch, 'large', '.venv', 'package.workflow.py'), '');
+      await writeFile(path.join(scratch, 'large/nested/test.YAML'), 'workflow: test\nnodes: [{id: x}]');
+      await create('draft.workflow.yml');
       assert.deepEqual((await request('list-workflows')).value, [
-        '.github/workflows/exists.yml',
+        'draft.workflow.yml',
         'large/nested/test.YAML',
         'large/plan.workflow.MD',
         'runner.WORKFLOW.py',
-        'workflow.yml',
       ]);
     } finally {
       process.stdin.end();

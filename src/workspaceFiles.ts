@@ -1,4 +1,6 @@
 import fs from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { isMap, isSeq, parseDocument } from 'yaml';
 import type { Stats } from 'node:fs';
 import path from 'node:path';
 import type { WorkspaceEntry } from './shared/workspace';
@@ -40,8 +42,58 @@ async function readDirectory(realRoot: string, directory: string): Promise<Works
 }
 
 // Dependencies remain browsable in the explorer but are not workflow suggestions.
-const dependencyFolders = new Set(['node_modules', '.venv', '.tox', '__pycache__']);
+const dependencyFolders = new Set(['node_modules', '.venv', '.tox', '__pycache__', '.claude']);
 const workflowSuffix = /(?:\.ya?ml|\.workflow\.(?:md|py))$/i;
+
+const explicitWorkflow = /\.workflow\.(?:ya?ml|md|py)$/i;
+
+async function readCandidate(root: string, file: string) {
+  const target = path.join(root, file);
+  if ((await fs.realpath(target)) !== target) return '';
+  const handle = await fs.open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > 2 * 1024 * 1024) return '';
+    return await handle.readFile('utf8');
+  } finally {
+    await handle.close();
+  }
+}
+
+// Match the Graph envelope only. Leave node semantics and execution checks to the Controller.
+function graphYaml(text: string) {
+  if (!text.includes('workflow') || !text.includes('nodes')) return false;
+  const doc = parseDocument(text, { prettyErrors: false, logLevel: 'silent' });
+  if (doc.errors.length || !isMap(doc.contents)) return false;
+  const name: unknown = doc.contents.get('workflow');
+  const nodes = doc.contents.get('nodes');
+  if (typeof name !== 'string' || !name.trim() || !isSeq(nodes) || !nodes.items.length) return false;
+  return nodes.items.every(node => {
+    if (!isMap(node)) return false;
+    const id: unknown = node.get('id');
+    return typeof id === 'string' && id.trim().length > 0;
+  });
+}
+
+export async function identifyWorkflows(files: string[], read: (file: string) => Promise<string>) {
+  const paths: string[] = [];
+  let next = 0;
+  async function worker() {
+    while (next < files.length) {
+      const file = files[next++];
+      if (explicitWorkflow.test(file)) paths.push(file);
+      else if (/\.ya?ml$/i.test(file) && !/(?:^|\/)workflow-controller\.ya?ml$/i.test(file)) {
+        try {
+          if (graphYaml(await read(file))) paths.push(file);
+        } catch {
+          // A single inaccessible or malformed candidate must not hide its siblings.
+        }
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(8, files.length) }, worker));
+  return paths.sort();
+}
 
 export async function listWorkflowFiles(root: string): Promise<string[]> {
   const realRoot = await fs.realpath(root);
@@ -69,7 +121,7 @@ export async function listWorkflowFiles(root: string): Promise<string[]> {
       }
     }
   }
-  return paths.sort();
+  return identifyWorkflows(paths, file => readCandidate(realRoot, file));
 }
 
 export function checkWorkflowContent(content: string): void {

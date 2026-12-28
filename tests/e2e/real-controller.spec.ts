@@ -204,7 +204,7 @@ test('a home sample waits for confirmation and opens its real Controller run fro
     const button = (name: string) => page.getByRole('button', { name, exact: true });
     await page.getByRole('button', { name: /创建示例工作流/ }).click();
     await button('创建并编辑').click();
-    await button('运行配置 · verify.yaml').click();
+    await button('运行配置 · verify.workflow.yaml').click();
     await page.getByRole('radio', { name: '当前工作区调试' }).check();
     await button('核对运行配置').click();
     expect(await page.evaluate(() => window.executionBackend.listRuns())).toEqual([]);

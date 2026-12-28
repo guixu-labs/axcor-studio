@@ -4,7 +4,7 @@ import { parse } from 'yaml';
 import { definition, workflowFile } from '../src/renderer/components/workflowTemplates';
 
 test('new workflows keep a single suffix and reject blank names or path components', () => {
-  assert.deepEqual(workflowFile('  示例_1 ', 'yaml', false), { file: '示例_1.yaml', title: '示例_1' });
+  assert.deepEqual(workflowFile('  示例_1 ', 'yaml', false), { file: '示例_1.workflow.yaml', title: '示例_1' });
   assert.equal(workflowFile('try.YML', 'yaml', true).file, 'try.YML');
   assert.equal(workflowFile('verify.workflow.md', 'text', false).file, 'verify.workflow.md');
   assert.equal(workflowFile('calculate', 'py', false).file, 'calculate.workflow.py');

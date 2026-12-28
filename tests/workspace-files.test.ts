@@ -90,11 +90,24 @@ test('discovers workflow candidates and creates files exclusively inside existin
     await assert.rejects(createWorkflowFile(root, file, 'test'));
   }
   await assert.rejects(fs.stat(path.join(scratch, 'out.yml')), { code: 'ENOENT' });
-  const paths = ['demo.yml', 'nested/任务.YAML', 'plan.workflow.MD', 'run.WORKFLOW.py'];
+  const graph = 'workflow: train\nnodes:\n  - id: run';
+  for (const [file, text] of Object.entries({
+    'FUNDING.yml': 'github: example',
+    'ci.yml': 'name: ci\njobs: {}',
+    'nested.yml': 'config:\n  workflow: train\n  nodes: [{id: x}]',
+    'wrong.yaml': 'workflow: x\nnodes: [{}]',
+    'bad.yaml': 'workflow: train\nnodes: [',
+    'workflow-controller.yaml': graph,
+  }))
+    await fs.writeFile(path.join(root, file), text);
+  await fs.mkdir(path.join(root, '.claude'));
+  await fs.writeFile(path.join(root, '.claude/plugin.yaml'), graph);
+  const paths = ['demo.yml', 'draft.workflow.YML', 'nested/任务.YAML', 'plan.workflow.MD', 'run.WORKFLOW.py'];
   for (const file of paths) {
-    assert.deepEqual(await createWorkflowFile(root, file, '示例'), { content: '示例' });
+    const content = !file.toLowerCase().includes('.workflow.') ? graph : '示例';
+    assert.deepEqual(await createWorkflowFile(root, file, content), { content });
     await assert.rejects(createWorkflowFile(root, file, 'replaced'), /already exists/);
-    assert.equal(await fs.readFile(path.join(root, file), 'utf8'), '示例');
+    assert.equal(await fs.readFile(path.join(root, file), 'utf8'), content);
   }
   assert.deepEqual(await listWorkflowFiles(root), paths);
   const race = await Promise.allSettled(['first', 'second'].map(text => createWorkflowFile(root, 'race.yml', text)));

@@ -139,6 +139,20 @@ def list_directory(fd, prefix):
 WORKFLOW_SUFFIXES = ('.yaml', '.yml', '.workflow.md', '.workflow.py')
 
 
+def workflow_candidate(parent, name):
+    lower = name.lower()
+    if lower.endswith(('.workflow.yaml', '.workflow.yml', '.workflow.md', '.workflow.py')):
+        return True
+    if not lower.endswith(('.yaml', '.yml')) or lower in ('workflow-controller.yaml', 'workflow-controller.yml'):
+        return False
+    # Only send plausible Graph paths for the desktop YAML parser to inspect.
+    try:
+        data, _ = read_file(parent, name)
+        return b'workflow' in data and b'nodes' in data and b'id' in data
+    except (OSError, ValueError):
+        return False
+
+
 def list_workflows(root):
     # This helper serializes requests. Leave time for transport before the 20 s request timeout.
     deadline = time.monotonic() + 15
@@ -158,9 +172,10 @@ def list_workflows(root):
                 for entry in directory_entries(fd, folder + '/' if folder else ''):
                     check_deadline()
                     if entry['type'] == 'dir':
-                        if entry['name'] not in ('node_modules', '.venv', '.tox', '__pycache__'):
+                        if (entry['name'] not in ('node_modules', '.venv', '.tox', '__pycache__', '.claude')
+                                and entry['path'] != '.axcor/collaboration'):
                             pending.append(entry['path'])
-                    elif entry['name'].lower().endswith(WORKFLOW_SUFFIXES):
+                    elif workflow_candidate(fd, entry['name']):
                         response_size += len(json.dumps(entry['path'])) + 2
                         if response_size > MAX_LINE - 32:
                             raise ValueError('Too many workflow files. Open a smaller workspace and retry.')

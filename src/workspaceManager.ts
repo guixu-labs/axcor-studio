@@ -36,6 +36,7 @@ import {
   mutateLocalWorkspaceEntry,
   checkWorkflowContent,
   createWorkflowFile,
+  identifyWorkflows,
   listWorkflowFiles,
   listWorkspaceDirectory,
   type WorkspaceNode,
@@ -721,8 +722,13 @@ export class WorkspaceManager {
     ipcMain.handle('workspace:list-workflows', async (event, id: string) => {
       guard(event);
       const workspace = this.assertCurrent(id);
-      if (workspace.kind === 'ssh') return this.remote<string[]>(id, 'list-workflows');
-      const files = await listWorkflowFiles(workspace.root);
+      const files =
+        workspace.kind === 'ssh'
+          ? await identifyWorkflows(
+              await this.remote<string[]>(id, 'list-workflows'),
+              async file => (await this.read(id, file)).content,
+            )
+          : await listWorkflowFiles(workspace.root);
       this.assertCurrent(id);
       return files;
     });

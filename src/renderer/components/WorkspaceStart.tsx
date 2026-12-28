@@ -77,7 +77,7 @@ function WorkspaceStartView({ page, focused, configure, create, isDirty, ...prop
     if (!page || disconnected) return;
     let timer: ReturnType<typeof setTimeout>;
     const unsubscribe = window.workbench.onFilesChanged((id, change) => {
-      if (workspace.id !== id || !change.tree) return;
+      if (workspace.id !== id || (!change.tree && !change.paths)) return;
       if (change.paths && !change.paths.some(path => /(?:\.ya?ml|\.workflow\.(?:py|md))$/i.test(path))) return;
       clearTimeout(timer);
       timer = setTimeout(() => reload(v => v + 1), 200);

@@ -88,7 +88,7 @@ function WorkflowDialog({
   }
   function switchFormat(next: Kind) {
     if (draft.kind === next) return;
-    const name = draft.name.trim().replace(/(?:\.workflow\.(?:md|py)|\.ya?ml)$/i, '');
+    const name = draft.name.trim().replace(/(?:\.workflow\.(?:md|py|ya?ml)|\.ya?ml)$/i, '');
     const previous = draft.template ? drafts.get('new') : undefined;
     const changed = { ...draft, name, ...previous, kind: next, template: false };
     selectDraft('new');
