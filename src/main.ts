@@ -92,7 +92,7 @@ function loadRenderer(window: BrowserWindow, page?: 'startup' | 'remote'): Promi
   return window.loadFile(entry, page ? { query: { [page]: '1' } } : undefined);
 }
 
-function createSplash(localRoot?: string): void {
+function createSplash(selection?: string | RemoteWorkspaceConfig): void {
   nativeTheme.themeSource = 'dark';
   const rows = Math.min(recentWorkspaces().length, 3);
   const height = SPLASH_BASE_HEIGHT + (rows ? rows * RECENT_ROW_HEIGHT : RECENT_HINT_HEIGHT);
@@ -107,11 +107,11 @@ function createSplash(localRoot?: string): void {
     webPreferences,
   });
   splashWindow = window;
-  window.webContents.ipc.handle('startup:initial-local', async event => {
+  window.webContents.ipc.handle('startup:initial-workspace', async event => {
     if (event.senderFrame !== window.webContents.mainFrame || workbenchWindow || quitting) return;
-    const root = localRoot;
-    localRoot = undefined;
-    if (!root) return;
+    const root = selection;
+    selection = undefined;
+    if (typeof root !== 'string') return root;
     if (!(await workspaces.choose(root))) throw new Error('无法访问目录 / Folder unavailable: ' + root);
     return root;
   });
@@ -209,28 +209,40 @@ function createWorkbench(sender: WebContents): void {
   window.webContents.ipc.handle('startup:previous-local', event => {
     if (event.senderFrame === window.webContents.mainFrame) return previousLocal();
   });
-  window.webContents.ipc.handle('startup:switch', async (event, destination: unknown) => {
+  window.webContents.ipc.handle('startup:browse-remote', (event, path: string) => {
+    if (event.senderFrame !== window.webContents.mainFrame || quitting || switching || window !== workbenchWindow)
+      throw new Error('Invalid workspace caller.');
+    return workspaces.currentRemoteDirectory(event.sender, path, 'list');
+  });
+  window.webContents.ipc.handle('startup:switch', async (event, destination: unknown, remoteRoot?: string) => {
     if (event.senderFrame !== window.webContents.mainFrame || quitting || switching || splashWindow) return;
     switching = true;
     try {
       let root: string | undefined;
-      if (destination === 'previous') {
+      let remote: RemoteWorkspaceConfig | undefined;
+      if (destination === 'remote') {
+        const current = workspaces.workspace;
+        if (current?.kind !== 'ssh' || !remoteRoot || remoteRoot === '/' || remoteRoot === current.root) return;
+        await workspaces.currentRemoteDirectory(event.sender, remoteRoot, 'check');
+        if (quitting || window !== workbenchWindow) return;
+        remote = { ...current.config, root: remoteRoot };
+      } else if (destination === 'previous') {
         root = previousLocal();
         if (!root) return;
         if (!(await stat(root)).isDirectory()) throw new Error('Folder unavailable: ' + root);
         if (quitting || window !== workbenchWindow) return;
-      } else if (destination === 'local') {
+      } else if (destination === 'local' && workspaces.workspace?.kind === 'local') {
         const result = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
         root = result.filePaths[0];
         if (quitting || window !== workbenchWindow || result.canceled || !root) return;
         if (workspaces.workspace?.kind === 'local' && workspaces.workspace.root === root) return;
       } else if (destination !== 'startup') return;
       // Keep a window alive so window-all-closed doesn't quit the app during the handoff.
-      createSplash(root);
+      createSplash(remote ?? root);
       if (workspaces.workspace?.kind === 'local') lastLocalRoot = workspaces.workspace.root;
       window.destroy();
       stopAllExecutionPolls();
-      workspaces.release();
+      workspaces.release(Boolean(remote));
     } finally {
       switching = false;
     }

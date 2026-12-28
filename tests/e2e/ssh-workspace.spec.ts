@@ -151,7 +151,8 @@ if (docker) {
 } else if (!args.includes('BatchMode=yes')) process.exit(2);
 if (docker ? !args.at(-1).startsWith('docker ') : !args.at(-1).startsWith('python3 -c ')) process.exit(2);
 const forwards = args.flatMap((arg, index) => arg === '-L' ? [args[index + 1]] : []);
-if (forwards.length !== (docker ? 0 : 2)) process.exit(3);
+const directoryRequest = args.at(-1).includes('mode, path = sys.argv');
+if (forwards.length !== (docker || directoryRequest ? 0 : 2)) process.exit(3);
 Promise.all(forwards.map(forward => new Promise(resolve => {
   const [localHost, localPort, remoteHost, remotePort] = forward.split(':');
   const listener = net.createServer(socket => {
@@ -164,7 +165,7 @@ Promise.all(forwards.map(forward => new Promise(resolve => {
   });
   listener.listen(Number(localPort), localHost, resolve);
 }))).then(() => {
-  if (!docker) writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+  if (!docker && !directoryRequest) writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
   const helper = spawn('/bin/sh', ['-c', args.at(-1)], {
     stdio: 'inherit',
     env: {
@@ -607,6 +608,15 @@ net.createServer(socket => {
     await rename(healthyController, controller);
     await retry.click();
     const page = await workbenchPage(app, false);
+    const menu = page.locator('[aria-controls="workspace-menu"]');
+    await menu.click();
+    await page.getByText('切换文件夹…', { exact: true }).click();
+    const picker = page.getByRole('dialog', { name: '打开远程文件夹' });
+    await expect(picker).toContainText(workspace);
+    await picker.getByText('上一级').click();
+    await expect(picker.getByRole('button', { name: 'remote workspace', exact: true })).toBeVisible();
+    await picker.getByText('取消').click();
+    await expect(menu).toHaveAttribute('title', workspace);
     await page.getByRole('button', { name: '版本', exact: true }).click();
     const versions = page.getByRole('complementary', { name: '版本', exact: true });
     await versions.getByRole('button', { name: '初始化 Git', exact: true }).click();
@@ -1042,6 +1052,22 @@ net.createServer(socket => {
     const restored = await reopened.evaluate(async () => (await window.workbench.getWorkspace())?.root);
     expect(restored).not.toBe(workspace);
     expect(await readFile(path.join(restored!, 'generated.txt'), 'utf8')).toBe('generated');
+    await reopened.locator('[aria-controls="workspace-menu"]').click();
+    await reopened.getByText('切换文件夹…', { exact: true }).click();
+    const switcher = reopened.getByRole('dialog', { name: '打开远程文件夹' });
+    const next = path.join(path.dirname(restored!), 'next folder');
+    await mkdir(next);
+    await switcher.getByText('上一级').click();
+    await switcher.getByRole('button', { name: 'next folder', exact: true }).click();
+    await expect(switcher).toContainText(next);
+    await switcher.getByRole('button', { name: '打开', exact: true }).click();
+    await expect.poll(() => reopened.isClosed()).toBe(true);
+    const switched = await workbenchPage(app, false);
+    expect(await switched.evaluate(() => window.workbench.getWorkspace())).toMatchObject({
+      kind: 'ssh',
+      root: next,
+      config: { host: 'fixture', ...(docker ? { container: { id: containerId } } : {}) },
+    });
     await app.close();
     app = await launch();
     const offline = await app.firstWindow();

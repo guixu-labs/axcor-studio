@@ -9,7 +9,7 @@ while True:
         os.chdir(path)
         with os.scandir('.') as entries:
             children = []
-            if mode == 'browse':
+            if mode in ('browse', 'list'):
                 for entry in entries:
                     try:
                         if entry.is_dir() and not any(c in entry.name for c in '\r\n'):
