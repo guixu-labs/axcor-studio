@@ -636,6 +636,13 @@ net.createServer(socket => {
       execFileSync(git.stdout.trim(), ['-C', workspace, ...args], { encoding: 'utf8' }).trim();
     workspaceGit('config', 'user.name', 'Fixture');
     workspaceGit('config', 'user.email', 'fixture@example.test');
+    await versions.getByRole('button', { name: '变更', exact: true }).click();
+    const stageFile = versions.getByRole('button', { name: '暂存文件 workflow.yaml', exact: true });
+    await stageFile.click();
+    await versions.getByRole('button', { name: '取消暂存文件 workflow.yaml', exact: true }).click();
+    await expect(stageFile).toBeEnabled();
+    expect(workspaceGit('diff', '--cached', '--name-only')).toBe('');
+    expect(await readFile(file, 'utf8')).toBe('name: initial\n');
     workspaceGit('add', '.');
     workspaceGit('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'first');
     workspaceGit('tag', 'remote-release');

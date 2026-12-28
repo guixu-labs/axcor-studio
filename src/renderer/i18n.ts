@@ -189,6 +189,9 @@ export interface Messages {
     unstaged: string;
     conflict: string;
     conflictHelp: string;
+    filterPath: string;
+    prevChanges: string;
+    nextChanges: string;
     stageFile: string;
     unstageFile: string;
     discardHunk: string;
@@ -893,6 +896,9 @@ export const messages: Record<LocaleId, Messages> = {
       unstaged: '未暂存',
       conflict: '冲突',
       conflictHelp: '文件存在合并冲突，请先在编辑器中解决冲突，在终端确认解决后刷新。',
+      filterPath: '按路径筛选',
+      prevChanges: '上一页',
+      nextChanges: '下一页',
       stageFile: '暂存文件',
       unstageFile: '取消暂存文件',
       discardHunk: '放弃此块',
@@ -1460,6 +1466,9 @@ export const messages: Record<LocaleId, Messages> = {
       unstaged: 'Unstaged',
       conflict: 'Conflict',
       conflictHelp: 'Resolve conflicts in the editor, mark them resolved in a terminal and refresh.',
+      filterPath: 'Filter by path',
+      prevChanges: 'Previous page',
+      nextChanges: 'Next page',
       stageFile: 'Stage file',
       unstageFile: 'Unstage file',
       discardHunk: 'Discard hunk',

@@ -586,8 +586,10 @@ export class WorkspaceManager {
       guard(event);
       return this.change(async () => {
         const workspace = this.assertCurrent(id);
-        if (workspace.kind !== 'local') throw new Error('Select a local workspace.');
-        await applyGitChange(workspace.root, change);
+        if (workspace.kind === 'ssh') {
+          if (change.hunk !== undefined || change.discard) throw new Error('Only whole-file staging is supported.');
+          await this.remote(id, 'git-change', { path: change.path, staged: change.staged });
+        } else await applyGitChange(workspace.root, change);
       });
     });
     ipcMain.handle('workspace:stage-changes', (event, id: string) => {
