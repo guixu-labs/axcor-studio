@@ -41,13 +41,13 @@ test('a sample opens in the editor without running, committing or overwriting an
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: /创建示例工作流/ }).click();
     await button(page, '创建并编辑').click();
-    await expect(page.getByRole('tab', { name: 'verify.yaml' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'verify.workflow.yaml' })).toBeVisible();
     await expect(page.locator('.home-wrap h1')).toBeHidden();
-    expect(await readdir(root)).toEqual(['verify.yaml']);
-    const text = await readFile(path.join(root, 'verify.yaml'), 'utf8');
+    expect(await readdir(root)).toEqual(['verify.workflow.yaml']);
+    const text = await readFile(path.join(root, 'verify.workflow.yaml'), 'utf8');
     expect(text).toMatch(/workflow:.*verify/);
     expect(text).toContain('id: verify');
-    await button(page, '关闭 verify.yaml').click();
+    await button(page, '关闭 verify.workflow.yaml').click();
     await button(page, '新建工作流').click();
     const dialog = page.getByRole('dialog', { name: '新建工作流' });
     await expect(dialog.locator('button[aria-pressed]')).toHaveText(['自然语言', 'YAML', 'Python']);
@@ -61,7 +61,7 @@ test('a sample opens in the editor without running, committing or overwriting an
     const error = page.getByRole('dialog', { name: '操作失败' });
     await expect(error).toContainText('重名');
     await error.getByRole('button', { name: '关闭' }).click();
-    expect(await readFile(path.join(root, 'verify.yaml'), 'utf8')).toBe(text);
+    expect(await readFile(path.join(root, 'verify.workflow.yaml'), 'utf8')).toBe(text);
     await expect(page.getByLabel('工作流文件名')).toHaveValue('verify');
     await page.keyboard.press('Escape');
     await button(page, '运行记录').click();
@@ -101,18 +101,21 @@ test('library finds nested workflows, separates document formats and remembers s
       await expect(library.getByLabel('搜索工作流')).toHaveValue('nested');
       await library.getByTitle('复制 nested/train.yml').click();
       await button(page, '复制并编辑').click();
-      await expect(page.getByRole('tab', { name: 'train-copy.yaml' })).toBeVisible();
-      expect(await readFile(path.join(root, 'train-copy.yaml'), 'utf8')).toBe('workflow: Train');
+      await expect(page.getByRole('tab', { name: 'train-copy.workflow.yaml' })).toBeVisible();
+      expect(await readFile(path.join(root, 'train-copy.workflow.yaml'), 'utf8')).toBe(
+        'workflow: Train\nnodes: [{id: train}]',
+      );
       await page.reload();
       await button(page, '工作流').click();
       await expect(library.getByTitle('取消收藏 nested/train.yml')).toBeVisible();
     },
     {
-      'nested/train.yml': 'workflow: Train',
+      'nested/train.yml': 'workflow: Train\nnodes: [{id: train}]',
       'report.workflow.py': 'print(1)',
       'read.workflow.md': '# text',
       'README.md': '# ignored',
       'run.py': 'pass',
+      'FUNDING.yml': 'github: example',
     },
   );
 });
@@ -163,7 +166,7 @@ test('Graph and Agent follow the chosen entry even when another file was edited'
       await button(page, '设置运行参数').click();
       await expect(program).toHaveValue('./a.yaml');
     },
-    { 'a.yaml': 'workflow: A', 'b.yml': 'workflow: B' },
+    { 'a.yaml': 'workflow: A', 'b.yml': 'workflow: B\nnodes: [{id: b}]' },
   );
 });
 test('Graph excludes text and Python workflows even for typed paths', async () => {
@@ -274,7 +277,7 @@ test('home separates task actions, definition links, pins and run-specific Agent
         await home.getByRole('button', { name: 'verify', exact: true }).click();
         await expect(page.getByRole('tab', { name: 'verify.yaml' })).toBeVisible();
       },
-      Object.fromEntries(files.map(f => [f + '.yaml', 'workflow: ' + f])),
+      Object.fromEntries(files.map(f => [f + '.yaml', 'workflow: ' + f + '\nnodes: [{id: run}]'])),
       'http://127.0.0.1:' + address.port,
     );
   } finally {

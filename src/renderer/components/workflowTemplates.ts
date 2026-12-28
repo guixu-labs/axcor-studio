@@ -2,7 +2,7 @@ import type { WorkflowItem } from './workflowItems';
 
 export type Kind = WorkflowItem['kind'];
 export const kinds: Kind[] = ['yaml', 'text', 'py'];
-const extensions = { yaml: '.yaml', text: '.workflow.md', py: '.workflow.py' };
+const extensions = { yaml: '.workflow.yaml', text: '.workflow.md', py: '.workflow.py' };
 export const examples = { yaml: 'verify', text: 'precision', py: 'summarize' };
 
 export function formatOf(kind: Kind, english: boolean) {
@@ -13,12 +13,12 @@ export function formatOf(kind: Kind, english: boolean) {
 
 export function suffixFor(name: string, kind: Kind) {
   const value = name.trim().toLowerCase();
-  return value.endsWith(extensions[kind]) || (kind === 'yaml' && value.endsWith('.yml')) ? '' : extensions[kind];
+  return value.endsWith(extensions[kind]) || (kind === 'yaml' && /\.ya?ml$/.test(value)) ? '' : extensions[kind];
 }
 
 export function workflowFile(name: string, kind: Kind, english: boolean) {
   const file = name.trim() + suffixFor(name, kind);
-  const title = file.replace(kind === 'yaml' ? /\.ya?ml$/i : /\.workflow\.(md|py)$/i, '');
+  const title = file.replace(kind === 'yaml' ? /(?:\.workflow)?\.ya?ml$/i : /\.workflow\.(md|py)$/i, '');
   if (!/^[\p{L}\p{N}_-]+$/u.test(title)) {
     throw new Error(
       english
