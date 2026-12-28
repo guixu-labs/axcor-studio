@@ -11,10 +11,12 @@ from pathlib import Path
 from socketserver import ThreadingMixIn
 
 from collaboration_agent import LIMIT, ProjectHTTPServer
+from collaboration_dialogue import turns
 from collaboration_identity import fingerprint, read_card, server_context
 from collaboration_queue import ProtocolError, Queue
 
 ROUTE = "/v2/collaboration/tasks"
+INBOX = "/v2/collaboration/inbox"
 TASK_ID = r"collab_[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
 
 
@@ -35,7 +37,8 @@ def validate(body, requester, local):
         raise ProtocolError(403)
     snapshot = data["snapshot"]
     if (set(data) != {"protocolVersion", "task", "snapshot"} or data["protocolVersion"] != 2
-            or set(task) != {"id", "requester", "collaborator", "scope", "type", "deliverables", "question"}
+            or set(task) - {"interaction"} != {"id", "requester", "collaborator", "scope", "type", "deliverables", "question"}
+            or ("interaction" in task and task["interaction"] not in ("clarify", "confirm_compatibility"))
             or task["type"] != "interface_impact_analysis" or not re.fullmatch(TASK_ID, task["id"])
             or task["deliverables"] != ["affected_call_sites", "compatibility_tests"]
             or not isinstance(task["question"], str) or not task["question"].strip()
@@ -45,36 +48,62 @@ def validate(body, requester, local):
     expiry = datetime.fromisoformat(snapshot["expiresAt"].replace("Z", "+00:00"))
     if not expiry.tzinfo or not 0 < expiry.timestamp() - time.time() <= 14 * 86400:
         raise ProtocolError(410)
-    return task["id"], (hashlib.sha256(body).hexdigest(), task["question"], "read" in tools, expiry.timestamp())
+    return task["id"], (hashlib.sha256(body).hexdigest(), task["question"], "read" in tools, expiry.timestamp(),
+                        task.get("interaction"))
 
 
 class Handler(BaseHTTPRequestHandler):
+    def read_json_body(self):
+        if self.headers.get_content_type() != "application/json":
+            raise ProtocolError(415)
+        lengths = self.headers.get_all("Content-Length", [])
+        if len(lengths) != 1 or not 0 < int(lengths[0]) <= LIMIT:
+            raise ProtocolError(413)
+        body = self.rfile.read(int(lengths[0]))
+        if len(body) != int(lengths[0]):
+            raise ProtocolError(400)
+        return body
+
     def dispatch(self):
         if "Origin" in self.headers or "Transfer-Encoding" in self.headers:
             raise ProtocolError(403)
         local = self.server.local
         owner = self.connection.owner
-        requester = self.server.authorize(owner, False)
+        deciding = owner == local["fingerprint"]
+        if deciding != (self.path == INBOX or self.path.startswith(INBOX + "/")):
+            raise ProtocolError(403)
+        if deciding and self.command == "GET" and self.path == INBOX:
+            return 200, dict(protocolVersion=2, collaborator=local, items=self.server.queue.inbox())
+        reply = None
         submission = None
-        if self.command == "POST":
-            if self.path != ROUTE:
+        if self.command == "POST" and self.path != ROUTE:
+            match = re.fullmatch((INBOX if deciding else ROUTE) + "/(" + TASK_ID + ")/answers", self.path)
+            if not match:
                 raise ProtocolError(404)
-            if self.headers.get_content_type() != "application/json":
-                raise ProtocolError(415)
-            lengths = self.headers.get_all("Content-Length", [])
-            if len(lengths) != 1 or not 0 < int(lengths[0]) <= LIMIT:
-                raise ProtocolError(413)
-            body = self.rfile.read(int(lengths[0]))
-            if len(body) != int(lengths[0]):
+            task_id = match.group(1)
+            reply = json.loads(self.read_json_body().decode("utf-8"))
+            if not isinstance(reply, dict):
                 raise ProtocolError(400)
-            task_id, submission = validate(body, requester, local)
+            if deciding:
+                owner = reply.pop("requester")
+                if not re.fullmatch("[a-f0-9]{64}", owner):
+                    raise ProtocolError(400)
+        elif deciding:
+            raise ProtocolError(404)
+        elif self.command == "POST":
+            requester = self.server.authorize(owner, False)
+            task_id, submission = validate(self.read_json_body(), requester, local)
         else:
             match = re.fullmatch(ROUTE + "/(" + TASK_ID + ")", self.path)
             if not match:
                 raise ProtocolError(404)
             task_id = match.group(1)
-        created, row = self.server.queue.handle(owner, task_id, submission, self.command == "DELETE")
+        created, row = self.server.queue.handle(owner, task_id, submission, self.command == "DELETE", reply, deciding)
+        requester = self.server.authorize(owner, row["needs_read"])
         result = json.loads(row["result"]) if row["result"] else {"conclusions": [], "evidence": []}
+        history = turns(row)
+        if history:
+            result["followUps"] = history
         result.update(protocolVersion=2, requester=requester, collaborator=local, taskId=task_id,
                       requestHash=row["digest"], revision=row["revision"], status=row["status"])
         return (202 if created else 200), result

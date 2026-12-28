@@ -7,11 +7,7 @@ import time
 from contextlib import closing, contextmanager
 
 from collaboration_agent import analyze_symbol, query_symbol, result
-
-
-class ProtocolError(Exception):
-    def __init__(self, status):
-        self.status = status
+from collaboration_dialogue import ProtocolError, answer, inbox_item, next_step, plan, turns
 
 
 class Queue:
@@ -31,6 +27,8 @@ class Queue:
             db.execute("""CREATE TABLE IF NOT EXISTS tasks (
                 owner TEXT, id TEXT, digest TEXT, symbol TEXT, needs_read INTEGER, expires REAL,
                 status TEXT, revision INTEGER, attempts INTEGER, result TEXT, PRIMARY KEY(owner, id))""")
+            if "dialogue" not in {column["name"] for column in db.execute("PRAGMA table_info(tasks)")}:
+                db.execute("ALTER TABLE tasks ADD COLUMN dialogue TEXT")
             # A crash can interrupt the read-only analysis. Resume it once, with a higher revision.
             db.execute("""UPDATE tasks SET status='queued', revision=revision+1
                           WHERE status='running' AND attempts=1""")
@@ -48,33 +46,52 @@ class Queue:
             yield db
             db.commit()
 
-    def handle(self, owner, task_id, submission=None, cancel=False):
+    def inbox(self):
+        items = []
+        with self.transaction() as db:
+            for row in db.execute("SELECT * FROM tasks WHERE status='waiting_human' ORDER BY expires"):
+                question = turns(row)[-1]
+                if question["kind"] != "compatibility":
+                    continue
+                try:
+                    requester = self.authorize(row["owner"], row["needs_read"])
+                except ProtocolError:
+                    continue
+                items.append(inbox_item(row, requester, question))
+        return items
+
+    def handle(self, owner, task_id, submission=None, cancel=False, reply=None, deciding=False):
         key = (owner, task_id)
         created = False
+        resumed = False
         with self.transaction() as db:
             select = "SELECT * FROM tasks WHERE owner=? AND id=?"
             row = db.execute(select, key).fetchone()
             if submission:
-                digest, question, read, expires = submission
+                digest, question, read, expires, mode = submission
                 if row and row["digest"] != digest:
                     raise ProtocolError(409)
                 if not row:
                     count, active = db.execute(
-                        "SELECT COUNT(*),COUNT(CASE WHEN status IN ('queued','running') THEN 1 END) FROM tasks"
+                        "SELECT COUNT(*),COUNT(CASE WHEN status IN ('queued','running','waiting_human') THEN 1 END) FROM tasks"
                     ).fetchone()
                     if count >= 4096 or active >= 64:
                         raise ProtocolError(429)
-                    db.execute("INSERT INTO tasks VALUES (?,?,?,?,?,?,'queued',1,0,NULL)",
-                               (*key, digest, query_symbol(question), read, expires))
+                    db.execute("""INSERT INTO tasks (owner,id,digest,symbol,needs_read,expires,status,revision,attempts,dialogue)
+                                  VALUES (?,?,?,?,?,?,'queued',1,0,?)""",
+                               (*key, digest, query_symbol(question), read, expires, plan(mode, question)))
                     created = True
             elif not row:
                 raise ProtocolError(404)
+            elif reply is not None:
+                self.authorize(owner, row["needs_read"])
+                resumed = answer(db, row, reply, deciding)
             elif cancel:
-                db.execute("""UPDATE tasks SET status='cancelled', symbol=NULL, revision=revision+1
-                              WHERE owner=? AND id=? AND status IN ('queued','running')""", key)
+                db.execute("""UPDATE tasks SET status='cancelled', symbol=NULL, result=NULL, dialogue=NULL, revision=revision+1
+                              WHERE owner=? AND id=? AND status IN ('queued','running','waiting_human')""", key)
             row = db.execute(select, key).fetchone()
             self.authorize(owner, row["needs_read"])
-        if created:
+        if created or resumed:
             self.wake.set()
         return created, row
 
@@ -93,18 +110,20 @@ class Queue:
             if not row:
                 self.wake.wait(60)
                 continue
+            dialogue = row["dialogue"]
             try:
                 self.authorize(row["owner"], row["needs_read"])
                 response = analyze_symbol(row["symbol"], row["needs_read"],
                                           self.local["agentId"], self.local["projectId"])
                 self.authorize(row["owner"], row["needs_read"])
+                response, dialogue = next_step(row, response)
             except ProtocolError:
                 response = result("blocked", "协作授权已撤销或范围已变更。")
             except Exception:
                 response = result("failed", "无法完成分析，请检查项目授权文件或模型配置。")
             # Never publish a late result after cancellation or expiry.
             with self.transaction() as db:
-                db.execute("""UPDATE tasks SET status=?, result=?, symbol=NULL, revision=revision+1
-                              WHERE owner=? AND id=? AND status='running'""",
-                           (response["status"], json.dumps(response, ensure_ascii=False),
-                            row["owner"], row["id"]))
+                db.execute("""UPDATE tasks SET status=?, result=?, dialogue=?, symbol=NULL, revision=revision+1
+                              WHERE owner=? AND id=? AND digest=? AND status='running' AND revision=?""",
+                           (response["status"], json.dumps(response, ensure_ascii=False), dialogue,
+                            row["owner"], row["id"], row["digest"], row["revision"] + 1))

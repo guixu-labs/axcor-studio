@@ -5,3 +5,4 @@ remote/*
 !remote/collaboration_identity.py
 !remote/collaboration_server.py
 !remote/collaboration_queue.py
+!remote/collaboration_dialogue.py

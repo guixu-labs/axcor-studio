@@ -61,7 +61,9 @@ def server_context(home, local):
     if cert.read_text(encoding="ascii") != local["certificate"]:
         raise ValueError("Local certificate changed")
     context.load_cert_chain(cert, home / "identity.key")
-    grants = {}
+    # The local identity may only use the decision inbox. It is never a requester grant.
+    context.load_verify_locations(cadata=local["authority"])
+    grants = {ssl.PEM_cert_to_DER_cert(local["certificate"]): fingerprint(local)}
     for file in (home / "grants").glob("*.json"):
         card = read_card(file, file.stem)
         der = ssl.PEM_cert_to_DER_cert(card["certificate"])
