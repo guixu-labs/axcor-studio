@@ -50,6 +50,8 @@ contextBridge.exposeInMainWorld('setNativeColorScheme', (scheme: 'light' | 'dark
 });
 
 const workbench: WorkspaceBridge = {
+  browseDockerDirectory: (target, id, path, password) =>
+    ipcRenderer.invoke('workspace:docker-directory', target, id, path, password),
   listDockerContainers: (target, password) => ipcRenderer.invoke('workspace:docker-containers', target, password),
   listSshHosts: () => ipcRenderer.invoke('workspace:ssh-hosts'),
   saveSshHost: entry => ipcRenderer.invoke('workspace:ssh-host-save', entry),

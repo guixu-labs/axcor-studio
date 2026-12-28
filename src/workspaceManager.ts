@@ -28,7 +28,7 @@ import {
 } from './shared/workspace';
 import { hideInsight, localInsightTarget, type InsightTarget } from './observability/insightView';
 import { listSshHosts, saveSshHost } from './remoteWorkspace/sshConfig';
-import { listDockerContainers } from './remoteWorkspace/dockerWorkspace';
+import { listDockerContainers, readDockerDirectory } from './remoteWorkspace/dockerWorkspace';
 import { resolveSshPassword, validateSshPassword } from './remoteWorkspace/sshPassword';
 import { validateSshTarget, type SshTarget } from './remoteWorkspace/sshTransport';
 import { SshWorkspace, validateRemoteConfig, type RemoteWorkspaceScripts } from './remoteWorkspace/sshWorkspace';
@@ -153,8 +153,54 @@ export class WorkspaceManager {
     });
   }
 
-  prepareRemote(input: RemoteWorkspaceConfig, password?: string): RemoteWorkspaceConfig {
+  private async dockerDirectory(
+    sender: WebContents,
+    input: SshTarget,
+    id: string,
+    path: string,
+    mode: 'check' | 'browse',
+    password?: string,
+  ) {
+    const target = validateSshTarget(input);
+    const cancel = new AbortController();
+    const abort = (): void => cancel.abort();
+    sender.once('destroyed', abort);
+    try {
+      const auth =
+        password === undefined
+          ? undefined
+          : await resolveSshPassword(target, password, this.remoteScripts.sshAskpass, cancel.signal);
+      return await readDockerDirectory(
+        target,
+        id,
+        path,
+        mode,
+        this.remoteScripts.dockerDirectory,
+        cancel.signal,
+        auth,
+      );
+    } finally {
+      sender.off('destroyed', abort);
+    }
+  }
+
+  async prepareRemote(
+    sender: WebContents,
+    input: RemoteWorkspaceConfig,
+    password?: string,
+  ): Promise<RemoteWorkspaceConfig> {
     const config = validateRemoteConfig(input);
+    if (config.container) {
+      await this.dockerDirectory(
+        sender,
+        config,
+        config.container.id,
+        config.root,
+        'check',
+        config.authentication === 'password' ? validateSshPassword(password) : undefined,
+      );
+      if (sender.isDestroyed()) throw new Error('Remote workspace window closed.');
+    }
     this.remoteCredentials =
       config.authentication === 'password'
         ? { target: validateSshTarget(config), password: validateSshPassword(password) }
@@ -438,6 +484,13 @@ export class WorkspaceManager {
       guardStartup(event);
       return listSshHosts();
     });
+    ipcMain.handle(
+      'workspace:docker-directory',
+      (event, input: SshTarget, id: string, path: string, password?: string) => {
+        guardStartup(event);
+        return this.dockerDirectory(event.sender, input, id, path, 'browse', password);
+      },
+    );
     ipcMain.handle('workspace:docker-containers', async (event, input: SshTarget, password?: string) => {
       guardStartup(event);
       const cancel = new AbortController();

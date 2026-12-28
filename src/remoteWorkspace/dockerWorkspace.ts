@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import net from 'node:net';
 import { promisify } from 'node:util';
 import { startSshAskpass, type SshPassword } from './sshPassword';
-import type { DockerContainer } from '../shared/workspace';
+import type { DockerContainer, DockerDirectory } from '../shared/workspace';
 import { shellQuote, sshArgs, validateSshTarget, type SshTarget } from './sshTransport';
 
 const containerIdPattern = /^[0-9a-f]{64}$/;
@@ -20,27 +20,13 @@ export async function listDockerContainers(
   signal: AbortSignal,
   auth?: SshPassword,
 ): Promise<DockerContainer[]> {
-  const args = sshArgs(
-    validateSshTarget(target),
+  const stdout = await runDocker(
+    target,
     "docker ps --filter status=running --no-trunc --format '{{json .}}'",
-    [],
-    Boolean(auth),
+    'Could not list Docker containers',
+    signal,
+    auth,
   );
-  const askpass = auth ? await startSshAskpass(auth, signal) : undefined;
-  let stdout: string;
-  try {
-    ({ stdout } = await execFileAsync('ssh', args, {
-      signal,
-      timeout: 15_000,
-      maxBuffer: 4 * 1024 * 1024,
-      env: askpass?.env,
-    }));
-  } catch (error) {
-    const detail = (error as { stderr?: string }).stderr?.trim();
-    throw new Error('Could not list Docker containers: ' + (detail || (error as Error).message));
-  } finally {
-    await askpass?.close();
-  }
   return stdout
     .trim()
     .split('\n')
@@ -53,6 +39,47 @@ export async function listDockerContainers(
       return { id: validateContainerId(row.ID), name: row.Names, image: row.Image };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function readDockerDirectory(
+  target: SshTarget,
+  id: string,
+  path: string,
+  mode: 'browse' | 'check',
+  source: string,
+  signal: AbortSignal,
+  auth?: SshPassword,
+): Promise<DockerDirectory> {
+  if (typeof path !== 'string' || path.includes('\0')) throw new Error('Invalid Docker directory.');
+  const command = dockerExec(id, 'python3 -c ' + shellQuote(source) + ' ' + mode + ' ' + shellQuote(path));
+  const stdout = await runDocker(target, command, 'Cannot access Docker directory', signal, auth);
+  return JSON.parse(stdout);
+}
+
+async function runDocker(
+  target: SshTarget,
+  command: string,
+  label: string,
+  signal: AbortSignal,
+  auth?: SshPassword,
+): Promise<string> {
+  const args = sshArgs(validateSshTarget(target), command, [], Boolean(auth));
+  const askpass = auth ? await startSshAskpass(auth, signal) : undefined;
+  let stdout: string;
+  try {
+    ({ stdout } = await execFileAsync('ssh', args, {
+      signal,
+      timeout: 15_000,
+      maxBuffer: 4 * 1024 * 1024,
+      env: askpass?.env,
+    }));
+  } catch (error) {
+    const detail = (error as { stderr?: string }).stderr?.trim();
+    throw new Error(label + ': ' + (detail || (error as NodeJS.ErrnoException).code || 'SSH failed'));
+  } finally {
+    await askpass?.close();
+  }
+  return stdout;
 }
 
 export function dockerExec(containerId: string, command: string): string {

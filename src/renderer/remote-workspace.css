@@ -175,3 +175,23 @@ body.remote-workspace-window .startup-remote-workspace {
 .remote-workspace-form [type='submit']:enabled:hover {
   background: #505cbe;
 }
+.docker-browser {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.docker-children {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: 144px;
+  overflow: auto;
+  gap: 3px;
+}
+.docker-children button {
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

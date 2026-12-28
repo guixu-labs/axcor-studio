@@ -13,6 +13,11 @@ export interface RemoteWorkspaceConfig {
   container?: { id: string; name: string };
 }
 
+export interface DockerDirectory {
+  path: string;
+  children: string[];
+}
+
 export interface DockerContainer {
   id: string;
   name: string;
@@ -166,6 +171,12 @@ export interface WorkspaceBridge {
     snapshot?: string,
   ): Promise<WorkspaceCommitResult>;
   listSshHosts(): Promise<string[]>;
+  browseDockerDirectory(
+    target: { host: string; sshPort?: number },
+    id: string,
+    path: string,
+    password?: string,
+  ): Promise<DockerDirectory>;
   listDockerContainers(target: { host: string; sshPort?: number }, password?: string): Promise<DockerContainer[]>;
   saveSshHost(entry: SshHostEntry): Promise<string>;
   reconnect(): Promise<Workspace>;
