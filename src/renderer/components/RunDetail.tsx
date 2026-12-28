@@ -1,4 +1,5 @@
 import { ArrowUp, Pause, Play, Stop, TerminalWindow } from '@phosphor-icons/react';
+import { SessionHandoff } from './SessionHandoff';
 import { RuntimeIcon } from './RuntimeIcon';
 import { ScoreExplanation } from './ExperimentScore';
 import type { LocalExperiment } from '../../shared/runEvidence';
@@ -34,6 +35,7 @@ interface RunDetailProps {
   onOpenInsight?: () => void;
   offline?: boolean;
   openingInsight?: boolean;
+  onOpenSession: (id: string) => void;
   onSetPaused: (paused: boolean) => Promise<void>;
   onSendReply: (text: string) => Promise<void>;
   messages: Messages;
@@ -233,6 +235,7 @@ export function RunDetail({
   onOpenInsight,
   onEvaluate,
   onOpenScore,
+  onOpenSession,
   onSetPaused,
   onSendReply,
   offline,
@@ -651,6 +654,15 @@ export function RunDetail({
                   </dl>
                 )}
               </section>
+            )}
+            {isSession && !offline && (
+              <SessionHandoff
+                id={run.id}
+                active={active}
+                running={run.status === 'running'}
+                labels={labels.handoff}
+                onOpen={onOpenSession}
+              />
             )}
             {isSession && (
               <section className="session-members">

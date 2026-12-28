@@ -11,7 +11,8 @@
     "axcor": {
       "release": "v1.1.0",
       "workflow-controller-kernel": "1.1.0",
-      "workflow-controller-plugin-graph": "0.1.0"
+      "workflow-controller-plugin-graph": "0.1.0",
+      "workflow-controller-plugin-breather": "0.1.0"
     }
   },
   "overrides": {

@@ -45,6 +45,7 @@ if (process.platform === 'darwin' && process.arch === 'arm64') {
     const env = { HOME: home, PATH: path.join(home, 'bin') + ':/usr/bin:/bin' };
     const run = (command, ...args) => execFileSync(command, args, { env, cwd: home, encoding: 'utf8' }).trim();
     const deps = JSON.parse(readFileSync('package.json', 'utf8')).runtimeDependencies;
+    const breather = deps.axcor['workflow-controller-plugin-breather'];
     assert.equal(
       run('workflow-controller', '--version'),
       'workflow-controller, version ' + deps.axcor['workflow-controller-kernel'],
@@ -58,6 +59,8 @@ if (process.platform === 'darwin' && process.arch === 'arm64') {
         [
           'import importlib.metadata as m, requests',
           'm.entry_points(group="workflow_controller.plugins")["graph"].load()',
+          'm.entry_points(group="workflow_controller.plugins")["breather"].load()',
+          `assert m.version("workflow-controller-plugin-breather") == "${breather}"`,
           'print(m.version("workflow-controller-plugin-graph"))',
         ].join('\n'),
       ),
@@ -65,7 +68,7 @@ if (process.platform === 'darwin' && process.arch === 'arm64') {
     );
     assert.equal(run('context-insight', '--version'), 'Context-Insight v' + deps['context-insight']);
     assert.ok(readFileSync(path.join(home, 'context-insight/.next/BUILD_ID')).length);
-    console.log('Verified bundled Controller, Graph and Context Insight');
+    console.log('Verified bundled Controller, Graph, Breather and Context Insight');
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

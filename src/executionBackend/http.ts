@@ -14,6 +14,8 @@ import {
   type BackendStartRunResponse,
 } from './api';
 import type {
+  HandoffAction,
+  HandoffInfo,
   InsightImportResult,
   ProviderKey,
   ProviderKeyInput,
@@ -514,4 +516,95 @@ export async function testProviderKey(
     { key, model, base_url: baseUrl, ...(runtime ? { runtime } : {}) },
     PROVIDER_TEST_TIMEOUT_MS,
   );
+}
+
+async function breatherEnabled() {
+  const { plugins } = await backendRequest<{ plugins: { name: string; enabled: boolean }[] }>(
+    'GET',
+    '/api/v1/plugins',
+  );
+  return plugins.find(plugin => plugin.name === 'breather')?.enabled;
+}
+
+async function handoffPhase(id: string): Promise<HandoffInfo['phase']> {
+  const state = await backendRequest<{
+    finalizing: boolean;
+    pending: boolean;
+    force_pending: boolean;
+    stop_armed: boolean;
+  }>('GET', '/api/breather/state?session_id=' + encodeURIComponent(id));
+  if (state.finalizing) return 'finalizing';
+  return state.pending || state.force_pending || state.stop_armed ? 'pending' : 'idle';
+}
+
+export async function getHandoff(id: string): Promise<HandoffInfo> {
+  const context = requests.signal;
+  const [enabled, chain, session] = await Promise.all([
+    breatherEnabled(),
+    backendRequest<{
+      predecessors: { from_session_id: string }[];
+      successors: { to_session_id: string }[];
+      error?: string;
+    }>('GET', '/api/v1/sessions/' + encodeURIComponent(id) + '/chain'),
+    getSessionRunDetails(id),
+  ]);
+  context.throwIfAborted();
+  if (chain.error) throw new Error(chain.error);
+  return {
+    enabled,
+    role: session.role,
+    phase: enabled ? await handoffPhase(id) : 'idle',
+    previous: chain.predecessors.map(edge => edge.from_session_id),
+    next: chain.successors.map(edge => edge.to_session_id),
+  };
+}
+
+export async function changeHandoff(id: string, action: HandoffAction): Promise<void> {
+  const context = requests.signal;
+  if (action === 'enable' || action === 'disable') {
+    const enabled = await breatherEnabled();
+    context.throwIfAborted();
+    if (enabled === undefined) throw new Error('Breather plugin not found');
+    if (enabled === (action === 'enable')) return;
+    const result = await backendRequest<{ enabled?: boolean; error?: string }>(
+      'POST',
+      '/api/v1/plugins/breather/toggle',
+    );
+    if (result.enabled !== !enabled) throw new Error(result.error || 'Breather toggle failed');
+    return;
+  }
+  // Breather can fall back to the first worker when an unknown ID is supplied.
+  const session = await getSessionRunDetails(id);
+  context.throwIfAborted();
+  if (!id || session.id !== id || session.state !== 'running') throw new Error('Session is not running');
+  if (action === 'cancel-agent' && session.role === 'handoff_agent') {
+    const result = await backendRequest<{ ok: boolean; error?: string }>(
+      'POST',
+      '/api/v1/sessions/' + encodeURIComponent(id) + '/cancel-handoff',
+    );
+    if (!result.ok) throw new Error(result.error || 'Handoff cancellation failed');
+    return;
+  }
+  if (session.role !== 'worker') throw new Error('Handoff requires a worker session');
+  if (action === 'cancel') {
+    const phase = await handoffPhase(id);
+    context.throwIfAborted();
+    if (phase !== 'pending') throw new Error('Handoff is no longer pending');
+    const result = await backendRequest<{ ok: boolean }>('POST', '/api/breather/cancel', { session_id: id });
+    if (!result.ok) throw new Error('Handoff cancellation failed');
+    return;
+  }
+  if (action !== 'request' && action !== 'force') throw new Error('Invalid handoff action');
+  const result = await backendRequest<{
+    handoff_triggered: boolean;
+    reason?: string;
+    context?: { percentage?: number | null };
+  }>('POST', '/api/breather/handoff', { session_id: id, force: action === 'force' });
+  if (result.handoff_triggered) return;
+  if (result.reason === 'context_usage_unknown') throw new Error('无法获取上下文用量，未触发交接。');
+  const usage = result.context?.percentage;
+  if (!result.reason && typeof usage === 'number') {
+    throw new Error(`上下文用量 ${usage.toFixed(1)}%，未超过交接阈值。`);
+  }
+  throw new Error(result.reason || 'Handoff rejected');
 }

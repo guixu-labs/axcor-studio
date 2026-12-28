@@ -10,7 +10,7 @@ Axcor Studio 是用于编写、运行和观察工作流的桌面工作台。你�
 
 发布包支持 macOS arm64 和 Windows x64。macOS 版本从 Releases 下载 ZIP，解压并打开 `axcor-studio.app`。Windows 版本使用 Squirrel 安装包或 ZIP。Windows CI 会单独运行格式、lint、类型和单元测试，发布前还需要在 Windows runner 上验证安装、启动和本地服务。
 
-发布包已内置 Workflow Controller、Graph 插件和 Context Insight，以及启动它们所需的 Python 和 Node.js。首次打开本地工作区时，Studio 会按需将服务解压到应用用户数据目录的 `services/` 下，无需联网安装。相同构建会复用已解压的文件。已有健康服务仍优先复用。模型供应商、外部 Agent CLI 和远程主机或容器中的服务仍需单独配置。
+发布包已内置 Workflow Controller、Graph、Breather 插件和 Context Insight，以及启动它们所需的 Python 和 Node.js。首次打开本地工作区时，Studio 会按需将服务解压到应用用户数据目录的 `services/` 下，无需联网安装。相同构建会复用已解压的文件。已有健康服务仍优先复用。模型供应商、外部 Agent CLI 和远程主机或容器中的服务仍需单独配置。
 
 ### 准备环境
 
@@ -21,7 +21,7 @@ bash scripts/prepare-runtime.sh
 npm start
 ```
 
-脚本会检查 Electron，将 Context Insight、Workflow Controller 和 Graph 插件安装到当前工作树的
+脚本会检查 Electron，将 Context Insight、Workflow Controller、Graph 和 Breather 插件安装到当前工作树的
 `.runtime/`，并首次构建观测页面。`npm start` 使用独立的服务端口和用户数据目录。启动窗口在工作区选择页首次绘制后显示。若启动页在 30 秒内未就绪，应用会提示超时并退出。在启动页选择「打开本地工作区」或「连接远程工作区」。
 
 工作台就绪后，启动页会自动关闭。即使系统稍后才显示工作台，应用也会继续运行。主动关闭启动页则会退出应用。
@@ -68,6 +68,10 @@ npm start
 没有配置文件时，默认使用 Claude SDK，Reviewer 和 cpx 关闭。请从当前供应商的可用模型中选择模型。Reviewer 的思考模式取决于模型验证结果，选择「启用」后可设置 token 预算。留空的可选参数由 Controller 在启动时解析。
 
 使用 Claude CLI、OpenCode 或 Codex CLI 时，可以在「执行策略 → 通过 cpx 捕获」中选择启用或禁用。启用前需在运行 Workflow Controller 的环境（本机、远端主机或容器）中安装 `cpx`，并确保服务进程能从 `PATH` 找到它。
+
+在会话详情右侧展开「会话交接」，点击「启用 Breather」。该开关默认关闭，影响同一 Controller 的所有会话，启用后可按上下文用量自动交接。复用已有服务、SSH 或 Docker 时，请在对应的 Controller 环境安装匹配的 `workflow-controller-plugin-breather`（Controller 1.1.0 对应插件 0.1.0）。
+
+运行中的 worker 可选择「按阈值交接」或「强制交接（忽略阈值）」。请求获受理后仍需等待 Controller 执行交接。等待期间可取消，开始生成文档后可在交接代理会话中终止代理，这会将交接标记为失败。展开面板时每 5 秒刷新，可点击前序或后续会话 ID 查看对应记录。
 
 打开「设置 → 模型供应商」后，可通过左侧导航直接切换到其他设置页，点击右上角的 × 或按 Esc 关闭设置。若有未保存的供应商修改，切换或关闭前会提示确认。
 
