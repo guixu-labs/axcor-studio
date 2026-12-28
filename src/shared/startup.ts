@@ -1,4 +1,4 @@
-import type { RemoteWorkspaceConfig } from './workspace';
+import type { DockerDirectory, RemoteWorkspaceConfig } from './workspace';
 
 export type StartupService = 'execution' | 'insight';
 export type StartupPhase = 'checking' | 'starting' | 'ready' | 'failed' | 'blocked';
@@ -17,8 +17,9 @@ export interface StartupBridge {
   supportsSshPassword: boolean;
   close(): void;
   previousLocal(): Promise<string | undefined>;
-  switchWorkspace(destination: 'local' | 'startup' | 'previous'): Promise<void>;
-  initialLocal(): Promise<string | undefined>;
+  switchWorkspace(destination: 'local' | 'startup' | 'previous' | 'remote', root?: string): Promise<void>;
+  browseRemote(path: string): Promise<DockerDirectory>;
+  initialWorkspace(): Promise<string | RemoteWorkspaceConfig | undefined>;
   recentWorkspaces(): Promise<RecentWorkspace[]>;
   chooseLocal(recentRoot?: string): Promise<string | undefined>;
   chooseRemote(english: boolean): Promise<RemoteWorkspaceConfig | undefined>;

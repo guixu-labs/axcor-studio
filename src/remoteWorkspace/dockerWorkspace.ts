@@ -20,7 +20,7 @@ export async function listDockerContainers(
   signal: AbortSignal,
   auth?: SshPassword,
 ): Promise<DockerContainer[]> {
-  const stdout = await runDocker(
+  const stdout = await runSshCommand(
     target,
     "docker ps --filter status=running --no-trunc --format '{{json .}}'",
     'Could not list Docker containers',
@@ -41,22 +41,23 @@ export async function listDockerContainers(
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function readDockerDirectory(
+export async function readRemoteDirectory(
   target: SshTarget,
-  id: string,
+  id: string | undefined,
   path: string,
-  mode: 'browse' | 'check',
+  mode: 'browse' | 'check' | 'list',
   source: string,
   signal: AbortSignal,
   auth?: SshPassword,
 ): Promise<DockerDirectory> {
-  if (typeof path !== 'string' || path.includes('\0')) throw new Error('Invalid Docker directory.');
-  const command = dockerExec(id, 'python3 -c ' + shellQuote(source) + ' ' + mode + ' ' + shellQuote(path));
-  const stdout = await runDocker(target, command, 'Cannot access Docker directory', signal, auth);
+  if (typeof path !== 'string' || path.includes('\0')) throw new Error('Invalid remote directory.');
+  const script = 'python3 -c ' + shellQuote(source) + ' ' + mode + ' ' + shellQuote(path);
+  const command = id === undefined ? script : dockerExec(id, script);
+  const stdout = await runSshCommand(target, command, 'Cannot access remote directory', signal, auth);
   return JSON.parse(stdout);
 }
 
-async function runDocker(
+async function runSshCommand(
   target: SshTarget,
   command: string,
   label: string,

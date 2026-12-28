@@ -138,9 +138,14 @@ export function StartupScreen(): JSX.Element {
       .then(setRecent)
       .catch(() => {});
     void window.startup
-      .initialLocal()
+      .initialWorkspace()
       .then(root => {
         if (!root) return;
+        if (typeof root !== 'string') {
+          setWorkspaceLabel(remoteWorkspaceLabel(root));
+          saveWorkbenchState(REMOTE_WORKSPACE_KEY, root);
+          return run({ kind: 'ssh', config: root });
+        }
         setWorkspaceLabel(root);
         return run({ kind: 'local' });
       })

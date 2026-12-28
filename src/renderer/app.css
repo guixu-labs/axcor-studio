@@ -3526,3 +3526,29 @@ h3.settings-field-title {
 .agent-markdown td {
   background: var(--surface-2);
 }
+
+.workbench-dialog.remote-folder {
+  width: min(520px, 85vw);
+  overflow-wrap: anywhere;
+}
+.remote-folder-list {
+  height: min(320px, 40vh);
+  overflow: auto;
+  margin-bottom: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.remote-folder-list button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2);
+  text-align: left;
+}
+.remote-folder-list button:hover {
+  background: var(--surface-2);
+}
+.remote-folder-list p {
+  text-align: center;
+}

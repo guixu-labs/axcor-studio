@@ -12,8 +12,9 @@ const startup: StartupBridge = {
     ipcRenderer.send('startup:close');
   },
   previousLocal: () => ipcRenderer.invoke('startup:previous-local'),
-  switchWorkspace: destination => ipcRenderer.invoke('startup:switch', destination),
-  initialLocal: () => ipcRenderer.invoke('startup:initial-local'),
+  switchWorkspace: (destination, root) => ipcRenderer.invoke('startup:switch', destination, root),
+  browseRemote: path => ipcRenderer.invoke('startup:browse-remote', path),
+  initialWorkspace: () => ipcRenderer.invoke('startup:initial-workspace'),
   recentWorkspaces: () => ipcRenderer.invoke('startup:recent'),
   chooseLocal: recentRoot => ipcRenderer.invoke('startup:choose-local', recentRoot),
   chooseRemote: english => ipcRenderer.invoke('startup:choose-remote', english),

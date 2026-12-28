@@ -28,7 +28,7 @@ import {
 } from './shared/workspace';
 import { hideInsight, localInsightTarget, type InsightTarget } from './observability/insightView';
 import { listSshHosts, saveSshHost } from './remoteWorkspace/sshConfig';
-import { listDockerContainers, readDockerDirectory } from './remoteWorkspace/dockerWorkspace';
+import { listDockerContainers, readRemoteDirectory, validateContainerId } from './remoteWorkspace/dockerWorkspace';
 import { resolveSshPassword, validateSshPassword } from './remoteWorkspace/sshPassword';
 import { validateSshTarget, type SshTarget } from './remoteWorkspace/sshTransport';
 import { SshWorkspace, validateRemoteConfig, type RemoteWorkspaceScripts } from './remoteWorkspace/sshWorkspace';
@@ -153,12 +153,31 @@ export class WorkspaceManager {
     });
   }
 
-  private async dockerDirectory(
+  async currentRemoteDirectory(sender: WebContents, path: string, mode: 'list' | 'check') {
+    const workspace = this.current;
+    if (workspace?.kind !== 'ssh' || typeof path !== 'string' || !path.startsWith('/'))
+      throw new Error('Enter an absolute Linux directory path.');
+    const config = workspace.config;
+    if (path !== '/' && validateRemoteConfig({ ...config, root: path }).root !== path)
+      throw new Error('Invalid remote directory.');
+    const result = await this.remoteDirectory(
+      sender,
+      config,
+      config.container?.id,
+      path,
+      mode,
+      config.authentication === 'password' ? this.remoteCredentials?.password : undefined,
+    );
+    this.assertCurrent(workspace.id);
+    return result;
+  }
+
+  private async remoteDirectory(
     sender: WebContents,
     input: SshTarget,
-    id: string,
+    id: string | undefined,
     path: string,
-    mode: 'check' | 'browse',
+    mode: 'check' | 'browse' | 'list',
     password?: string,
   ) {
     const target = validateSshTarget(input);
@@ -170,7 +189,7 @@ export class WorkspaceManager {
         password === undefined
           ? undefined
           : await resolveSshPassword(target, password, this.remoteScripts.sshAskpass, cancel.signal);
-      return await readDockerDirectory(
+      return await readRemoteDirectory(
         target,
         id,
         path,
@@ -191,7 +210,7 @@ export class WorkspaceManager {
   ): Promise<RemoteWorkspaceConfig> {
     const config = validateRemoteConfig(input);
     if (config.container) {
-      await this.dockerDirectory(
+      await this.remoteDirectory(
         sender,
         config,
         config.container.id,
@@ -453,12 +472,12 @@ export class WorkspaceManager {
     this.locked = false;
   }
 
-  release(): void {
+  release(keepRemoteCredentials = false): void {
     this.locked = false;
     this.connectionAttempt += 1;
     this.connecting?.abort(new Error('Workbench is closing.'));
     this.current = undefined;
-    this.remoteCredentials = undefined;
+    if (!keepRemoteCredentials) this.remoteCredentials = undefined;
     hideInsight();
     setRemoteBackend(false, undefined, true);
     const previous = this.ssh;
@@ -488,7 +507,7 @@ export class WorkspaceManager {
       'workspace:docker-directory',
       (event, input: SshTarget, id: string, path: string, password?: string) => {
         guardStartup(event);
-        return this.dockerDirectory(event.sender, input, id, path, 'browse', password);
+        return this.remoteDirectory(event.sender, input, validateContainerId(id), path, 'browse', password);
       },
     );
     ipcMain.handle('workspace:docker-containers', async (event, input: SshTarget, password?: string) => {

@@ -12,6 +12,7 @@ import {
 import './studio.css';
 import { flushSync } from 'react-dom';
 import { readSessionDefaults, sessionConfigFile, sessionDefaults, type SessionForm } from './sessionDefaults';
+import { RemoteFolderDialog } from './components/RemoteFolderDialog';
 import { WorkspaceStart } from './components/WorkspaceStart';
 import { RunHistory, type RunReadState } from './components/RunHistory';
 import { MagicBar } from './components/MagicBar';
@@ -1593,6 +1594,7 @@ export default function App(): JSX.Element {
   const gitPanel = showSidebar && activeNavigation === 'versions';
   const gitPage = gitPanel && versionSection === 'changes';
   const showPanel = showSidebar && activeNavigation !== 'runs';
+  const [choosingRemote, setChoosingRemote] = useState(false);
   const workspaceMenu = useRef<HTMLDivElement>(null);
   const [previousLocal, setPreviousLocal] = useState<string>();
   useEffect(() => {
@@ -1610,7 +1612,7 @@ export default function App(): JSX.Element {
       active = false;
     };
   }, [workspace, reportError]);
-  const switchWorkspace = async (destination: 'local' | 'startup' | 'previous') => {
+  const switchWorkspace = async (destination: 'folder' | 'startup' | 'previous', root?: string) => {
     workspaceMenu.current?.hidePopover();
     if (hasDrafts) {
       reportError(
@@ -1632,9 +1634,16 @@ export default function App(): JSX.Element {
       );
       return;
     }
+    if (destination === 'folder' && workspace?.kind === 'ssh' && !root) {
+      setChoosingRemote(true);
+      return;
+    }
     changingWorkspace.current = true;
     try {
-      await window.startup.switchWorkspace(destination);
+      await window.startup.switchWorkspace(
+        destination === 'folder' ? (root ? 'remote' : 'local') : destination,
+        root,
+      );
     } catch (error) {
       reportError(error);
     } finally {
@@ -1950,6 +1959,14 @@ export default function App(): JSX.Element {
         void save(file);
       }}
     >
+      {choosingRemote && workspace?.kind === 'ssh' && (
+        <RemoteFolderDialog
+          config={workspace.config}
+          english={english}
+          close={() => setChoosingRemote(false)}
+          select={root => switchWorkspace('folder', root)}
+        />
+      )}
       <header className="topbar">
         <div className="topbar-navigation">
           <img src={new URL('./axcor.png', import.meta.url).href} alt="" />
@@ -1975,7 +1992,7 @@ export default function App(): JSX.Element {
               {previousLocal.split(/[\\/]/).filter(Boolean).at(-1) || previousLocal}
             </button>
           )}
-          <button type="button" onClick={() => void switchWorkspace('local')}>
+          <button type="button" onClick={() => void switchWorkspace('folder')}>
             {english ? 'Open another folder…' : '切换文件夹…'}
           </button>
           <button type="button" onClick={() => void switchWorkspace('startup')}>
