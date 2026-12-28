@@ -1590,6 +1590,7 @@ export default function App(): JSX.Element {
           ? activeNavigation
           : undefined;
   const sidebarEntry = navigationSchema.find(entry => entry.id === activeNavigation);
+  const showFileHint = showSidebar && activeNavigation === 'workbench' && currentPage === 'home';
   const gitPanel = showSidebar && activeNavigation === 'versions';
   const gitPage = gitPanel && versionSection === 'changes';
   const showPanel = showSidebar && activeNavigation !== 'runs';
@@ -2156,13 +2157,25 @@ export default function App(): JSX.Element {
           </div>
         )}
         <div className="content-panels">
+          {workspace && showFileHint && (
+            <section className="workspace-grid single-panel">
+              <div className="empty-panel">
+                <div className="workspace-empty-hint">
+                  <span className="workspace-glyph" aria-hidden="true">
+                    <FileText />
+                  </span>
+                  <p>{t.openFileHint}</p>
+                </div>
+              </div>
+            </section>
+          )}
           {workspace && (
             <WorkspaceStart
               key={'start:' + workspace.id}
               workspace={workspace}
               messages={t}
               english={english}
-              page={currentPage === 'history' ? undefined : currentPage}
+              page={showFileHint || currentPage === 'history' ? undefined : currentPage}
               focused={activeTab?.kind === 'file' ? file : undefined}
               style={homeStyle}
               isDirty={isFileDirty}
