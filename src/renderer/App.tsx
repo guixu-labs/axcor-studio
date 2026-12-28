@@ -158,7 +158,12 @@ export default function App(): JSX.Element {
   const [tree, setTree] = useState<WorkspaceNode[]>([]);
   const workspaceDirectories = useRef(new Map<string, WorkspaceNode[]>());
   useEffect(() => {
-    if (pendingFileAction?.kind === 'rename' && !tree.some(node => node.path === pendingFileAction.entry.path)) {
+    if (
+      pendingFileAction &&
+      pendingFileAction.kind !== 'delete' &&
+      pendingFileAction.entry.path &&
+      !tree.some(node => node.path === pendingFileAction.entry.path)
+    ) {
       setPendingFileAction(current => (current === pendingFileAction ? undefined : current));
     }
   }, [pendingFileAction, tree]);
@@ -1045,6 +1050,12 @@ export default function App(): JSX.Element {
     const target = currentWorkspace.current;
     if (!target || changingWorkspace.current) throw new Error('The active workspace changed.');
     const parent = parentDirectory(entry.path);
+    if (mutation.kind === 'create') {
+      const scope = generation.current;
+      await window.workbench.mutateEntry(target.id, entry, mutation);
+      if (scope === generation.current) await loadWorkspaceDirectory(target, scope, parent);
+      return;
+    }
     const nextPath = mutation.kind === 'rename' ? (parent ? parent + '/' : '') + mutation.name : undefined;
     if (nextPath === entry.path) return;
     const destination = nextPath ? { ...entry, path: nextPath } : undefined;
@@ -1807,12 +1818,19 @@ export default function App(): JSX.Element {
           activeFile={file}
           onSelect={selectFile}
           rename={
-            pendingFileAction?.kind === 'rename'
+            pendingFileAction && pendingFileAction.kind !== 'delete'
               ? {
                   file: pendingFileAction.entry.path,
+                  create: pendingFileAction.kind === 'create' ? pendingFileAction.entry.type : undefined,
                   label: pendingFileAction.entry.type === 'dir' ? t.folderNameInput : t.fileNameInput,
                   onError: reportError,
-                  onRename: name => mutateWorkspaceEntry(pendingFileAction.entry, { kind: 'rename', name }),
+                  onRename: async name => {
+                    const { entry, kind } = pendingFileAction;
+                    if (kind === 'rename') return mutateWorkspaceEntry(entry, { kind, name });
+                    if (name.includes('/') || name.includes('\\')) throw new Error(t.invalidEntryName);
+                    const path = entry.path ? entry.path + '/' + name : name;
+                    await mutateWorkspaceEntry({ ...entry, path }, { kind: 'create' });
+                  },
                   onDismiss: dismissFileAction,
                 }
               : undefined
@@ -1822,6 +1840,8 @@ export default function App(): JSX.Element {
             const folder = entry.type === 'dir';
             try {
               const action = await window.workbench.showEntryMenu(workspace.id, entry.path, position, {
+                newFile: t.newFile,
+                newFolder: t.newFolder,
                 open: folder ? undefined : t.openFile,
                 copyPath: t.copyPath,
                 copyRelativePath: t.copyRelativePath,
@@ -1830,7 +1850,16 @@ export default function App(): JSX.Element {
               });
               if (action && currentWorkspace.current?.id === workspace.id) {
                 if (action === 'open') await selectFile(entry.path);
-                else if (action === 'rename' && !folder && isFileDirty(entry.path))
+                else if (action === 'newFile' || action === 'newFolder') {
+                  if (folder && entry.path) expandWorkspaceDirectory(entry.path);
+                  setPendingFileAction({
+                    kind: 'create',
+                    entry: {
+                      path: folder ? entry.path : parentDirectory(entry.path),
+                      type: action === 'newFile' ? 'file' : 'dir',
+                    },
+                  });
+                } else if (action === 'rename' && !folder && isFileDirty(entry.path))
                   reportError(t.saveBeforeFileAction);
                 else setPendingFileAction({ kind: action, entry });
               }

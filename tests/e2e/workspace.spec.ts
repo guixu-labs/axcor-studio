@@ -209,7 +209,7 @@ test.describe('workspace tree', () => {
     await explorer.getByRole('button', { name: '.vscode', exact: true }).click();
     const file = explorer.getByRole('button', { name: 'settings.json', exact: true });
     const rightClick = () => file.click({ button: 'right' });
-    const labels = ['打开文件', '复制路径', '复制相对路径', '重命名', '删除'];
+    const labels = ['新建文件', '新建文件夹', '打开文件', '复制路径', '复制相对路径', '重命名', '删除'];
     const relative = await selectFileMenuItem(app, '复制相对路径', rightClick);
     expect(relative).toEqual({ labels, copied: '.vscode/settings.json' });
     await expect(window.getByRole('tab')).toHaveCount(0);
@@ -292,6 +292,36 @@ test.describe('workspace tree', () => {
     });
   });
 
+  test('creates a root folder and a nested file through the menu', async () => {
+    await window.getByRole('button', { name: '文件', exact: true }).click();
+    const explorer = window.getByRole('complementary', { name: '工作区', exact: true });
+    const field = explorer.getByRole('textbox');
+    await selectFileMenuItem(app, '新建文件夹', () =>
+      explorer.locator('.explorer-workspace-path').click({ button: 'right' }),
+    );
+    await field.fill('created');
+    await field.press('Enter');
+    const folder = explorer.getByRole('button', { name: 'created', exact: true });
+    await selectFileMenuItem(app, '新建文件', () => folder.click({ button: 'right' }));
+    await field.fill('new.txt');
+    await field.press('Enter');
+    const created = explorer.getByRole('button', { name: 'new.txt', exact: true });
+    await expect(created).toBeVisible();
+    const sibling = () => selectFileMenuItem(app, '新建文件', () => created.click({ button: 'right' }));
+    await sibling();
+    await field.fill('new.txt');
+    await field.press('Enter');
+    const error = window.getByRole('dialog', { name: '操作失败', exact: true });
+    await expect(error).toContainText('already exists');
+    await error.getByRole('button', { name: '关闭' }).click();
+    await sibling();
+    await field.fill('cancelled.txt');
+    await field.press('Escape');
+    await expect(field).toHaveCount(0);
+    expect(await fs.readdir(path.join(workspaceDir, 'created'))).toEqual(['new.txt']);
+    expect(await fs.readFile(path.join(workspaceDir, 'created', 'new.txt'), 'utf8')).toBe('');
+  });
+
   test('copies, renames and removes folders through the menu', async () => {
     await window.getByRole('button', { name: '文件', exact: true }).click();
     const explorer = window.getByRole('complementary', { name: '工作区', exact: true });
@@ -299,7 +329,7 @@ test.describe('workspace tree', () => {
     const rightClick = () => folder.click({ button: 'right' });
     const copied = await selectFileMenuItem(app, '复制相对路径', rightClick);
     expect(copied.copied).toBe('folder.v1');
-    const labels = ['复制路径', '复制相对路径', '重命名', '删除文件夹'];
+    const labels = ['新建文件', '新建文件夹', '复制路径', '复制相对路径', '重命名', '删除文件夹'];
     expect(copied.labels).toEqual(labels);
     await expect(folder).toHaveAttribute('aria-expanded', 'false');
     await folder.click();

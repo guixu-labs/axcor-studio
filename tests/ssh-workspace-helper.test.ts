@@ -183,6 +183,11 @@ test(
         'large/plan.workflow.MD',
         'runner.WORKFLOW.py',
       ]);
+      assert.deepEqual(await request('create', { path: 'created', type: 'dir' }), { value: null });
+      const entry = { path: 'created/new.txt', type: 'file' };
+      assert.deepEqual(await request('create', entry), { value: null });
+      assert.equal(await readFile(path.join(scratch, entry.path), 'utf8'), '');
+      assert.ok((await request('create', entry)).error);
     } finally {
       process.stdin.end();
       await exited;

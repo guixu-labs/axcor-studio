@@ -113,10 +113,12 @@ export interface WorkspaceCommitResult {
 
 export type WorkspaceEntry = Pick<WorkspaceNode, 'path' | 'type'>;
 
-export type WorkspaceEntryAction = 'open' | 'rename' | 'delete';
-export type WorkspaceEntryMutation = { kind: 'rename'; name: string } | { kind: 'delete' };
+export type WorkspaceEntryAction = 'open' | 'newFile' | 'newFolder' | 'rename' | 'delete';
+export type WorkspaceEntryMutation = { kind: 'create' } | { kind: 'rename'; name: string } | { kind: 'delete' };
 
 export interface WorkspaceEntryMenuLabels {
+  newFile: string;
+  newFolder: string;
   open?: string;
   copyPath: string;
   copyRelativePath: string;

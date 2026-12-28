@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  createLocalWorkspaceEntry,
   createWorkflowFile,
   listWorkflowFiles,
   listWorkspaceDirectory,
@@ -113,6 +114,21 @@ test('discovers workflow candidates and creates files exclusively inside existin
   const race = await Promise.allSettled(['first', 'second'].map(text => createWorkflowFile(root, 'race.yml', text)));
   assert.equal(race.filter(result => result.status === 'fulfilled').length, 1);
   assert.equal(race.filter(result => result.status === 'rejected').length, 1);
+});
+
+test('creates empty entries without replacing files or escaping the workspace', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-create-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const create = (path: string, type: 'file' | 'dir') => createLocalWorkspaceEntry(root, { path, type });
+  await create('nested', 'dir');
+  await create('nested/file', 'file');
+  const file = path.join(root, 'nested/file');
+  assert.equal(await fs.readFile(file, 'utf8'), '');
+  await fs.writeFile(file, 'preserve');
+  await assert.rejects(create('nested/file', 'file'), /already exists/);
+  assert.equal(await fs.readFile(file, 'utf8'), 'preserve');
+  await assert.rejects(create('nested', 'dir'), /already exists/);
+  await assert.rejects(create('../outside', 'file'), /Invalid/);
 });
 
 test('renames and deletes a regular file without replacing an existing entry', async t => {

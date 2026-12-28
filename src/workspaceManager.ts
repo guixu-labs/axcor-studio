@@ -33,6 +33,7 @@ import { resolveSshPassword, validateSshPassword } from './remoteWorkspace/sshPa
 import { validateSshTarget, type SshTarget } from './remoteWorkspace/sshTransport';
 import { SshWorkspace, validateRemoteConfig, type RemoteWorkspaceScripts } from './remoteWorkspace/sshWorkspace';
 import {
+  createLocalWorkspaceEntry,
   mutateLocalWorkspaceEntry,
   checkWorkflowContent,
   createWorkflowFile,
@@ -332,6 +333,11 @@ export class WorkspaceManager {
     const workspace = this.assertCurrent(id);
     const { path: file, type } = entry;
     if (type !== 'file' && type !== 'dir') throw new Error('Invalid workspace entry type.');
+    if (mutation.kind === 'create') {
+      if (workspace.kind === 'ssh') await this.remote(id, 'create', { path: file, type });
+      else await createLocalWorkspaceEntry(workspace.root, entry);
+      return;
+    }
     if (mutation.kind !== 'rename' && mutation.kind !== 'delete') throw new Error('Invalid file action.');
     const name = mutation.kind === 'rename' ? mutation.name : undefined;
     if (
@@ -750,22 +756,35 @@ export class WorkspaceManager {
         const workspace = this.assertCurrent(id);
         const window = BrowserWindow.fromWebContents(event.sender);
         if (!window) return null;
-        if (file.split('/').some(part => !part || part === '.' || part === '..' || part.includes('\0'))) {
+        if (file && file.split('/').some(part => !part || part === '.' || part === '..' || part.includes('\0'))) {
           throw new Error('Invalid workspace file path.');
         }
-        const absolutePath =
-          workspace.kind === 'local' ? this.localPath(workspace.root, file) : path.posix.join(workspace.root, file);
+        const absolutePath = !file
+          ? workspace.root
+          : workspace.kind === 'local'
+            ? this.localPath(workspace.root, file)
+            : path.posix.join(workspace.root, file);
         return new Promise<WorkspaceEntryAction | null>(resolve => {
-          const menu = Menu.buildFromTemplate([
-            ...(labels.open
-              ? [{ label: labels.open, click: () => resolve('open') }, { type: 'separator' as const }]
-              : []),
-            { label: labels.copyPath, click: () => clipboard.writeText(absolutePath) },
-            { label: labels.copyRelativePath, click: () => clipboard.writeText(file) },
-            { type: 'separator' },
-            { label: labels.rename, click: () => resolve('rename') },
-            { label: labels.delete, click: () => resolve('delete') },
-          ]);
+          const createItems = [
+            { label: labels.newFile, click: () => resolve('newFile') },
+            { label: labels.newFolder, click: () => resolve('newFolder') },
+          ];
+          const menu = Menu.buildFromTemplate(
+            !file
+              ? createItems
+              : [
+                  ...createItems,
+                  { type: 'separator' },
+                  ...(labels.open
+                    ? [{ label: labels.open, click: () => resolve('open') }, { type: 'separator' as const }]
+                    : []),
+                  { label: labels.copyPath, click: () => clipboard.writeText(absolutePath) },
+                  { label: labels.copyRelativePath, click: () => clipboard.writeText(file) },
+                  { type: 'separator' },
+                  { label: labels.rename, click: () => resolve('rename') },
+                  { label: labels.delete, click: () => resolve('delete') },
+                ],
+          );
           menu.popup({ window, x: position.x, y: position.y, callback: () => resolve(null) });
         });
       },
