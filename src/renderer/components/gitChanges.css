@@ -378,3 +378,32 @@
   font: inherit;
   color: var(--muted);
 }
+
+.remote-git-files li,
+.remote-change-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  small {
+    white-space: nowrap;
+    color: var(--muted);
+  }
+  .sidebar-row,
+  input {
+    flex: 1;
+    min-width: 0;
+  }
+  .secondary-button {
+    width: 32px;
+    flex-shrink: 0;
+    padding: 0;
+  }
+}
+.remote-git-files {
+  margin: 8px 0;
+  max-height: 55vh;
+  overflow: auto;
+}
+.git-save .remote-git-files {
+  max-height: 22vh;
+}

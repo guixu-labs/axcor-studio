@@ -218,7 +218,7 @@ test(
       git('init', '-q', '--initial-branch=main');
       assert.deepEqual(await request('open', { root: workspace }), { value: workspace });
       assert.deepEqual(await request('list-versions', {}), {
-        value: { commit: null, branch: 'main', refs: [], commits: [], changes: [] },
+        value: { commit: null, branch: 'main', workspacePrefix: 'component/', refs: [], commits: [], changes: [] },
       });
       assert.deepEqual(await request('init-git', {}), { value: null });
       assert.equal(git('-C', workspace, 'rev-parse', '--show-toplevel'), repository);
@@ -226,6 +226,16 @@ test(
       git('config', 'user.email', 'fixture@example.test');
       await writeFile(path.join(workspace, 'historical.yml'), 'original workflow');
       await writeFile(path.join(workspace, 'dependency.txt'), 'historical dependency');
+      const change = (staged: boolean, path = 'component/dependency.txt') => request('git-change', { path, staged });
+      assert.ok((await change(false, 'component/../outside')).error);
+      assert.ok((await change(false, 'outside')).error);
+      assert.ok((await change(false, 'component/')).error);
+      assert.deepEqual(await change(false), { value: null });
+      assert.equal(git('diff', '--cached', '--name-only'), 'component/dependency.txt');
+      assert.ok((await change(false)).error);
+      assert.deepEqual(await change(true), { value: null });
+      assert.equal(git('diff', '--cached', '--name-only'), '');
+      assert.equal(await readFile(path.join(workspace, 'dependency.txt'), 'utf8'), 'historical dependency');
       assert.equal((await request('stage-changes', {})).error, undefined);
       const staging = (await request('list-versions', {})).value;
       assert.equal(staging.changes.length, 2);

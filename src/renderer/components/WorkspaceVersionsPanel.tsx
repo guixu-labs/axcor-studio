@@ -11,6 +11,7 @@ import type { Messages } from '../i18n';
 import { SharedExperimentsSection } from './SharedExperimentPanel';
 import { useReportError } from './WorkbenchErrorDialog';
 import { GitBranchActions } from './GitBranchActions';
+import { RemoteGitChanges } from './RemoteGitChanges';
 import { GitChanges } from './GitChanges';
 import { SidebarSection } from './SidebarFrame';
 
@@ -252,6 +253,11 @@ export function WorkspaceVersionsPanel({
       setRefresh(value => value + 1);
       setPending(false);
     }
+  };
+  const remoteChanges = {
+    disabled,
+    messages,
+    update: (change: GitChangeRequest) => void writeGit(() => applyChange(change, versions?.workspacePrefix)),
   };
   const quickCommit = () => {
     if (!canSubmit) return;
@@ -539,30 +545,7 @@ export function WorkspaceVersionsPanel({
                   </>
                 ) : (
                   <>
-                    <ul className="sidebar-list git-files">
-                      {versions.changes.map(change => (
-                        <li key={change.path}>
-                          <button
-                            type="button"
-                            className="sidebar-row"
-                            disabled={!change.inWorkspace || disabled}
-                            onClick={() => openFile(change.path.slice(versions.workspacePrefix?.length ?? 0))}
-                          >
-                            <span className="workspace-glyph" aria-hidden="true">
-                              {'\uea7b'}
-                            </span>
-                            <code className="sidebar-row-label" title={change.path}>
-                              {change.path}
-                            </code>
-                            <small>
-                              {[change.staged && messages.staged, change.unstaged && messages.modified]
-                                .filter(Boolean)
-                                .join(' · ')}
-                            </small>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
+                    <RemoteGitChanges {...remoteChanges} versions={versions} openFile={openFile} />
                     <button
                       type="button"
                       className="primary-button"
@@ -613,20 +596,24 @@ export function WorkspaceVersionsPanel({
                   >
                     <SidebarSection title={messages.saveVersion}>
                       <p className="sidebar-notice">{messages.commitScope}</p>
-                      <ul className="sidebar-list version-change-list">
-                        {versions.changes.map(change => (
-                          <li className="sidebar-row" key={change.path}>
-                            <code className="sidebar-row-label" title={change.path}>
-                              {change.path}
-                            </code>{' '}
-                            <small>
-                              {[change.staged && messages.staged, change.unstaged && messages.unstaged]
-                                .filter(Boolean)
-                                .join(' · ')}
-                            </small>
-                          </li>
-                        ))}
-                      </ul>
+                      {workspace?.kind === 'ssh' ? (
+                        <RemoteGitChanges {...remoteChanges} versions={versions} />
+                      ) : (
+                        <ul className="sidebar-list version-change-list">
+                          {versions.changes.map(change => (
+                            <li className="sidebar-row" key={change.path}>
+                              <code className="sidebar-row-label" title={change.path}>
+                                {change.path}
+                              </code>{' '}
+                              <small>
+                                {[change.staged && messages.staged, change.unstaged && messages.unstaged]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </small>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                       <button
                         className="secondary-button sidebar-button version-stage-button"
                         type="button"

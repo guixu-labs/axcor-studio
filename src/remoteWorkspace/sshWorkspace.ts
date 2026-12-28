@@ -302,6 +302,7 @@ export class SshWorkspace {
               'experiment',
               'init-git',
               'checkout-version',
+              'git-change',
               'stage-changes',
               'commit-version',
             ].includes(action)

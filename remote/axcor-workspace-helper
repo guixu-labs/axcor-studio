@@ -387,6 +387,25 @@ def has_git_worktree(root_path):
     return True
 
 
+CONFLICTS = {'DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'}
+
+
+def change_git_file(root_path, path, staged):
+    prefix = checkout_git(root_path, 'rev-parse', '--show-prefix')
+    if not isinstance(staged, bool) or not isinstance(path, str) or not path.startswith(prefix):
+        raise ValueError('Invalid Git selection.')
+    relative = path[len(prefix):]
+    components(relative)
+    status = checkout_git(root_path, '--no-optional-locks', 'status', '--porcelain=v1', '-z',
+                          '--no-renames', '--untracked-files=all', '--', relative)
+    if status[3:] != path + '\0' or (status[0] in ' ?' if staged else status[1] == ' '):
+        raise ValueError('The file status changed. Refresh Git and try again.')
+    if status[:2] in CONFLICTS:
+        raise ValueError('Resolve Git conflicts first.')
+    command = ('reset', '-q') if staged else ('add', '-A')
+    checkout_git(root_path, *command, '--', relative, timeout=45)
+
+
 def workspace_versions(root_path):
     if not has_git_worktree(root_path):
         return None
@@ -412,10 +431,11 @@ def workspace_versions(root_path):
     prefix = checkout_git(root_path, 'rev-parse', '--show-prefix')
     return {
         'commit': commit,
+        'workspacePrefix': prefix,
         **({'branch': branch} if branch else {}),
         'changes': [
             {'path': entry[3:], 'staged': entry[0] not in (' ', '?'), 'unstaged': entry[1] != ' ',
-             'inWorkspace': entry[3:].startswith(prefix)}
+             'status': entry[:2], 'conflict': entry[:2] in CONFLICTS, 'inWorkspace': entry[3:].startswith(prefix)}
             for entry in status.split('\0') if entry
         ],
         'refs': [
@@ -718,7 +738,7 @@ def dispatch(root, root_path, request):
         return remote_service(action, request['port'])
     if action in ('open', 'root'):
         return root_path
-    if action in ('list-versions', 'init-git', 'checkout-version', 'stage-changes', 'commit-version'):
+    if action in ('list-versions', 'init-git', 'checkout-version', 'git-change', 'stage-changes', 'commit-version'):
         try:
             if action == 'list-versions':
                 return workspace_versions(root_path)
@@ -727,13 +747,15 @@ def dispatch(root, root_path, request):
                     checkout_git(root_path, 'init', timeout=45)
             elif action == 'checkout-version':
                 return checkout_workspace_version(root_path, request.get('kind'), request.get('name'))
+            elif action == 'git-change':
+                change_git_file(root_path, request.get('path'), request.get('staged'))
             elif action == 'stage-changes':
                 checkout_git(root_path, 'add', '--all', '--', '.', timeout=45)
             else:
                 return commit_workspace_version(root_path, request.get('message'), request.get('branch'), request.get('tag'))
             return None
         except subprocess.CalledProcessError as error:
-            if action in ('init-git', 'stage-changes', 'commit-version'):
+            if action in ('init-git', 'git-change', 'stage-changes', 'commit-version'):
                 raise ValueError(os.fsdecode(error.stderr[-4096:]).strip() or 'Git could not complete the operation.')
             raise ValueError('Git could not read or check out the selected workspace version.')
         except subprocess.TimeoutExpired:
