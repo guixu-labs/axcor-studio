@@ -1,12 +1,3 @@
-.workspace-remote-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.workspace-remote-actions button {
-  padding: 3px 7px;
-  font-size: 11px;
-}
 body.remote-workspace-window .startup-remote-workspace {
   background: #151619;
   color: #f2f3f5;

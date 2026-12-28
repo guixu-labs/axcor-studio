@@ -867,7 +867,20 @@ net.createServer(socket => {
     await expect(page.locator('.status-bar')).toContainText('SSH 已断开');
     const disconnected = page.getByRole('dialog', { name: 'SSH 已断开', exact: true });
     await expect(disconnected).toHaveAccessibleDescription(/重新连接/);
-    await disconnected.getByRole('button', { name: '关闭', exact: true }).click();
+    const direct = disconnected.getByRole('button', { name: '重新连接' });
+    await expect(direct).toBeVisible();
+    if (docker) {
+      await writeFile(dockerState, 'replaced');
+      await direct.click();
+      const error = page.getByRole('dialog', { name: '操作失败', exact: true });
+      await expect(error).toHaveAccessibleDescription(/Docker container is unavailable/);
+      await error.getByRole('button', { name: '关闭', exact: true }).click();
+      await writeFile(dockerState, 'running');
+    } else {
+      await disconnected.getByRole('button', { name: '关闭', exact: true }).click();
+    }
+    const banner = page.locator('.workspace-remote-actions');
+    await expect(banner).toContainText('SSH 已断开');
     await expect(page.getByRole('button', { name: '核对运行配置', exact: true })).toBeDisabled();
     await experiments.click();
     await expect(synced).toHaveText(syncTime!);
@@ -878,16 +891,8 @@ net.createServer(socket => {
     await expect(details).toContainText(head.slice(0, 8));
     await expect(details).not.toContainText('generated.txt');
     const previousPolls = cursors.length;
-    const reconnect = page.getByRole('button', { name: '重新连接' });
-    if (docker) {
-      await writeFile(dockerState, 'replaced');
-      await reconnect.click();
-      const error = page.getByRole('dialog', { name: '操作失败', exact: true });
-      await expect(error).toHaveAccessibleDescription(/Docker container is unavailable/);
-      await error.getByRole('button', { name: '关闭', exact: true }).click();
-      await writeFile(dockerState, 'running');
-    }
-    await reconnect.click();
+    await banner.getByRole('button', { name: '重新连接' }).click();
+    await expect(banner).toBeHidden();
     await expect(page.locator('.status-bar')).toContainText(
       docker ? 'SSH · fixture / dev-container:' : 'SSH · fixture',
     );
