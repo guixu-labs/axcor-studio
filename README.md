@@ -134,6 +134,8 @@ Insight 1.0.9 的旧版导出（@1）只有会话评分。Studio 核对全部成
 
 跨用户协作先按[双向身份配对与异步任务指南](docs/axcor-agent-collaboration-v2.md)交换公开身份卡、授予项目权限并启动接收服务。发起方用 `AXCOR_COLLABORATION_HOME="$HOME/.axcor-alice" npm start` 指定自己的身份目录。v2 使用双向 TLS。接收服务可以独立于桌面运行。
 
+新版接收服务支持[接口追问与负责人确认](docs/axcor-agent-collaboration-v2.md#接口追问与负责人确认)。请先升级接收端。已有 v2 队列启动时自动升级，未开启追问的任务沿用原流程。
+
 一台电脑上也能运行[双容器配对演示](docker/collaboration/README.md#v2-双向配对演示)。试问「修改 submit_task() 的参数会影响哪些调用方？」。协作方只检索自己授权的 Python 文件。默认使用语法树定位调用，可选用独立模型生成兼容性测试建议。原有 [v1 本机演示](docker/collaboration/README.md#v1-本机转发演示)只做转发，Agent ID 不具备身份认证能力。
 
 1. 在本地工作区打开已保存的 YAML 工作流，按 Cmd/Ctrl + L，点击侧栏顶部的「Agent 协作」。当前支持一个工作流文件，未保存的编辑不进入快照。
