@@ -18,7 +18,8 @@
   display: grid;
   height: 100%;
   grid-template-columns: max-content minmax(0, 1fr) auto;
-  grid-template-rows: clamp(46px, 5.86vh, 58px) minmax(0, 1fr) clamp(34px, 5vh, 50px);
+  --topbar-height: clamp(46px, 5.86vh, 58px);
+  grid-template-rows: auto minmax(0, 1fr) clamp(34px, 5vh, 50px);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
 }
@@ -43,6 +44,8 @@
   background: var(--nav);
 }
 .topbar {
+  height: var(--topbar-height);
+  align-self: start;
   grid-area: 1/1/2/-1;
   display: flex;
   align-items: center;
@@ -155,8 +158,18 @@
 .topbar .agent-toggle[aria-pressed='true'] {
   background: color-mix(in srgb, var(--accent) 14%, var(--sel));
 }
-.workspace-remote-actions:empty {
-  display: none;
+.workspace-remote-actions {
+  grid-area: 1/1/2/-1;
+  margin-top: var(--topbar-height);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 6px;
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 12%, var(--bg));
+  border-bottom: 1px solid color-mix(in srgb, var(--red) 40%, var(--line));
+  font-size: var(--chrome-font);
 }
 .topbar .magic-bar {
   position: absolute;

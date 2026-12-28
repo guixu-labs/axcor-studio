@@ -133,6 +133,8 @@ export default function App(): JSX.Element {
   const currentWorkspace = useRef<Workspace>();
   const generation = useRef(0);
   const changingWorkspace = useRef(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const reconnectAction = useRef<() => void>(() => {});
   const [checkingOut, setCheckingOut] = useState(false);
   const versions = useRef<Record<string, string | undefined>>(Object.create(null));
   const savingFiles = useRef(new Set<string>());
@@ -582,9 +584,14 @@ export default function App(): JSX.Element {
       const next = { ...current, connected: false };
       currentWorkspace.current = next;
       setWorkspace(next);
-      reportError(t.sshDisconnectedMessage, remoteCopy.disconnected);
+      reportError(t.sshDisconnectedMessage, remoteCopy.disconnected, {
+        label: remoteCopy.reconnect,
+        run: () => {
+          if (currentWorkspace.current === next) reconnectAction.current();
+        },
+      });
     });
-  }, [remoteCopy.disconnected, reportError, t.sshDisconnectedMessage]);
+  }, [remoteCopy.disconnected, remoteCopy.reconnect, reportError, t.sshDisconnectedMessage]);
   useEffect(() => {
     const scope = generation.current;
     void window.workbench
@@ -927,6 +934,7 @@ export default function App(): JSX.Element {
     changingWorkspace.current = true;
     const scope = generation.current;
     try {
+      setReconnecting(true);
       const next = await window.workbench.reconnect();
       if (scope !== generation.current) return;
       currentWorkspace.current = next;
@@ -946,8 +954,12 @@ export default function App(): JSX.Element {
       if (files.status === 'rejected') throw files.reason;
     } finally {
       changingWorkspace.current = false;
+      setReconnecting(false);
     }
   };
+  useEffect(() => {
+    reconnectAction.current = () => void reconnectWorkspace().catch(reportError);
+  });
   const selectFile = async (nextFile: string): Promise<void> => {
     const target = currentWorkspace.current;
     if (!target || changingWorkspace.current) return;
@@ -2071,20 +2083,21 @@ export default function App(): JSX.Element {
           >
             <Sparkle aria-hidden="true" /> Agent
           </button>
-          <div className="workspace-remote-actions">
-            {disconnected && workspace.kind === 'ssh' && (
-              <button
-                type="button"
-                onClick={() => {
-                  void reconnectWorkspace().catch(reportError);
-                }}
-              >
-                {remoteCopy.reconnect}
-              </button>
-            )}
-          </div>
         </div>
       </header>
+      {disconnected && (
+        <div className="workspace-remote-actions" role="status">
+          <strong>{remoteCopy.disconnected}</strong>
+          <button
+            type="button"
+            className="primary-button"
+            disabled={reconnecting}
+            onClick={() => reconnectAction.current()}
+          >
+            {reconnecting ? (english ? 'Reconnecting…' : '正在重新连接…') : remoteCopy.reconnect}
+          </button>
+        </div>
+      )}
       <div
         className="left-workbench"
         data-git-page={gitPage}
