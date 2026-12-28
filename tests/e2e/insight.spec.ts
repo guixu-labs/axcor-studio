@@ -214,7 +214,7 @@ with zipfile.ZipFile(sys.stdout.buffer,'w') as z:
           },
         });
       if (req.url === '/api/ingest/import-file') return send({ imported: true, taskId: 'sdk-session' });
-      if (req.url === '/run/solo:sdk-session') return res.end('executor');
+      if (req.url === '/run/solo:sdk-session?tab=turns') return res.end('executor');
       if (req.url === '/run/run-a') return res.end('all members');
     }
     if (req.method === 'GET' && req.url === '/api/v1/sessions') {
@@ -377,7 +377,7 @@ http.createServer((req, res) => {
     });
     return;
   }
-  if (req.url === '/' || req.url === '/run/solo:sdk-session') {
+  if (req.url === '/' || req.url === '/run/solo:sdk-session?tab=turns') {
     res.setHeader('Content-Type', 'text/html');
     res.end('<!doctype html><h1>CONTEXT INSIGHT FIXTURE</h1>');
     return;
@@ -435,7 +435,7 @@ exit 1
     await page.getByRole('option', { name: /Second run/ }).click();
     await page.getByRole('option', { name: /workflow\.md/ }).click();
     await page.getByRole('button', { name: '在 Insight 中查看' }).click();
-    await expect.poll(() => insightLoaded(app, insightOrigin + '/run/solo:sdk-session')).toBe(true);
+    await expect.poll(() => insightLoaded(app, insightOrigin + '/run/solo:sdk-session?tab=turns')).toBe(true);
     await expect(page.locator('.insight-pane')).toBeVisible();
     const tabs = page.getByRole('tablist', { name: '已打开的标签页', exact: true });
     await expect(tabs.getByRole('tab')).toHaveCount(4);
@@ -452,7 +452,7 @@ exit 1
     await expect(tabs.getByRole('tab', { name: '观测', exact: true })).toBeVisible();
     await insight.click();
     await expect(tabs.getByRole('tab')).toHaveCount(4);
-    await expect.poll(() => insightLoaded(app, insightOrigin + '/run/solo:sdk-session')).toBe(true);
+    await expect.poll(() => insightLoaded(app, insightOrigin + '/run/solo:sdk-session?tab=turns')).toBe(true);
     await tabs.getByRole('button', { name: '关闭 观测', exact: true }).click();
     await expect(page.getByRole('tabpanel', { name: 'workflow.md' })).toBeVisible();
   });
@@ -475,7 +475,7 @@ exit 1
 
       transcriptReady = true;
       await button.click();
-      await expect.poll(() => insightLoaded(app, insightOrigin + '/run/solo:sdk-session')).toBe(true);
+      await expect.poll(() => insightLoaded(app, insightOrigin + '/run/solo:sdk-session?tab=turns')).toBe(true);
       await expect(error).toBeHidden();
     } finally {
       backend.close();
@@ -633,7 +633,7 @@ test('imports both Graph members and opens the full Insight run', async () => {
     const button = page.getByRole('button', { name: '工作流评测' });
     await expect(button).toBeVisible();
     await page.getByRole('button', { name: '在 Insight 中查看' }).click();
-    await expect.poll(() => insightLoaded(app, backend.url + '/run/solo:sdk-session')).toBe(true);
+    await expect.poll(() => insightLoaded(app, backend.url + '/run/solo:sdk-session?tab=turns')).toBe(true);
     await page.getByRole('tab', { name: 'workflow.md', exact: true }).click();
     await button.click();
     const error = page.getByRole('dialog');

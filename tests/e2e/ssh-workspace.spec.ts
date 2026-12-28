@@ -933,7 +933,7 @@ net.createServer(socket => {
     await page.getByRole('button', { name: '保存实验', exact: true }).click();
     await expect(page.getByRole('status').filter({ hasText: '实验已保存' })).toBeVisible();
     await page.getByRole('button', { name: '在 Insight 中查看' }).click();
-    await expect.poll(() => remoteInsightLoaded('/run/solo:sdk-remote')).toBe(true);
+    await expect.poll(() => remoteInsightLoaded('/run/solo:sdk-remote?tab=turns')).toBe(true);
 
     await page.getByRole('button', { name: '文件', exact: true }).click();
     await expect(
@@ -997,7 +997,7 @@ net.createServer(socket => {
     await reopened.getByRole('option', { name: /Remote session/ }).click();
     await expect(reopened.getByRole('tab', { name: 'Remote session' })).toBeVisible();
     await reopened.getByRole('button', { name: '在 Insight 中查看' }).click();
-    await expect.poll(() => remoteInsightLoaded('/run/solo:sdk-remote')).toBe(true);
+    await expect.poll(() => remoteInsightLoaded('/run/solo:sdk-remote?tab=turns')).toBe(true);
     expect(await readFile(insightPidFile, 'utf8')).toBe(originalInsightPid);
     expect(await readFile(controllerPidFile, 'utf8')).toBe(originalControllerPid);
     expect((await stat(helperPath)).ino).toBe(helperInode);

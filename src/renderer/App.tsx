@@ -1567,11 +1567,13 @@ export default function App(): JSX.Element {
         return;
       }
       const directPath = result.insightUrl?.replace(/^\/insight(?=\/)/, '');
-      setInsightPath(
+      const targetPath =
         directPath && /^\/(run|session)\//.test(directPath)
           ? directPath
-          : '/session/' + encodeURIComponent(result.sessionId ?? sessionId),
-      );
+          : '/session/' + encodeURIComponent(result.sessionId ?? sessionId);
+      const targetUrl = new URL(targetPath, window.location.href);
+      targetUrl.searchParams.set('tab', 'turns');
+      setInsightPath(targetUrl.pathname + targetUrl.search + targetUrl.hash);
       openContentTab(insightTab);
     } catch (error) {
       if (scope === generation.current) reportError(error);
