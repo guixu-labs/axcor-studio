@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { CollaborationTaskStore } from '../../src/collaboration/taskStore';
 import { listen } from '../collaboration-identity-fixture';
@@ -40,6 +41,55 @@ async function open(workspace: string, home: string) {
     throw error;
   }
 }
+
+test('an owner sees pending decisions without a workflow and can recover after cancellation', async () => {
+  const pair = await startPair();
+  const submit = async () => {
+    const id = 'collab_' + randomUUID();
+    const payload = pair.body(id);
+    Object.assign(payload.task, { interaction: 'confirm_compatibility', question: '移除 submit_task() 的参数' });
+    expect((await pair.exchange('POST', id, JSON.stringify(payload))).code).toBe(202);
+    await pair.status(id, 'waiting_human');
+    return id;
+  };
+  const cancelled = await submit();
+  const { app, page, panel, button } = await open(pair.project, pair.bob);
+  try {
+    await expect(button('Agent')).toHaveAttribute('data-pending', '1');
+    await button('Agent').click();
+    await expect(button('Agent 协作')).toHaveAttribute('data-unread', 'true');
+    await button('Agent 协作').click();
+    await expect(panel).toContainText('alice');
+    await expect(panel).toContainText('checkout');
+    await expect(panel).toContainText('submit_task');
+    await expect(panel).toContainText('consumer.py:1');
+    await expect(panel).not.toContainText('never-share');
+    await expect(button('发送决定')).toBeDisabled();
+    await button('保留兼容').click();
+    await expect(button('发送决定')).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath('receiver.png'), animations: 'disabled', scale: 'css' });
+    await pair.exchange('DELETE', cancelled);
+    await button('发送决定').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('待办');
+    await dialog.getByRole('button').last().click();
+    await expect(panel).toContainText('暂无待确认的接口变更');
+    const active = await submit();
+    await button('刷新收件箱').click();
+    await button('协同迁移').click();
+    await panel.getByLabel('给发起人的说明').fill('下周先切换结账项目');
+    await button('发送决定').click();
+    await expect(panel).toContainText('已回复 alice');
+    await expect(button('Agent')).not.toHaveAttribute('data-pending', '1');
+    const result = await pair.get(active);
+    expect(result.status).toBe('completed');
+    expect(result.followUps[0].answer).toMatchObject({ choice: 'migrate', text: '下周先切换结账项目' });
+    expect(await new CollaborationTaskStore(pair.project).list()).toEqual([]);
+  } finally {
+    await app.close();
+    await pair.cleanup();
+  }
+});
 
 test('paired agents enforce receiver scope, deliver in the background and display the verified result', async () => {
   const docker = process.env.AXCOR_E2E_PEER_HOME;

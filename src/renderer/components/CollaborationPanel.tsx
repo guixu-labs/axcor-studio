@@ -7,8 +7,10 @@ import {
 } from '../../shared/collaboration';
 import type { Workspace } from '../../shared/workspace';
 import { useReportError } from './WorkbenchErrorDialog';
+import { CollaborationInbox, type InboxState } from './CollaborationInbox';
 
 interface CollaborationPanelProps {
+  inbox: InboxState;
   workspace?: Workspace;
   workflow?: string;
   english: boolean;
@@ -49,7 +51,13 @@ export function taskError(task: CollaborationTask, english: boolean) {
   return task.error;
 }
 
-export function CollaborationPanel({ workspace, workflow, english, onClose }: CollaborationPanelProps): JSX.Element {
+export function CollaborationPanel({
+  workspace,
+  workflow,
+  inbox,
+  english,
+  onClose,
+}: CollaborationPanelProps): JSX.Element {
   const [tasks, setTasks] = useState<CollaborationTask[]>([]);
   const [selectedId, selectTask] = useState<string>();
   const task = tasks.find(item => item.id === selectedId);
@@ -66,9 +74,14 @@ export function CollaborationPanel({ workspace, workflow, english, onClose }: Co
   const [endpoint, setEndpoint] = useState('http://127.0.0.1:8710');
   const [busy, setBusy] = useState(false);
   const report = useReportError();
+  const [showInbox, setShowInbox] = useState<boolean>();
+  const refreshInbox = inbox.refresh;
+  const hasInbox = local && !task && Boolean(inbox.inbox || inbox.error);
+  const receiving = hasInbox && (showInbox ?? (!question && (inbox.count > 0 || !contacts?.peers.length)));
 
   useEffect(() => {
     if (workspace?.kind !== 'local') return;
+    refreshInbox();
     let live = true;
     const unsubscribe = window.collaboration.subscribe(updated => {
       if (updated.source.workspaceId !== workspace.id) return;
@@ -89,7 +102,7 @@ export function CollaborationPanel({ workspace, workflow, english, onClose }: Co
       live = false;
       unsubscribe();
     };
-  }, [workspace, report, english]);
+  }, [workspace, report, english, refreshInbox]);
 
   const createTask = async (): Promise<void> => {
     if (!workspace || workspace.kind !== 'local' || !workflow || !question.trim()) return;
@@ -155,11 +168,23 @@ export function CollaborationPanel({ workspace, workflow, english, onClose }: Co
           ×
         </button>
       </div>
+      {hasInbox && (
+        <div className="collaboration-choices">
+          <button aria-pressed={!receiving} onClick={() => setShowInbox(false)}>
+            {english ? 'My tasks' : '我的任务'}
+          </button>
+          <button aria-pressed={receiving} onClick={() => setShowInbox(true)}>
+            {english ? 'My decisions' : '待我确认'} · {inbox.count}
+          </button>
+        </div>
+      )}
       {!local && <p>{english ? 'Open a local workspace first.' : '请先打开本地工作区。'}</p>}
-      {local && !workflow && (
+      {local && !workflow && !receiving && (
         <p>{english ? 'Open a workflow file to create a collaboration task.' : '请先打开工作流文件。'}</p>
       )}
-      {!task ? (
+      {receiving ? (
+        <CollaborationInbox state={inbox} english={english} onDecide={() => setShowInbox(true)} />
+      ) : !task ? (
         <>
           <label>
             {english ? 'Question' : '问题'}

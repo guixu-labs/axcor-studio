@@ -17,6 +17,7 @@ import { agentContext } from './agentContext';
 import './agentSidebar.css';
 import { AgentMarkdown } from './AgentMarkdown';
 import { CollaborationPanel, taskError } from './CollaborationPanel';
+import type { InboxState } from './CollaborationInbox';
 import type { ReportError } from './WorkbenchErrorDialog';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
@@ -351,6 +352,7 @@ export function useAgentChat(
   };
 }
 export function AgentSidebar({
+  inbox,
   chat,
   openRun,
   openRuns,
@@ -362,6 +364,7 @@ export function AgentSidebar({
   close,
   configure,
 }: {
+  inbox: InboxState;
   openRuns: () => void;
   openConfig: () => void;
   openChanges: () => void;
@@ -485,9 +488,17 @@ export function AgentSidebar({
         <button
           className="icon-button"
           aria-label={collaboration}
-          title={unread ? (english ? 'New collaboration result' : '有新的协作结果') : collaboration}
+          title={
+            inbox.count
+              ? (english ? 'Pending decisions · ' : '待我确认 · ') + inbox.count
+              : unread
+                ? english
+                  ? 'New collaboration result'
+                  : '有新的协作结果'
+                : collaboration
+          }
           aria-expanded={collaborationOpen}
-          data-unread={unread || undefined}
+          data-unread={unread || Boolean(inbox.count) || undefined}
           onClick={() => setCollaborationOpen(previous => !previous)}
         >
           <UsersThree size={17} />
@@ -524,6 +535,7 @@ export function AgentSidebar({
       </div>
       {collaborationOpen && (
         <CollaborationPanel
+          inbox={inbox}
           key={JSON.stringify([workspace?.id, chat.workflow])}
           workspace={workspace}
           workflow={chat.workflow}

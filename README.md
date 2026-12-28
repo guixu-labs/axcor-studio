@@ -139,6 +139,8 @@ Insight 1.0.9 的旧版导出（@1）只有会话评分。Studio 核对全部成
 
 新版接收服务支持[接口追问与负责人确认](docs/axcor-agent-collaboration-v2.md#接口追问与负责人确认)。请先升级接收端。已有 v2 队列启动时自动升级，未开启追问的任务沿用原流程。
 
+接收方用自己的身份打开 Studio，在任一本地工作区选择「Agent → Agent 协作 → 待我确认」。顶栏显示待办数量。核对发起方、项目和调用位置后，选择「保留兼容」「协同迁移」或「暂不确认」并发送决定。无需先打开 YAML，也无需反向添加联系人。详见[处理项目待办](docs/axcor-agent-collaboration-v2.md#在-bob-的工作台处理项目待办)。
+
 一台电脑上也能运行[双容器配对演示](docker/collaboration/README.md#v2-双向配对演示)。试问「修改 submit_task() 的参数会影响哪些调用方？」。协作方只检索自己授权的 Python 文件。默认使用语法树定位调用，可选用独立模型生成兼容性测试建议。原有 [v1 本机演示](docker/collaboration/README.md#v1-本机转发演示)只做转发，Agent ID 不具备身份认证能力。
 
 1. 在本地工作区打开已保存的 YAML 工作流，按 Cmd/Ctrl + L，点击侧栏顶部的「Agent 协作」。当前支持一个工作流文件，未保存的编辑不进入快照。
