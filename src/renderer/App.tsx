@@ -1604,7 +1604,7 @@ export default function App(): JSX.Element {
   const sidebarEntry = navigationSchema.find(entry => entry.id === activeNavigation);
   const showFileHint = showSidebar && activeNavigation === 'workbench' && currentPage === 'home';
   const gitPanel = showSidebar && activeNavigation === 'versions';
-  const gitPage = gitPanel && versionSection === 'changes';
+  const gitPage = gitPanel && workspace?.kind === 'local' && versionSection === 'changes';
   const showPanel = showSidebar && activeNavigation !== 'runs';
   const [choosingRemote, setChoosingRemote] = useState(false);
   const workspaceMenu = useRef<HTMLDivElement>(null);
