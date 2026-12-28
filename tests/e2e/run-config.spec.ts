@@ -1,6 +1,6 @@
-import { confirmRun, launchWorkbench, workbenchPage } from './launch';
+import { confirmRun, launchWorkbench, silentMode, workbenchPage } from './launch';
 import { test, expect } from '@playwright/test';
-import { type ElectronApplication, type Page } from 'playwright';
+import { type ElectronApplication, type Locator, type Page } from 'playwright';
 import fs from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
@@ -9,6 +9,19 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 
 const invalidWorkflowError = `工作流文件缺少节点定义：packages/${'generated-workflow-definitions-'.repeat(6)}.yaml`;
+
+async function fillWorkflowFile(input: Locator) {
+  // On macOS a matching datalist suggestion can crash Electron when its window is hidden.
+  // Reconnect the list only after focus leaves the field so it won't open a native popup.
+  const listId = process.platform === 'darwin' && silentMode() ? await input.getAttribute('list') : null;
+  if (listId) await input.evaluate(field => field.removeAttribute('list'));
+  try {
+    await input.fill('workflow.yaml');
+    if (listId) await input.blur();
+  } finally {
+    if (listId) await input.evaluate((field, id) => field.setAttribute('list', id), listId);
+  }
+}
 
 test.describe('run configuration', () => {
   let app: ElectronApplication;
@@ -491,7 +504,7 @@ test.describe('run configuration', () => {
     await expect(program).toHaveValue(file);
     await expect(label).toHaveValue('draft-check');
     expect(capturedBodies).toHaveLength(0);
-    await program.fill('workflow.yaml');
+    await fillWorkflowFile(program);
     await setup.getByRole('button', { name: '核对运行配置' }).click();
     await expect(review).toContainText(path.join(workspaceDir, 'workflow.yaml'));
     await review.getByRole('button', { name: '确认启动', exact: true }).dblclick();
@@ -724,7 +737,7 @@ test.describe('run configuration', () => {
         git(fixture, 'clone', '-q', '-b', 'candidate', bare, clone);
         await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 640));
         await window.getByRole('button', { name: '运行配置', exact: true }).click();
-        await window.getByLabel('运行文件', { exact: true }).fill('workflow.yaml');
+        await fillWorkflowFile(window.getByLabel('运行文件', { exact: true }));
         await window.getByLabel('运行名称').fill('share-' + sharing);
         await expect(window.getByRole('radio', { name: '隔离工作区运行' })).toBeChecked();
         await confirmRun(window);
@@ -1258,7 +1271,7 @@ test.describe('run configuration', () => {
         await window.getByLabel('提示词', { exact: true }).fill('普通调试');
         await window.getByLabel('模型', { exact: true }).selectOption('claude-sonnet-4-6');
       } else {
-        await window.getByLabel('运行文件', { exact: true }).fill('workflow.yaml');
+        await fillWorkflowFile(window.getByLabel('运行文件', { exact: true }));
         await window.getByLabel('运行名称').fill('manual-save');
       }
       await window.getByRole('radio', { name: '当前工作区调试' }).check();
@@ -1521,7 +1534,8 @@ test.describe('run configuration', () => {
     await programPath.press('ControlOrMeta+Enter');
     await expect(window.getByRole('dialog')).toHaveCount(0);
     expect(capturedBodies).toHaveLength(0);
-    await programPath.fill('workflow.yaml');
+    await fillWorkflowFile(programPath);
+    expect(await programPath.evaluate((input: HTMLInputElement) => input.list !== null)).toBe(true);
     await expect(run).toBeEnabled();
     await confirmRun(window);
     await expect.poll(() => capturedBodies.length).toBe(1);
@@ -1547,7 +1561,7 @@ test.describe('run configuration', () => {
     expect(capturedBodies[0]['program_path']).toBe(path.join(workspaceDir, 'invalid.yml'));
     await error.getByRole('button', { name: '关闭', exact: true }).click();
     await expect(label).toHaveValue('retry-run');
-    await window.getByLabel('运行文件', { exact: true }).fill('workflow.yaml');
+    await fillWorkflowFile(window.getByLabel('运行文件', { exact: true }));
     await confirmRun(window);
     await expect(window.getByRole('tab', { name: 'retry-run' })).toHaveAttribute('aria-selected', 'true');
     expect(capturedBodies).toHaveLength(2);
