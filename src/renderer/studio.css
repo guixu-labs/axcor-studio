@@ -496,7 +496,7 @@
   background: var(--hover);
 }
 
-/* Git changes occupy the work area. History stays beside the active document. */
+/* Only local Git review needs the work area for its diff preview. */
 .left-workbench[data-git-page='true'] {
   display: contents;
   > .navigation-rail {

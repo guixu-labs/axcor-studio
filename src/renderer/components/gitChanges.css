@@ -404,6 +404,21 @@
   max-height: 55vh;
   overflow: auto;
 }
+.version-changes:has(> .remote-git-files) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  > .remote-git-files {
+    flex: 1;
+    max-height: none;
+    .sidebar-row {
+      text-align: left;
+    }
+  }
+  > .primary-button {
+    flex-shrink: 0;
+  }
+}
 .git-save .remote-git-files {
   max-height: 22vh;
 }

@@ -636,7 +636,14 @@ net.createServer(socket => {
       execFileSync(git.stdout.trim(), ['-C', workspace, ...args], { encoding: 'utf8' }).trim();
     workspaceGit('config', 'user.name', 'Fixture');
     workspaceGit('config', 'user.email', 'fixture@example.test');
+    await versions.getByRole('button', { name: '版本历史', exact: true }).click();
+    const content = page.locator('.app-content');
+    await expect(content).toBeVisible();
+    const historyBounds = await content.boundingBox();
     await versions.getByRole('button', { name: '变更', exact: true }).click();
+    await expect(content).toBeVisible();
+    expect(await content.boundingBox()).toEqual(historyBounds);
+    await expect(versions.getByRole('button', { name: '保存版本', exact: true })).toBeInViewport();
     const stageFile = versions.getByRole('button', { name: '暂存文件 workflow.yaml', exact: true });
     await stageFile.click();
     await versions.getByRole('button', { name: '取消暂存文件 workflow.yaml', exact: true }).click();
