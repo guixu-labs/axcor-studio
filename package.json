@@ -28,6 +28,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test --import tsx tests/**/*.test.ts",
     "test:e2e": "node scripts/build-e2e.mjs && playwright test",
+    "test:e2e:headed": "npm run test:e2e -- --headed",
     "verify:package": "node scripts/verify-package.mjs"
   },
   "dependencies": {

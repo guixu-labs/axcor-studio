@@ -30,6 +30,10 @@ import type { RemoteWorkspaceConfig } from './shared/workspace';
 
 if (started) app.quit();
 
+declare const AXCOR_E2E_BUILD: boolean;
+const silent = typeof AXCOR_E2E_BUILD !== 'undefined' && AXCOR_E2E_BUILD && process.argv.includes('--axcor-silent');
+if (silent && process.platform === 'darwin') app.setActivationPolicy('accessory');
+
 const userData = process.env.AXCOR_STUDIO_USER_DATA;
 if (userData) {
   app.setPath('userData', userData);
@@ -76,6 +80,7 @@ const SPLASH_BASE_HEIGHT = 402;
 const RECENT_ROW_HEIGHT = 42;
 const RECENT_HINT_HEIGHT = 34;
 const webPreferences = {
+  backgroundThrottling: !silent,
   preload: path.join(__dirname, 'preload.js'),
   contextIsolation: true,
   nodeIntegration: false,
@@ -118,14 +123,15 @@ function createSplash(selection?: string | RemoteWorkspaceConfig): void {
   const failStartup = (error: unknown) => {
     if (quitting || window.isDestroyed() || window.isVisible()) return;
     clearTimeout(timeout);
-    dialog.showErrorBox('Axcor Studio 启动失败', String(error));
+    if (silent) console.error(error);
+    else dialog.showErrorBox('Axcor Studio 启动失败', String(error));
     app.quit();
   };
   const timeout = setTimeout(() => failStartup('启动页加载超时，请重新启动应用。'), 30_000);
   window.webContents.ipc.once('startup:splash-loaded', event => {
     if (quitting || event.senderFrame !== window.webContents.mainFrame) return;
     clearTimeout(timeout);
-    window.show();
+    if (!silent) window.show();
   });
   window.on('closed', () => {
     clearTimeout(timeout);
@@ -154,7 +160,7 @@ function chooseRemoteWorkspace(parent: BrowserWindow, english: boolean): Promise
   });
   remoteWorkspaceWindow = window;
   window.center();
-  window.once('ready-to-show', () => window.show());
+  if (!silent) window.once('ready-to-show', () => window.show());
   return new Promise((resolve, reject) => {
     window.once('closed', () => {
       remoteWorkspaceWindow = undefined;
@@ -330,7 +336,7 @@ app.whenReady().then(() => {
       return;
     }
     attachInsightViewTo(window);
-    window.show();
+    if (!silent) window.show();
     if (workspaces.workspace) rememberWorkspace(workspaces.workspace);
     // Native visibility can lag behind show(). Mark the handoff before firing the splash's closed event.
     splashWindow = undefined;

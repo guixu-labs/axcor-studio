@@ -1,5 +1,5 @@
 import sample from '../fixtures/workflowScore.json';
-import { launchWorkbench, workbenchPage } from './launch';
+import { launchWorkbench, silentMode, workbenchPage } from './launch';
 import { test, expect } from '@playwright/test';
 import { type ElectronApplication, type Page } from 'playwright';
 import { execFileSync } from 'node:child_process';
@@ -489,7 +489,7 @@ exit 1
     await expect(page.locator('.startup-services')).toHaveCount(0);
     await expect
       .poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()))
-      .toBe(true);
+      .toBe(!silentMode());
     const chooserHeight = await app.evaluate(
       ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentBounds().height,
     );
@@ -513,7 +513,7 @@ exit 1
           height: window.getContentBounds().height,
         })),
       ),
-    ).toEqual([{ visible: true, width: 640, height: chooserHeight }]);
+    ).toEqual([{ visible: !silentMode(), width: 640, height: chooserHeight }]);
     await writeFile(readyFile, '');
     const splash = page;
     page = await workbenchPage(app);
