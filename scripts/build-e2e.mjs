@@ -14,7 +14,11 @@ await build({
   platform: 'node',
   format: 'cjs',
   external: ['electron'],
-  define: { MAIN_WINDOW_VITE_DEV_SERVER_URL: 'undefined', MAIN_WINDOW_VITE_NAME: '"main_window"' },
+  define: {
+    AXCOR_E2E_BUILD: 'true',
+    MAIN_WINDOW_VITE_DEV_SERVER_URL: 'undefined',
+    MAIN_WINDOW_VITE_NAME: '"main_window"',
+  },
   plugins: [
     {
       name: 'remote-script-source',

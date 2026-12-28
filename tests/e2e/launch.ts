@@ -3,8 +3,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { expect } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright';
+
+// Electron launches outside Playwright's browser fixture. Honor the same --headed override.
+export function silentMode(): boolean {
+  return test.info().project.use.headless === true;
+}
 
 // Git can remove .git/worktrees while another Git process is enumerating its entries.
 export async function expectEvidenceCleanup(list: () => string) {
@@ -38,12 +43,12 @@ export async function workbenchPage(app: ElectronApplication, chooseLocal = true
           pages.some(candidate => !candidate.url() || new URL(candidate.url()).searchParams.has('startup'))
         )
           return false;
-        const url = await app.evaluate(({ BrowserWindow }) => {
+        const url = await app.evaluate(({ BrowserWindow }, silent) => {
           const windows = BrowserWindow.getAllWindows();
-          if (windows.length !== 1 || !windows[0].isVisible()) return undefined;
+          if (windows.length !== 1 || windows[0].isVisible() === silent) return undefined;
           const current = windows[0].webContents.getURL();
           return new URL(current).searchParams.has('startup') ? undefined : current;
-        });
+        }, silentMode());
         page = url ? pages.find(candidate => !candidate.isClosed() && candidate.url() === url) : undefined;
         return Boolean(page);
       },
@@ -94,6 +99,7 @@ export async function launchWorkbench({
       args: [
         ...args,
         path.resolve('dist/e2e/build/main.js'),
+        ...(silentMode() ? ['--axcor-silent'] : []),
         `--fixture-controller-port=${executionUrl ? new URL(executionUrl).port : port}`,
         `--fixture-insight-port=${insightPort ?? port}`,
       ],

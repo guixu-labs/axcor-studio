@@ -426,6 +426,15 @@ npm run test:e2e -- tests/e2e/real-controller.spec.ts
 
 这组测试用本地夹具提供 Insight 接口，无需模型凭据。CI 运行完整 E2E 时会分别执行真实 Controller 和真实 Insight 测试。缺少对应运行环境时，本地会跳过相关测试，CI 会失败。`--service-tests` 不会将工作树标记为已完成桌面运行环境准备。
 
+本地运行 `npm run test:e2e` 默认使用 Silent 模式。Electron 会在后台加载启动页、远程连接页和工作台，隐藏原生窗口并关闭后台渲染节流。仍需图形桌面环境。需要观察窗口或调试系统焦点时，运行以下命令，也可以在原命令后加 `-- --headed`。
+
+```bash
+npm run test:e2e:headed
+npm run test:e2e:headed -- tests/e2e/workspace.spec.ts
+```
+
+设置了非空 `CI` 环境变量时默认显示窗口。两种模式使用相同的测试集，原生窗口可见性断言随模式切换。普通应用启动不受影响。
+
 PR 的 CI 并行运行 Ubuntu 上的静态检查和单元测试，以及两组 macOS Electron 测试。`services` 组准备真实服务，运行 `real-*.spec.ts` 和 `run-config.spec.ts`，`desktop` 组运行其余用例。本地可用 `npm run test:e2e -- --project=desktop` 单独验证桌面夹具，或在准备真实服务后用 `--project=services` 验证另一组。同一 PR 推送新提交会取消旧运行。
 
 ## 真实 Insight 联调

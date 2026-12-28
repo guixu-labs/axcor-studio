@@ -8,7 +8,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import http from 'node:http';
 import net, { type AddressInfo } from 'node:net';
 import path from 'node:path';
-import { confirmRun, selectFileMenuItem, launchWorkbench, workbenchPage } from './launch';
+import { confirmRun, selectFileMenuItem, launchWorkbench, silentMode, workbenchPage } from './launch';
 
 test('opens an SSH workspace, saves and runs remotely, then reconnects with its draft and log cursor', async () => {
   test.setTimeout(90_000);
@@ -448,6 +448,7 @@ net.createServer(socket => {
     expect(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe('dark');
     await expect(form).toHaveTitle('打开远程工作区');
     const nativeWindow = await app.browserWindow(form);
+    await expect.poll(() => nativeWindow.evaluate((child: BrowserWindow) => child.isVisible())).toBe(!silentMode());
     expect(
       await nativeWindow.evaluate((child: BrowserWindow) => ({
         hasParent: Boolean(child.getParentWindow()),
