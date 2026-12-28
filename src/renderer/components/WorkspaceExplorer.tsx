@@ -3,6 +3,7 @@ import type { WorkspaceEntry } from '../../shared/workspace';
 import type { WorkspaceNode } from '../../workspaceFiles';
 
 interface FileRename {
+  create?: WorkspaceEntry['type'];
   file: string;
   label: string;
   onError: (error: unknown) => void;
@@ -146,6 +147,12 @@ export function WorkspaceExplorer({
   const topLevelDirs = new Set(roots.filter(node => node.type === 'dir').map(node => node.path));
   const [expanded, setExpanded] = useState<Set<string>>(() => (onExpand ? new Set() : topLevelDirs));
 
+  const createParent = rename?.create ? rename.file : undefined;
+  useEffect(() => {
+    if (!createParent) return;
+    setExpanded(previous => new Set(previous).add(createParent));
+  }, [createParent]);
+
   const toggle = (path: string): void => {
     if (!expanded.has(path)) onExpand?.(path);
     setExpanded(previous => {
@@ -159,7 +166,7 @@ export function WorkspaceExplorer({
   const renderNode = (node: TreeNode, depth: number): JSX.Element => {
     const style = { '--tree-depth': depth } as CSSProperties;
     const folder = node.type === 'dir';
-    const isExpanded = expanded.has(node.path);
+    const isExpanded = expanded.has(node.path) || createParent === node.path;
     const extension = node.name.split('.').at(-1)?.toLowerCase() ?? '';
     const icon = folder
       ? { glyph: isExpanded ? '\ueaf7' : '\uea83', tone: 'folder' }
@@ -182,7 +189,7 @@ export function WorkspaceExplorer({
     };
     return (
       <Fragment key={node.path}>
-        {rename?.file === node.path ? (
+        {rename && (rename.create ? !node.name : rename.file === node.path) ? (
           <InlineFileRename
             originalName={node.name}
             folder={folder}
@@ -212,6 +219,7 @@ export function WorkspaceExplorer({
             onClick={() => (folder ? toggle(node.path) : onSelect(node.path))}
             onContextMenu={event => {
               event.preventDefault();
+              event.stopPropagation();
               showMenu(event.clientX, event.clientY);
             }}
             onKeyDown={event => {
@@ -225,24 +233,40 @@ export function WorkspaceExplorer({
             <span className="tree-name">{node.name}</span>
           </button>
         )}
+        {folder && isExpanded && renderCreation(node.path, depth + 1)}
         {folder && isExpanded && node.children.map(child => renderNode(child, depth + 1))}
       </Fragment>
     );
   };
 
+  const renderCreation = (parent: string, depth: number): ReactNode => {
+    if (!rename?.create || createParent !== parent) return null;
+    return renderNode({ name: '', type: rename.create, path: parent + '/', children: [] }, depth);
+  };
+  const rootMenu = (event: React.MouseEvent): void => {
+    if (!hasWorkspace || (event.target as HTMLElement).closest('input')) return;
+    event.preventDefault();
+    onEntryMenu({ path: '', type: 'dir' }, { x: Math.floor(event.clientX), y: Math.floor(event.clientY) });
+  };
+
   return (
     <>
-      {roots.length === 0 && (
-        <div className="workspace-empty">
+      {roots.length === 0 && !rename?.create && (
+        <div className="workspace-empty" onContextMenu={rootMenu}>
           <p>{hasWorkspace ? messages.emptyWorkspace : messages.noWorkspace}</p>
         </div>
       )}
       {workspacePath && (
-        <p className="explorer-workspace-path" title={workspacePath}>
+        <p onContextMenu={rootMenu} className="explorer-workspace-path" title={workspacePath}>
           {workspacePath}
         </p>
       )}
-      {roots.length > 0 && <div className="file-list">{roots.map(node => renderNode(node, 0))}</div>}
+      {hasWorkspace && (
+        <div className="file-list" onContextMenu={rootMenu}>
+          {renderCreation('', 0)}
+          {roots.map(node => renderNode(node, 0))}
+        </div>
+      )}
     </>
   );
 }

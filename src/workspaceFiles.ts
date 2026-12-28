@@ -159,6 +159,34 @@ export async function createWorkflowFile(root: string, file: string, content: st
   }
 }
 
+export async function createLocalWorkspaceEntry(root: string, entry: WorkspaceEntry): Promise<void> {
+  const parts = entry.path.split('/');
+  if (
+    parts.some(
+      part =>
+        !part.trim() ||
+        part === '.' ||
+        part === '..' ||
+        /[\\\0]/.test(part) ||
+        (process.platform === 'win32' && /[<>:"|?*]|[. ]$/.test(part)),
+    )
+  ) {
+    throw new Error('Invalid workspace entry path.');
+  }
+  const realRoot = await fs.realpath(root);
+  const target = path.join(realRoot, entry.path);
+  const parent = path.dirname(target);
+  if ((await fs.realpath(parent)) !== parent) throw new Error('Symbolic links are not allowed.');
+  try {
+    if (entry.type === 'dir') await fs.mkdir(target);
+    else await fs.writeFile(target, '', { flag: 'wx' });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST')
+      throw new Error('A file or folder with that name already exists.');
+    throw error;
+  }
+}
+
 function sameFile(first: Stats, second: Stats): boolean {
   return first.dev === second.dev && first.ino === second.ino;
 }

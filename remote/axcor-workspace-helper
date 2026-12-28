@@ -763,6 +763,14 @@ def dispatch(root, root_path, request):
     parts = components(request['path'])
     with directory(root, parts[:-1]) as parent:
         name = parts[-1]
+        if action == 'create':
+            if request['type'] == 'dir':
+                os.mkdir(name, dir_fd=parent)
+            elif request['type'] == 'file':
+                os.close(os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, dir_fd=parent))
+            else:
+                raise ValueError('Invalid workspace entry type.')
+            return None
         if action == 'create-workflow':
             return create_workflow(parent, parts, request['content'])
         if action == 'read':

@@ -318,6 +318,9 @@ export interface Messages {
   deleteFolderDrafts: string;
   copyPath: string;
   copyRelativePath: string;
+  invalidEntryName: string;
+  newFile: string;
+  newFolder: string;
   renameFile: string;
   deleteFile: string;
   fileNameInput: string;
@@ -1030,6 +1033,9 @@ export const messages: Record<LocaleId, Messages> = {
     deleteFolderDrafts: '文件夹内的未保存改动也会丢弃。',
     copyPath: '复制路径',
     copyRelativePath: '复制相对路径',
+    invalidEntryName: '请输入名称，不能包含路径分隔符。',
+    newFile: '新建文件',
+    newFolder: '新建文件夹',
     renameFile: '重命名',
     deleteFile: '删除',
     fileNameInput: '文件名',
@@ -1600,6 +1606,9 @@ export const messages: Record<LocaleId, Messages> = {
     deleteFolderDrafts: 'Unsaved changes in this folder will also be discarded.',
     copyPath: 'Copy Path',
     copyRelativePath: 'Copy Relative Path',
+    invalidEntryName: 'Enter a name without path separators.',
+    newFile: 'New File',
+    newFolder: 'New Folder',
     renameFile: 'Rename',
     deleteFile: 'Delete',
     fileNameInput: 'File name',
