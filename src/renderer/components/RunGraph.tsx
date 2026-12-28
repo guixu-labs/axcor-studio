@@ -3,6 +3,7 @@ import type { Run, RunEvent } from '../../shared/protocol';
 import { isTerminalRun } from '../../shared/run';
 import type { GraphNode } from '../../shared/runGraph';
 import type { Messages } from '../i18n';
+import { useGraphRollback } from './GraphRollback';
 import { GraphCanvas } from './GraphCanvas';
 import { RunLog } from './RunLog';
 
@@ -63,6 +64,14 @@ export function RunGraph({ onReady, run, active, events, messages }: Props): JSX
   }, [active, run.id, terminal, onReady]);
   const labels = messages.runDetail;
   const current = nodes.find(node => node.id === selected);
+  const rollback = useGraphRollback({
+    runId: run.id,
+    nodes,
+    events,
+    selected,
+    messages,
+    enabled: active && !stale && (run.status === 'running' || run.status === 'paused'),
+  });
   const logMax = maximized === 'log' && !!current;
   function toggleMax(target: 'graph' | 'log') {
     setMaximized(value => (value === target ? undefined : target));
@@ -84,6 +93,12 @@ export function RunGraph({ onReady, run, active, events, messages }: Props): JSX
     );
   return (
     <section className="run-log-panel graph-monitor" data-maximized={maximized === 'graph'}>
+      {rollback.modal}
+      {rollback.status && (
+        <div className="rollback-status" role="status">
+          {rollback.status}
+        </div>
+      )}
       <GraphCanvas
         nodes={nodes}
         selected={current?.id}
@@ -134,6 +149,7 @@ export function RunGraph({ onReady, run, active, events, messages }: Props): JSX
               events={events}
               action={
                 <div className="graph-controls">
+                  {!terminal && rollback.button}
                   <button type="button" onClick={() => toggleMax('log')}>
                     {logMax ? labels.restore : labels.maximize}
                   </button>

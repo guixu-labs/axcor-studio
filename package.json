@@ -9,8 +9,8 @@
   "runtimeDependencies": {
     "context-insight": "1.0.10",
     "axcor": {
-      "release": "v1.1.0",
-      "workflow-controller-kernel": "1.1.0",
+      "release": "v1.2.1",
+      "workflow-controller-kernel": "1.2.1",
       "workflow-controller-plugin-graph": "0.1.0"
     }
   },

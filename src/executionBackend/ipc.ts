@@ -1,3 +1,4 @@
+import { rollbackNodes } from './rollback';
 import { experimentDiff } from '../experimentDiff';
 import { readWorkflowScore, snapshotWorkflowScore } from '../observability/workflowScore';
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
@@ -350,6 +351,9 @@ export function registerExecutionBackendIpc(
     }
     return stopRun(runId);
   });
+  ipcMain.handle('execution:rollback-nodes', (_event, ...args: Parameters<typeof rollbackNodes>) =>
+    rollbackNodes(...args),
+  );
   ipcMain.handle('execution:get-run-graph', (_event, runId: string) => getRunGraph(runId));
   ipcMain.handle('execution:get-run-sessions', (_event, runId: string) => getRunSessions(runId));
   ipcMain.handle('execution:inject-prompt', (_event, runId: string, sessionId: string, prompt: string) =>

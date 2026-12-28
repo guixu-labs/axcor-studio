@@ -325,3 +325,67 @@ nodes:
     await app.close();
   }
 });
+
+test('real Controller rolls back running and integrated Graph nodes', async () => {
+  const home = test.info().outputPath('home');
+  const workspace = path.join(home, 'workspace');
+  await mkdir(workspace, { recursive: true });
+  await writeFile(
+    path.join(workspace, 'workflow.yaml'),
+    `workflow: rollback
+traceback:
+  enabled: true
+  mode: workspace
+nodes:
+  - id: build
+    task_type: bash
+    command: echo ready > artifact.txt
+    depends_on: []
+  - id: prepare
+    task_type: bash
+    command: sleep 40
+    depends_on: []
+`,
+  );
+  const { api, hook } = await freePorts();
+  const owner = await launch(home, 'rollback', api, hook);
+  try {
+    const page = await workbenchPage(owner);
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    await button('文件').click();
+    await page
+      .locator('.file-list')
+      .getByRole('button', { name: /workflow\.yaml/ })
+      .click();
+    await button('运行配置').click();
+    await page.getByRole('radio', { name: '当前工作区调试' }).check();
+    await confirmRun(page);
+    await page.locator('.graph-node').filter({ hasText: 'prepare' }).click({ timeout: 15000 });
+    await button('回滚节点').click({ timeout: 10000 });
+    await button('确认回滚').click();
+    await expect(page.getByText('回滚成功 · prepare')).toBeVisible({ timeout: 15000 });
+    const [run] = await page.evaluate(() => window.executionBackend.listRuns());
+    const generations = async () => {
+      const url = `http://${host}:${api}/api/v1/runs/${run.id}/events?limit=200`;
+      const { events } = await (await fetch(url)).json();
+      return events
+        .filter((event: { event_type: string }) => event.event_type === 'node_history')
+        .map((event: { data: unknown }) => (typeof event.data === 'string' ? JSON.parse(event.data) : event.data));
+    };
+    await expect
+      .poll(generations)
+      .toContainEqual(expect.objectContaining({ node_id: 'prepare', status: 'running', gen: 1 }));
+    await expect(page.locator('.graph-node').filter({ hasText: 'build' })).toContainText('已完成');
+    await button('回滚节点').click();
+    await page.getByRole('checkbox', { name: 'build' }).check();
+    await page.screenshot({ path: test.info().outputPath('rollback.png'), scale: 'css' });
+    await button('确认回滚').click();
+    await expect(page.getByText('回滚成功 · prepare, build')).toBeVisible({ timeout: 15000 });
+    await expect
+      .poll(generations)
+      .toContainEqual(expect.objectContaining({ node_id: 'build', status: 'passed', gen: 2 }));
+    await page.evaluate(id => window.executionBackend.stopRun(id), run.id);
+  } finally {
+    await owner.close();
+  }
+});
