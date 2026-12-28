@@ -34,6 +34,29 @@ export interface FollowUp {
   answer?: { choice: 'provide' | 'suggest' | CompatibilityChoice; text: string; at: string };
 }
 
+export interface DecisionItem {
+  taskId: string;
+  requester: AgentIdentity;
+  question: FollowUp;
+  expiresAt: number;
+  evidenceCount: number;
+  sites: string[];
+}
+
+export interface DecisionInbox {
+  workspaceId: string;
+  collaborator: AgentIdentity;
+  items: DecisionItem[];
+}
+
+export interface CompatibilityDecision {
+  workspaceId: string;
+  owner: string;
+  questionId: string;
+  choice: CompatibilityChoice;
+  text: string;
+}
+
 export interface TaskDelivery {
   revision: number;
   receipt: string;
@@ -215,6 +238,9 @@ export interface CollaborationReview {
 
 export interface CollaborationBridge {
   contacts(): Promise<{ configured: boolean; peers: CollaborationPeer[] }>;
+  inbox(): Promise<DecisionInbox | undefined>;
+  decide(input: CompatibilityDecision): Promise<void>;
+  answer(taskId: string, reply: InterfaceReply): Promise<CollaborationTask>;
   subscribe(listener: (task: CollaborationTask) => void): () => void;
   create(input: CollaborationDraft): Promise<CollaborationTask>;
   list(): Promise<CollaborationTask[]>;

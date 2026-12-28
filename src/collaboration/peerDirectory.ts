@@ -7,6 +7,9 @@ import type { AgentIdentity, CollaborationPeer } from '../shared/collaboration';
 
 const PIN = /^[a-f0-9]{64}$/;
 const ROUTE = '/v2/collaboration/tasks';
+const INBOX = '/v2/collaboration/inbox';
+export const TASK_ID = /^collab_[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
+type IdentityCard = Awaited<ReturnType<typeof readIdentity>>;
 
 async function readPrivate(home: string, name: string): Promise<Buffer> {
   const file = path.join(home, name);
@@ -96,7 +99,7 @@ export class PeerDirectory {
 
   async connect(pin: string) {
     const { home, peer, local, remote } = await this.resolve(pin);
-    const key = await readPrivate(home, 'identity.key');
+    const send = await transport(home, local, remote);
     const approval = await readPrivate(home, 'approval.key');
     if (approval.length !== 32) throw Error('Invalid collaboration approval key.');
     return {
@@ -106,53 +109,77 @@ export class PeerDirectory {
           .update(JSON.stringify([this.workspace, body]))
           .digest('hex'),
       exchange: (method: 'POST' | 'GET' | 'DELETE' | 'ANSWER', taskId: string, body?: string) => {
-        if (!/^collab_[\da-f-]{36}$/.test(taskId)) throw Error('Invalid collaboration task ID.');
+        if (!TASK_ID.test(taskId)) throw Error('Invalid collaboration task ID.');
         const route = method === 'POST' ? ROUTE : ROUTE + '/' + taskId + (method === 'ANSWER' ? '/answers' : '');
-        return new Promise<{ code: number; body: string }>((resolve, reject) => {
-          const signal = AbortSignal.timeout(8000);
-          const req = request(
-            remote.endpoint + route,
-            {
-              method: method === 'ANSWER' ? 'POST' : method,
-              signal,
-              agent: false,
-              minVersion: 'TLSv1.2',
-              rejectUnauthorized: true,
-              cert: local.cert.toString(),
-              key,
-              ca: remote.issuer.toString(),
-              checkServerIdentity(host, cert) {
-                if (cert.fingerprint256 !== remote.cert.fingerprint256) return Error('Peer certificate changed.');
-                return checkServerIdentity(host, cert);
-              },
-              headers: body ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } : {},
-            },
-            res => {
-              const chunks: Buffer[] = [];
-              let size = 0;
-              res.on('data', (chunk: Buffer) => {
-                size += chunk.length;
-                if (size > 256 * 1024) res.destroy(Error('Collaboration response is too large.'));
-                else chunks.push(chunk);
-              });
-              res.on('error', () => reject(Error('Incomplete collaboration response.')));
-              res.on('end', () =>
-                resolve({ code: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }),
-              );
-            },
-          );
-          req.on('error', () =>
-            reject(
-              Error(
-                signal.aborted
-                  ? 'Collaboration timed out.'
-                  : 'Cannot establish a trusted connection. Check the agent address, certificates and project grants.',
-              ),
-            ),
-          );
-          req.end(body);
-        });
+        return send(method === 'ANSWER' ? 'POST' : method, route, body);
       },
     };
   }
+
+  async receiver() {
+    if (!this.configured) return;
+    const home = await this.directory();
+    const local = await readIdentity(home);
+    if (!local.endpoint) return;
+    // Receiver operations never use an outbound contact or an address provided by the renderer.
+    const send = await transport(home, local, local);
+    return {
+      identity: local.identity,
+      read: () => send('GET', INBOX),
+      decide: (id: string, body: string) => {
+        if (!TASK_ID.test(id)) throw Error('Invalid collaboration task ID.');
+        return send('POST', INBOX + '/' + id + '/answers', body);
+      },
+    };
+  }
+}
+
+async function transport(home: string, local: IdentityCard, remote: IdentityCard) {
+  const key = await readPrivate(home, 'identity.key');
+  return (method: 'GET' | 'POST' | 'DELETE', route: string, body?: string) => {
+    // Up to 64 inbox items, each with three 240-code-point locators.
+    const limit = route === INBOX ? 512 * 1024 : 256 * 1024;
+    return new Promise<{ code: number; body: string }>((resolve, reject) => {
+      const signal = AbortSignal.timeout(8000);
+      const req = request(
+        remote.endpoint + route,
+        {
+          method,
+          signal,
+          agent: false,
+          minVersion: 'TLSv1.2',
+          rejectUnauthorized: true,
+          cert: local.cert.toString(),
+          key,
+          ca: remote.issuer.toString(),
+          checkServerIdentity(host, cert) {
+            if (cert.fingerprint256 !== remote.cert.fingerprint256) return Error('Peer certificate changed.');
+            return checkServerIdentity(host, cert);
+          },
+          headers: body ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } : {},
+        },
+        res => {
+          const chunks: Buffer[] = [];
+          let size = 0;
+          res.on('data', (chunk: Buffer) => {
+            size += chunk.length;
+            if (size > limit) res.destroy(Error('Collaboration response is too large.'));
+            else chunks.push(chunk);
+          });
+          res.on('error', () => reject(Error('Incomplete collaboration response.')));
+          res.on('end', () => resolve({ code: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
+        },
+      );
+      req.on('error', () =>
+        reject(
+          Error(
+            signal.aborted
+              ? 'Collaboration timed out.'
+              : 'Cannot establish a trusted connection. Check the agent address, certificates and project grants.',
+          ),
+        ),
+      );
+      req.end(body);
+    });
+  };
 }

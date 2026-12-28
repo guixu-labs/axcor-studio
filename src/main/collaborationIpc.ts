@@ -1,5 +1,11 @@
 import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
-import type { CollaborationBridge, CollaborationDraft, CollaborationTask } from '../shared/collaboration';
+import type {
+  CollaborationBridge,
+  CollaborationDraft,
+  CollaborationTask,
+  CompatibilityDecision,
+  InterfaceReply,
+} from '../shared/collaboration';
 import type { Workspace } from '../shared/workspace';
 import { CollaborationService } from '../collaboration/collaborationService';
 import { CollaborationTaskStore } from '../collaboration/taskStore';
@@ -58,6 +64,18 @@ export function registerCollaboration(
   ipcMain.handle('collaboration:contacts', event => {
     authorize(event);
     return currentService().contacts();
+  });
+  ipcMain.handle('collaboration:inbox', event => {
+    authorize(event);
+    return currentService().inbox();
+  });
+  ipcMain.handle('collaboration:decide', (event, input: CompatibilityDecision) => {
+    authorize(event);
+    return currentService().decide(input);
+  });
+  ipcMain.handle('collaboration:answer', (event, taskId: string, reply: InterfaceReply) => {
+    authorize(event);
+    return watch(currentService().answer(taskId, reply));
   });
   ipcMain.handle('collaboration:refresh', (event, taskId: string) => {
     authorize(event);
