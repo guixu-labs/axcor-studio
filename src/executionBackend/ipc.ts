@@ -39,6 +39,8 @@ import {
   importSessionToInsight,
   injectSessionPrompt,
   listRuns,
+  getHandoff,
+  changeHandoff,
   getSessionRuntime,
   listSessionModels,
   sendSessionReply,
@@ -468,6 +470,8 @@ export function registerExecutionBackendIpc(
     return { running: await probeInsight(url), port: Number(new URL(url).port) };
   });
   ipcMain.handle('execution:list-providers', () => listProviders());
+  ipcMain.handle('execution:handoff', (_event, id: string) => getHandoff(id));
+  ipcMain.handle('execution:change-handoff', (_event, id: string, action) => changeHandoff(id, action));
   ipcMain.handle('execution:session-runtime', (_event, id: string) => getSessionRuntime(id));
   ipcMain.handle('execution:list-session-models', (_event, runtime?: string) => listSessionModels(runtime));
   ipcMain.handle('execution:save-providers', (_event, keys: ProviderKeyInput[]) => saveProviders(keys));

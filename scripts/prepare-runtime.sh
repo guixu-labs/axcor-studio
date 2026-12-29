@@ -36,17 +36,18 @@ const insight = runtimeDependencies?.['context-insight'];
 const axcor = runtimeDependencies?.axcor;
 const kernel = axcor?.['workflow-controller-kernel'];
 const graph = axcor?.['workflow-controller-plugin-graph'];
+const breather = axcor?.['workflow-controller-plugin-breather'];
 const version = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const validVersion = value => typeof value === 'string' && version.test(value);
 if (!validVersion(insight) || typeof axcor?.release !== 'string' ||
     !axcor.release.startsWith('v') || !validVersion(axcor.release.slice(1)) ||
-    !validVersion(kernel) || !validVersion(graph)) {
+    !validVersion(kernel) || !validVersion(graph) || !validVersion(breather)) {
   throw new Error('Invalid runtimeDependencies in package.json: expected exact versions and an Axcor release tag');
 }
-console.log([insight, axcor.release, kernel, graph].join(' '));
+console.log([insight, axcor.release, kernel, graph, breather].join(' '));
 NODE
 )"
-read -r insight_version axcor_release kernel_version graph_version <<< "$runtime_dependencies"
+read -r insight_version axcor_release kernel_version graph_version breather_version <<< "$runtime_dependencies"
 
 export npm_config_cache="$runtime/npm-cache"
 export electron_config_cache="${electron_config_cache:-$runtime/electron-cache}"
@@ -141,17 +142,23 @@ download_wheel() {
 }
 kernel="workflow_controller_kernel-$kernel_version-py3-none-any.whl"
 graph="workflow_controller_plugin_graph-$graph_version-py3-none-any.whl"
+breather="workflow_controller_plugin_breather-$breather_version-py3-none-any.whl"
 download_wheel "$kernel"
 download_wheel "$graph"
+download_wheel "$breather"
 uv venv --allow-existing --python 3.12 "$runtime/controller"
-uv pip install --python "$runtime/controller/bin/python" "$wheels/$kernel" "$wheels/$graph"
+uv pip install --python "$runtime/controller/bin/python" "$wheels/$kernel" "$wheels/$graph" "$wheels/$breather"
 
 kernel_output="$("$runtime/controller/bin/workflow-controller" --version)"
 check_version 'Workflow Controller Kernel' "$kernel_version" "${kernel_output#workflow-controller, version }"
 installed_graph="$(
   "$runtime/controller/bin/python" -c 'from importlib.metadata import version; print(version("workflow-controller-plugin-graph"))'
 )"
+installed_breather="$(
+  "$runtime/controller/bin/python" -c 'from importlib.metadata import version; print(version("workflow-controller-plugin-breather"))'
+)"
 check_version 'Workflow Controller Graph' "$graph_version" "$installed_graph"
+check_version 'Workflow Controller Breather' "$breather_version" "$installed_breather"
 "$runtime/controller/bin/workflow-controller" serve --help >/dev/null
 
 if [ "$mode" = --service-tests ]; then exit 0; fi

@@ -311,3 +311,25 @@
     --inset: 12px;
   }
 }
+
+.session-handoff {
+  margin-top: 18px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+  font-size: 13px;
+}
+.session-handoff summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.session-handoff > div {
+  margin-top: 10px;
+  display: grid;
+  gap: 8px;
+}
+.session-handoff button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  min-height: 32px;
+}

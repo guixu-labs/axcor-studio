@@ -104,6 +104,12 @@ test('real Controller loads Graph, survives reuse and releases both ports when t
         ]),
       }),
     );
+    expect(plugins.plugins).toContainEqual(expect.objectContaining({ name: 'breather', enabled: false }));
+    await page.evaluate(() => window.executionBackend.changeHandoff('probe', 'enable'));
+    const state = await fetch(`http://${host}:${api}/api/breather/state?session_id=probe`);
+    expect(state.ok).toBe(true);
+    expect(await state.json()).toMatchObject({ pending: false, finalizing: false, force_pending: false });
+    await page.evaluate(() => window.executionBackend.changeHandoff('probe', 'disable'));
     await page.getByRole('button', { name: '文件', exact: true }).click();
     await page
       .locator('.file-list')

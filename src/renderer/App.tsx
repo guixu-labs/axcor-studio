@@ -2498,6 +2498,7 @@ export default function App(): JSX.Element {
                     </button>
                   )}
                   <RunDetail
+                    onOpenSession={openAgentRun}
                     onExperiment={openLocalExperiment}
                     active={activeTabKey === tabKey(tab)}
                     offline={disconnected}

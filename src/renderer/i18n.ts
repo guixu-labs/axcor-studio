@@ -483,6 +483,23 @@ export interface Messages {
     experimentRecord: string;
     sessionReply: string;
     sendReply: string;
+    handoff: {
+      title: string;
+      refresh: string;
+      previous: string;
+      next: string;
+      missing: string;
+      scope: string;
+      idle: string;
+      pending: string;
+      finalizing: string;
+      enable: string;
+      disable: string;
+      request: string;
+      force: string;
+      cancel: string;
+      'cancel-agent': string;
+    };
     pauseSession: string;
     resumeSession: string;
     stop: string;
@@ -733,6 +750,23 @@ export const messages: Record<LocaleId, Messages> = {
       experimentRecord: '实验记录',
       sessionReply: '人工回复',
       sendReply: '发送',
+      handoff: {
+        title: '会话交接',
+        refresh: '刷新交接状态',
+        previous: '前序',
+        next: '后续',
+        missing: '请在 Controller 环境安装 Breather 插件。',
+        scope: '插件开关影响此 Controller 的所有会话。启用后，超出上下文阈值可自动交接。',
+        idle: '已启用，暂无交接',
+        pending: '等待交接',
+        finalizing: '正在生成交接文档',
+        enable: '启用 Breather',
+        disable: '禁用 Breather',
+        request: '按阈值交接',
+        force: '强制交接（忽略阈值）',
+        cancel: '取消待处理交接',
+        'cancel-agent': '终止交接代理并标记失败',
+      },
       pauseSession: '暂停',
       resumeSession: '继续',
       stop: '停止',
@@ -1313,6 +1347,23 @@ export const messages: Record<LocaleId, Messages> = {
       experimentRecord: 'Experiment record',
       sessionReply: 'Manual reply',
       sendReply: 'Send',
+      handoff: {
+        title: 'Session handoff',
+        refresh: 'Refresh handoff status',
+        previous: 'Previous',
+        next: 'Next',
+        missing: 'Install Breather on the Controller.',
+        scope: 'Applies to all Controller sessions. Handoff can start automatically above the threshold.',
+        idle: 'Enabled, no pending handoff',
+        pending: 'Handoff pending',
+        finalizing: 'Preparing handoff document',
+        enable: 'Enable Breather',
+        disable: 'Disable Breather',
+        request: 'Check threshold and hand off',
+        force: 'Force handoff (ignore threshold)',
+        cancel: 'Cancel pending handoff',
+        'cancel-agent': 'Stop handoff agent and mark failed',
+      },
       pauseSession: 'Pause',
       resumeSession: 'Resume',
       stop: 'Stop',

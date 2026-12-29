@@ -10,6 +10,15 @@ import type {
 import type { LocalExperiment, RunEvidence } from './runEvidence';
 import type { CreateRunInput, ReviewerThinkingMode, Run, RunEvent } from './protocol';
 
+export type HandoffAction = 'enable' | 'disable' | 'request' | 'force' | 'cancel' | 'cancel-agent';
+export interface HandoffInfo {
+  enabled?: boolean;
+  role?: string | null;
+  phase: 'idle' | 'pending' | 'finalizing';
+  previous: string[];
+  next: string[];
+}
+
 export interface RunSession {
   session_id: string;
   role: string;
@@ -147,6 +156,8 @@ export interface ExecutionBackendBridge {
   importToInsight(sessionId: string): Promise<InsightImportResult>;
   insightStatus(): Promise<InsightStatusResult>;
   listProviders(): Promise<ProviderKey[]>;
+  getHandoff(id: string): Promise<HandoffInfo>;
+  changeHandoff(id: string, action: HandoffAction): Promise<void>;
   getSessionRuntime(id: string): Promise<string | undefined>;
   listSessionModels(runtime: string): Promise<SessionModelOption[]>;
   listReviewerModels(): Promise<SessionModelOption[]>;

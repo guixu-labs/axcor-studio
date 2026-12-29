@@ -55,11 +55,14 @@ function startFixtureBackend(): Promise<{ url: string; close: () => void }> {
   const interactive = {
     ...sessionRecord,
     id: 'session-interactive',
+    role: 'worker',
     runtime: 'claude_cli',
     name: '人工交互会话',
     state: 'running',
     stop_reason: null as string | null,
   };
+  let enabled = false;
+  let pending = false;
   const replies: string[] = [];
   const server = http.createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
@@ -73,6 +76,33 @@ function startFixtureBackend(): Promise<{ url: string; close: () => void }> {
         }),
       );
       return;
+    }
+    if (req.url === '/api/v1/plugins') return res.end(JSON.stringify({ plugins: [{ name: 'breather', enabled }] }));
+    if (req.method === 'POST' && req.url === '/api/v1/plugins/breather/toggle') {
+      enabled = !enabled;
+      return res.end(JSON.stringify({ enabled }));
+    }
+    if (req.url === '/api/v1/sessions/session-interactive/chain') {
+      return res.end(JSON.stringify({ predecessors: [{ from_session_id: 'session-a' }], successors: [] }));
+    }
+    if (enabled && req.url === '/api/breather/state?session_id=session-interactive') {
+      return res.end(JSON.stringify({ force_pending: pending }));
+    }
+    if (
+      enabled &&
+      req.method === 'POST' &&
+      ['/api/breather/handoff', '/api/breather/cancel'].includes(req.url ?? '')
+    ) {
+      let raw = '';
+      for await (const chunk of req) raw += chunk;
+      const body = JSON.parse(raw);
+      if (body.session_id !== interactive.id) return res.end('{}');
+      if (req.url === '/api/breather/cancel') {
+        pending = false;
+        return res.end(JSON.stringify({ ok: true }));
+      }
+      pending = body.force === true;
+      return res.end(JSON.stringify({ handoff_triggered: pending, context: { percentage: 35.2 } }));
     }
     if (req.method === 'GET' && req.url === '/api/v1/sessions') {
       res.end(JSON.stringify([sessionRecord, interactive]));
@@ -628,6 +658,24 @@ test.describe('execution runs', () => {
     const track = await context.locator('.run-context-bar').evaluate(node => getComputedStyle(node).backgroundColor);
     expect(track).not.toBe('rgb(255, 255, 255)');
     await expect(context.locator('.run-context-free')).toHaveCSS('background-color', track);
+  });
+
+  test('enables handoff, reports threshold rejection, forces and cancels, then opens the predecessor', async () => {
+    await window.getByRole('option', { name: /人工交互会话/ }).click();
+    const panel = window.locator('.session-handoff');
+    await panel.getByText('会话交接').click();
+    await panel.getByText('启用 Breather').click();
+    await panel.getByText('按阈值交接').click();
+    const error = window.getByRole('dialog', { name: '操作失败' });
+    await expect(error).toHaveAccessibleDescription(/35\.2%，未超过交接阈值/);
+    await error.getByRole('button', { name: '关闭' }).click();
+    await panel.getByText(/强制交接/).click();
+    await expect(panel.getByText('等待交接')).toBeVisible();
+    await panel.getByText('取消待处理交接').click();
+    await panel.getByText('禁用 Breather').click();
+    await expect(panel.getByText('启用 Breather')).toBeVisible();
+    await panel.getByText('前序 · session-a').click();
+    await expect(window.locator('.run-detail:visible .run-detail-title')).toContainText('会话日志示例');
   });
 
   test('controls a session from the reply bar and confirms before stopping', async () => {
