@@ -1,0 +1,18 @@
+runtime: claude_cli
+# 只演示手动强制交接，避免接续会话再次自动交接。
+context_threshold_pct: 100
+subagent_context_threshold_pct: 100
+loop:
+  max_iterations: 1
+  evaluator: always_complete
+reviewer:
+  enabled: false
+handoff_prompt_path: handoff.md
+continuation_prompt_path: continue.md
+starting_prompt: |
+  这是一次交接演练。你是原会话，只负责生成交接码。
+  在工作区前台运行一次 python3 demo.py start，等待约 60 秒直到命令结束。不要后台执行。
+  成功后在最终回复中逐字保留命令输出的 HANDOFF_CODE=... 整行，
+  并注明交接代理须把这一行原样写入交接文档，供接续会话生成 receipt.txt。
+  到此结束本轮。不要自行保存交接码、写交接文档、生成回执或启动其他会话。
+  如果命令失败，只报告错误。
