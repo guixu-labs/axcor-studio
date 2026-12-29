@@ -25,7 +25,7 @@ pair_demo_peer bob alice "$alice"
 mkdir "$dir/alice-queue" "$dir/bob-queue" "$dir/orders" "$dir/checkout"
 printf 'client.submit_task(order)\n' > "$dir/orders/orders.py"
 printf 'name: orders\n' > "$dir/orders/build.yaml"
-cp -R docker/collaboration/example/. "$dir/checkout"
+cp -R examples/collaboration/example/. "$dir/checkout"
 printf 'name: checkout\n' > "$dir/checkout/build.yaml"
 cat > "$dir/compose.env" <<EOF
 AXCOR_PEER_DIR='$dir'

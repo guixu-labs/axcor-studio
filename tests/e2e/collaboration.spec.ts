@@ -87,7 +87,7 @@ test('open a workflow and inspect call sites in the other agent’s project', as
   const agent = port
     ? { endpoint: 'http://127.0.0.1:' + Number(port), close: async () => {} }
     : await startProjectAgent(
-        path.resolve('docker/collaboration/example'),
+        path.resolve('examples/collaboration/example'),
         ['src/checkout.py', 'tests/test_checkout.py'],
         { COLLABORATOR_AGENT_ID: 'collaborator-agent' },
       );

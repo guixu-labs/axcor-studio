@@ -7,10 +7,10 @@
 准备 Docker Compose、Python 3.10+ 和 OpenSSL，在 macOS 或 Linux 上用普通用户执行。脚本只为本地联调生成两套临时身份，并在两个方向上授予检索权限。Alice 和 Bob 各有独立网络、只读项目、私钥和可写队列。两个接收服务只向宿主机回环地址发布端口，Studio 作为发起方连接对方的服务。
 
 ```sh
-PEERS="$(sh docker/collaboration/prepare-peers.sh)"
+PEERS="$(sh examples/collaboration/prepare-peers.sh)"
 printf '%s\n' "$PEERS"
 docker compose -p axcor-peers --env-file "$PEERS/compose.env" \
-  -f docker/collaboration/docker-compose.peers.yml up -d --build
+  -f examples/collaboration/docker-compose.peers.yml up -d --build
 AXCOR_COLLABORATION_HOME="$PEERS/alice" npm start
 ```
 
@@ -39,7 +39,7 @@ AXCOR_E2E_PEERS_ROOT="$PEERS" npm run test:e2e -- \
 ```sh
 node --import tsx tests/collaboration-containers.ts "$PEERS" --request-decisions
 docker compose -p axcor-peers --env-file "$PEERS/compose.env" \
-  -f docker/collaboration/docker-compose.peers.yml restart
+  -f examples/collaboration/docker-compose.peers.yml restart
 node --import tsx tests/collaboration-containers.ts "$PEERS" --answer-decisions
 ```
 
@@ -50,7 +50,7 @@ node --import tsx tests/collaboration-containers.ts "$PEERS" --answer-decisions
 ```sh
 node --import tsx tests/collaboration-containers.ts "$PEERS"
 docker compose -p axcor-peers --env-file "$PEERS/compose.env" \
-  -f docker/collaboration/docker-compose.peers.yml restart
+  -f examples/collaboration/docker-compose.peers.yml restart
 node --import tsx tests/collaboration-containers.ts "$PEERS" --verify-stored
 ```
 
@@ -58,7 +58,7 @@ node --import tsx tests/collaboration-containers.ts "$PEERS" --verify-stored
 
 ```sh
 docker compose -p axcor-peers --env-file "$PEERS/compose.env" \
-  -f docker/collaboration/docker-compose.peers.yml down
+  -f examples/collaboration/docker-compose.peers.yml down
 ```
 
 ## v1 本机转发演示
@@ -66,7 +66,7 @@ docker compose -p axcor-peers --env-file "$PEERS/compose.env" \
 未设置 `AXCOR_COLLABORATION_HOME` 时，可在本机体验不带身份认证的同步演示。
 
 ```bash
-docker compose -f docker/collaboration/docker-compose.yml up --build -d
+docker compose -f examples/collaboration/docker-compose.yml up --build -d
 ```
 
 在 Studio 打开本地工作区中的 YAML 工作流，按 Cmd/Ctrl + L，点击「Agent 协作」。保留 ID `collaborator-agent` 和地址 `http://127.0.0.1:8710`，输入「修改 submit_task() 的参数会影响哪些调用方？」。勾选「允许检索后读取匹配行」，创建任务，生成快照并检查清单，最后点击「一次确认并发送」。
@@ -78,7 +78,7 @@ docker compose -f docker/collaboration/docker-compose.yml up --build -d
 结束演示后在仓库根目录停止这两个容器。若更改了 Compose 项目名或配置文件，停止时请沿用相同参数。
 
 ```bash
-docker compose -f docker/collaboration/docker-compose.yml down
+docker compose -f examples/collaboration/docker-compose.yml down
 ```
 
 ## 换成协作方自己的项目
@@ -98,13 +98,13 @@ docker compose -f docker/collaboration/docker-compose.yml down
 ```bash
 export COLLABORATOR_MODEL_BASE_URL=http://host.docker.internal:18711/v1
 export COLLABORATOR_MODEL=default_model
-docker compose -f docker/collaboration/docker-compose.yml -f docker/collaboration/docker-compose.model.yml up --build -d
+docker compose -f examples/collaboration/docker-compose.yml -f examples/collaboration/docker-compose.model.yml up --build -d
 ```
 
 模型仅接收接口标识和从授权调用点提取的摘要，用于建议一项兼容性测试。模型不能选择文件、调用工具或修改检索事实。服务不复用 Studio 的模型设置。若服务需要认证，请使用可信 HTTPS 地址和本地 Compose override，将只读密钥作为 secret 挂载到协作容器，并设置 `COLLABORATOR_API_KEY_FILE` 指向容器内文件。不得把密钥写入仓库、问题或 URL。使用外部模型前请确认这些摘要可以发送，并留意模型费用。模型调用失败时保留命中的证据并提示检查模型配置。
 
 ```bash
-docker compose -f docker/collaboration/docker-compose.yml -f docker/collaboration/docker-compose.model.yml down
+docker compose -f examples/collaboration/docker-compose.yml -f examples/collaboration/docker-compose.model.yml down
 ```
 
 ## 运行桌面验收
