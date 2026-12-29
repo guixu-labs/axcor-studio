@@ -2,7 +2,7 @@
 
 两位同事可以让各自的 Agent 代表一个用户、一个项目协作。示例中 Alice 从订单工作流发起接口变更分析，Bob 只开放结账项目中指定的 Python 文件。身份由双方核对的公开身份卡和 TLS 私钥共同确定。用户 ID 是双方确认的名称，没有接入企业账号目录。
 
-只用一台电脑体验完整流程时，先看[双容器配对演示](../docker/collaboration/README.md#v2-双向配对演示)。以下步骤用于两台独立设备。
+只用一台电脑体验完整流程时，先看[双容器配对演示](../examples/collaboration/README.md#v2-双向配对演示)。以下步骤用于两台独立设备。
 
 ## 配对
 
@@ -53,7 +53,7 @@ AXCOR_COLLABORATION_HOME="$HOME/.axcor-bob" \
 AXCOR_COLLABORATION_STATE="$HOME/.axcor-bob-queue" \
 COLLABORATOR_BIND=0.0.0.0 COLLABORATOR_AGENT_PORT=8710 \
 COLLABORATOR_PROJECT_ID=checkout \
-COLLABORATOR_PROJECT_ROOT="$PWD/docker/collaboration/example" \
+COLLABORATOR_PROJECT_ROOT="$PWD/examples/collaboration/example" \
 COLLABORATOR_FILES='["src/checkout.py","tests/test_checkout.py"]' \
 python3 -IB remote/collaboration_agent.py
 ```

@@ -1,7 +1,7 @@
 x-runtime: &runtime
   build:
     context: ../..
-    dockerfile: docker/collaboration/Dockerfile
+    dockerfile: examples/collaboration/Dockerfile
   read_only: true
   cap_drop: [ALL]
   security_opt: ['no-new-privileges:true']

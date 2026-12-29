@@ -1,7 +1,7 @@
 x-peer: &peer
   build:
     context: ../..
-    dockerfile: docker/collaboration/Dockerfile
+    dockerfile: examples/collaboration/Dockerfile
   user: '${AXCOR_PEER_USER:?Run prepare-peers.sh first}'
   read_only: true
   cap_drop: [ALL]

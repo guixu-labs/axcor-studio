@@ -108,7 +108,7 @@ Docker 模拟环境至少包含两个服务。
 
 任务存储位于发起者工作区根目录的 .axcor/collaboration/，协作方容器只接收任务允许的上下文和受控快照。任务数据不依赖协作方容器的生命周期。
 
-可运行的 Docker 夹具见 [docker/collaboration](../docker/collaboration/README.md)。
+可运行的 Docker 夹具见 [examples/collaboration](../examples/collaboration/README.md)。
 
 ## 5. 功能需求
 
