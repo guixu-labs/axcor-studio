@@ -107,7 +107,7 @@ if [ -n "$mode" ]; then
   if [ "$mode" = --insight-test ]; then exit 0; fi
 fi
 
-# Graph can keep the same wheel filename across releases.
+# Graph and Breather can keep the same wheel filename across releases.
 wheels="$runtime/wheels/$axcor_release"
 release_url="https://github.com/guixu-labs/axcor/releases/download/$axcor_release"
 mkdir -p "$wheels"
@@ -159,6 +159,16 @@ installed_breather="$(
 )"
 check_version 'Workflow Controller Graph' "$graph_version" "$installed_graph"
 check_version 'Workflow Controller Breather' "$breather_version" "$installed_breather"
+"$runtime/controller/bin/python" - <<'PYTHON'
+from importlib.metadata import entry_points
+
+plugins = entry_points(group="workflow_controller.plugins")
+for name in ("graph", "breather"):
+    try:
+        plugins[name].load()
+    except Exception as exc:
+        raise SystemExit(f"Cannot load Workflow Controller plugin {name}: {exc}") from exc
+PYTHON
 "$runtime/controller/bin/workflow-controller" serve --help >/dev/null
 
 if [ "$mode" = --service-tests ]; then exit 0; fi

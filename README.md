@@ -34,7 +34,7 @@ npm start
 
 正常退出 Studio 时，应用会等待本次启动的本地 Controller 和 Insight 退出。复用的实例和远程服务会继续运行。启动失败时，可滚动查看和复制多行输出，修复问题后单独重试失败的服务。
 
-脚本通过 HTTP/1.1 从 GitHub Releases 下载 Controller 和 Graph 的 wheel 文件。每次连接最多等待 30 秒，单次下载最多 5 分钟。遇到超时等临时错误时，每个文件最多尝试 5 次。若仍失败，请检查网络或代理能否访问 `github.com` 和 `release-assets.githubusercontent.com`，再运行 `bash scripts/prepare-runtime.sh`。也可在网络通畅的环境中从报错中的官方地址下载完整文件，按提示放入 `.runtime/wheels/<发布标签>/`。重跑时会复用同一发布版本下的已有文件。
+脚本通过 HTTP/1.1 从 GitHub Releases 下载 Controller、Graph 和 Breather 的 wheel 文件。每次连接最多等待 30 秒，单次下载最多 5 分钟。遇到超时等临时错误时，每个文件最多尝试 5 次。若仍失败，请检查网络或代理能否访问 `github.com` 和 `release-assets.githubusercontent.com`，再运行 `bash scripts/prepare-runtime.sh`。也可在网络通畅的环境中从报错中的官方地址下载完整文件，按提示放入 `.runtime/wheels/<发布标签>/`。重跑时会复用同一发布版本下的已有文件。脚本会在安装后尝试加载 Graph 和 Breather 的插件入口。加载失败时，脚本会报告插件名并退出，不会写入 `.runtime/ready`。
 
 在本地工作区同步版本和预览或共享实验时，Studio 使用启动终端的 Git 用户配置和凭据助手。远端需要鉴权时，请先在该终端确认能访问项目远端。
 
