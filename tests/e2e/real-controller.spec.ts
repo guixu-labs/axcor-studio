@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -330,23 +330,7 @@ test('real Controller rolls back running and integrated Graph nodes', async () =
   const home = test.info().outputPath('home');
   const workspace = path.join(home, 'workspace');
   await mkdir(workspace, { recursive: true });
-  await writeFile(
-    path.join(workspace, 'workflow.yaml'),
-    `workflow: rollback
-traceback:
-  enabled: true
-  mode: workspace
-nodes:
-  - id: build
-    task_type: bash
-    command: echo ready > artifact.txt
-    depends_on: []
-  - id: prepare
-    task_type: bash
-    command: sleep 40
-    depends_on: []
-`,
-  );
+  await copyFile('examples/rollback/workflow.yaml', path.join(workspace, 'workflow.yaml'));
   const { api, hook } = await freePorts();
   const owner = await launch(home, 'rollback', api, hook);
   try {

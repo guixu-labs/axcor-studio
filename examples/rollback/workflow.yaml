@@ -1,0 +1,16 @@
+workflow: rollback-demo
+traceback:
+  enabled: true
+  mode: workspace
+nodes:
+  - id: build
+    task_type: bash
+    command: |
+      date -u '+build %Y-%m-%dT%H:%M:%SZ' | tee artifact.txt
+    depends_on: []
+  - id: prepare
+    task_type: bash
+    command: |
+      date -u '+prepare %Y-%m-%dT%H:%M:%SZ'
+      sleep 180
+    depends_on: []
