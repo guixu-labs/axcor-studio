@@ -475,6 +475,7 @@ test.describe('run configuration', () => {
 
   test('keeps the Graph target and actions in view and only submits after confirmation', async () => {
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
+    await window.getByRole('tab', { name: '图模式', exact: true }).click();
     const setup = window.getByRole('tabpanel', { name: '运行配置' });
     const target = setup.locator('.run-target');
     const program = setup.getByLabel('运行文件', { exact: true });
@@ -539,6 +540,7 @@ test.describe('run configuration', () => {
       await window.keyboard.press('ControlOrMeta+a');
       await window.keyboard.insertText('workflow: isolated-draft');
       await window.getByRole('button', { name: '运行配置', exact: true }).click();
+      await window.getByRole('tab', { name: '图模式', exact: true }).click();
       await expect(window.getByRole('radio', { name: '隔离工作区运行' })).toBeChecked();
       const run = window.getByRole('button', { name: '核对运行配置', exact: true });
       const warning = window.getByRole('dialog', { name: '无法启动隔离运行' });
@@ -588,6 +590,7 @@ test.describe('run configuration', () => {
       .getByRole('button', { name: /workflow\.yaml/ })
       .click();
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
+    await window.getByRole('tab', { name: '图模式', exact: true }).click();
     const nativeWindow = await app.browserWindow(window);
     await nativeWindow.evaluate(current => current.setSize(1024, 640));
     await expect.poll(() => window.evaluate(() => [outerWidth, outerHeight])).toEqual([1024, 640]);
@@ -750,6 +753,7 @@ test.describe('run configuration', () => {
         git(fixture, 'clone', '-q', '-b', 'candidate', bare, clone);
         await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 640));
         await window.getByRole('button', { name: '运行配置', exact: true }).click();
+        await window.getByRole('tab', { name: '图模式', exact: true }).click();
         await fillWorkflowFile(window.getByLabel('运行文件', { exact: true }));
         await window.getByLabel('运行名称').fill('share-' + sharing);
         await expect(window.getByRole('radio', { name: '隔离工作区运行' })).toBeChecked();
@@ -1256,6 +1260,7 @@ test.describe('run configuration', () => {
     await window.keyboard.press('ControlOrMeta+a');
     await window.keyboard.insertText('workflow: edited-in-current-workspace');
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
+    await window.getByRole('tab', { name: '图模式', exact: true }).click();
     await expect(window.getByRole('textbox', { name: 'Git 提交或标签' })).toHaveCount(0);
     await window.getByRole('radio', { name: '当前工作区调试' }).check();
     await confirmRun(window);
@@ -1280,10 +1285,10 @@ test.describe('run configuration', () => {
     test(`saves ordinary ${runtime} only on demand and reopens without a file snapshot`, async () => {
       await window.getByRole('button', { name: '运行配置', exact: true }).click();
       if (runtime === 'session') {
-        await window.getByRole('tab', { name: '会话', exact: true }).click();
         await window.getByLabel('提示词', { exact: true }).fill('普通调试');
         await window.getByLabel('模型', { exact: true }).selectOption('claude-sonnet-4-6');
       } else {
+        await window.getByRole('tab', { name: '图模式', exact: true }).click();
         await fillWorkflowFile(window.getByLabel('运行文件', { exact: true }));
         await window.getByLabel('运行名称').fill('manual-save');
       }
@@ -1334,6 +1339,7 @@ test.describe('run configuration', () => {
   test('collects evidence from the current checked-out workspace HEAD', async () => {
     await checkoutVersion('release-v1');
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
+    await window.getByRole('tab', { name: '图模式', exact: true }).click();
     await expect(window.locator('.home-surface')).toHaveCount(0);
     await window.getByLabel('运行文件', { exact: true }).fill('historical/流程.yaml');
     await expect(window.getByRole('radio', { name: '隔离工作区运行' })).toBeChecked();
@@ -1363,6 +1369,8 @@ test.describe('run configuration', () => {
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
     const modes = window.locator('.cfg-modes').getByRole('tab');
     await expect(modes).toHaveText(['会话', '图模式']);
+    await expect(modes.first()).toHaveAttribute('aria-selected', 'true');
+    await modes.last().click();
     await expect(modes.last()).toHaveAttribute('aria-selected', 'true');
     await expect(window.getByLabel('运行文件', { exact: true })).toHaveValue('');
     await expect(window.getByLabel('运行文件', { exact: true })).toHaveAttribute(
@@ -1519,6 +1527,7 @@ test.describe('run configuration', () => {
     await window.getByRole('button', { name: '文件', exact: true }).click();
     await window.locator('.file-list').getByRole('button', { name: 'workflow.yaml', exact: true }).click();
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
+    await window.getByRole('tab', { name: '图模式', exact: true }).click();
     const programPath = window.getByLabel('运行文件', { exact: true });
     const suggestion = path.join(workspaceDir, 'workflow.yaml');
     await expect(programPath).toHaveAttribute('placeholder', suggestion);
@@ -1543,6 +1552,7 @@ test.describe('run configuration', () => {
   test('shows how to choose a workflow file when no file is open', async () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 640));
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
+    await window.getByRole('tab', { name: '图模式', exact: true }).click();
     const programPath = window.getByLabel('运行文件', { exact: true });
     await expect(programPath).toHaveAttribute('placeholder', '');
     await expect(window.getByRole('radio', { name: '隔离工作区运行' })).toBeChecked();
@@ -1567,6 +1577,7 @@ test.describe('run configuration', () => {
       .getByRole('button', { name: /invalid\.yml/ })
       .click();
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
+    await window.getByRole('tab', { name: '图模式', exact: true }).click();
     const label = window.getByLabel('运行名称', { exact: true });
     await label.fill('retry-run');
     await window.getByRole('radio', { name: '当前工作区调试' }).check();
@@ -1645,7 +1656,6 @@ test.describe('run configuration', () => {
     await fs.writeFile(file, 'model: [broken');
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
     const session = window.getByRole('tab', { name: '会话', exact: true });
-    await session.click();
     const error = window.getByRole('dialog', { name: '无法读取 workflow-controller.yaml' });
     await expect(error).toBeVisible();
     await error.getByRole('button', { name: '关闭' }).click();
@@ -1675,7 +1685,6 @@ reviewer:
     await fs.writeFile(file, yaml);
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
     const session = window.getByRole('tab', { name: '会话', exact: true });
-    await session.click();
     const field = (name: string) => window.getByLabel(name, { exact: true });
     await expect(field('Agent 运行时')).toHaveValue('opencode');
     await expect(field('模型')).toHaveValue('glm-4.7');
@@ -1726,7 +1735,6 @@ reviewer:
   test('starts a session with cpx and advanced agent options in a compact window', async () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 640));
     await window.getByRole('button', { name: '运行配置', exact: true }).click();
-    await window.getByRole('tab', { name: '会话', exact: true }).click();
     await expect(window.getByRole('heading', { name: '会话任务' })).toBeVisible();
     await expect(window.getByText('模型与提示词', { exact: true })).toHaveCount(0);
     await window.getByLabel('提示词', { exact: true }).fill('整理当前项目结构');

@@ -351,8 +351,9 @@ export default function App(): JSX.Element {
   );
   const [locale, setLocale] = useState<LocaleId>(() => loadWorkbenchState('workbench.locale', 'zh-CN'));
   const [runtime, setRuntime] = useState<RuntimeId>(() => {
-    const stored = loadWorkbenchState<string>('workbench.runtime', 'workflow');
-    return stored === 'session' || stored === 'opsbot-session' ? 'session' : 'workflow';
+    // Older builds saved the initial Graph mode even without a user selection.
+    const stored = loadWorkbenchState<string>('workbench.preferredRuntime', 'session');
+    return stored === 'workflow' ? 'workflow' : 'session';
   });
   const [runLabel, setRunLabel] = useState('');
   const [runProgramPath, setRunProgramPath] = useState('');
@@ -799,7 +800,6 @@ export default function App(): JSX.Element {
     document.documentElement.style.setProperty('color-scheme', selectedTheme.colorScheme);
   }, [selectedFont, selectedTheme, typography.interfaceSize]);
   useEffect(() => window.setNativeColorScheme(selectedTheme.colorScheme), [selectedTheme.colorScheme]);
-  useEffect(() => saveWorkbenchState('workbench.runtime', runtime), [runtime]);
   const splitEditor = (direction: 'none' | 'horizontal' | 'vertical'): void => {
     commands.register('workbench.splitEditor', () => {
       if (direction === 'none') {
@@ -2320,7 +2320,10 @@ export default function App(): JSX.Element {
                   : undefined
               }
               runtime={runtime}
-              onRuntimeChange={setRuntime}
+              onRuntimeChange={mode => {
+                setRuntime(mode);
+                saveWorkbenchState('workbench.preferredRuntime', mode);
+              }}
               runLabel={runLabel}
               onRunLabelChange={setRunLabel}
               runProgramPath={runProgramPath}
