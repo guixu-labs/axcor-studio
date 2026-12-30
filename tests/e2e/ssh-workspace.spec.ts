@@ -694,6 +694,7 @@ net.createServer(socket => {
     await explorer.getByRole('button', { name: 'workflow.yaml', exact: true }).click();
     await expect(page.getByRole('tab', { name: 'workflow.yaml' })).toBeVisible();
     await page.getByRole('button', { name: '运行配置', exact: true }).click();
+    await page.getByRole('tab', { name: '图模式', exact: true }).click();
     const configuration = page.getByRole('button', { name: '运行配置', exact: true });
     await expect(configuration).toHaveAttribute('aria-expanded', 'true');
     const isolation = page.getByRole('radio', { name: '隔离工作区运行' });
@@ -823,6 +824,7 @@ net.createServer(socket => {
     };
     await edit('name: saved before graph');
     await page.getByRole('button', { name: '运行配置', exact: true }).click();
+    await page.getByRole('tab', { name: '图模式', exact: true }).click();
     await confirmRun(page);
     await expect.poll(() => posts[0]).toMatchObject({ program_path: file, work_dir: workspace });
     expect(await readFile(file, 'utf8')).toBe('name: saved before graph');

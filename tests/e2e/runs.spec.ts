@@ -748,6 +748,19 @@ test.describe('execution runs', () => {
     await expect(window.locator('.status-live')).toHaveText('本地 · ' + path);
   });
 
+  test('ignores auto-saved Graph mode and remembers an explicit choice', async () => {
+    await window.evaluate(() => localStorage.setItem('workbench.runtime', JSON.stringify('workflow')));
+    const config = window.getByRole('button', { name: '运行配置', exact: true });
+    const graph = window.getByRole('tab', { name: '图模式', exact: true });
+    await window.reload();
+    await config.click();
+    await expect(window.getByRole('tab', { name: '会话', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await graph.click();
+    await window.reload();
+    await config.click();
+    await expect(graph).toHaveAttribute('aria-selected', 'true');
+  });
+
   test('restores session mode from legacy settings', async () => {
     await window.evaluate(() => {
       localStorage.setItem('workbench.runtime', JSON.stringify('opsbot-session'));

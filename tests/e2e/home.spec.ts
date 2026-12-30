@@ -181,6 +181,7 @@ test('Graph excludes text and Python workflows even for typed paths', async () =
       await button(page, '文件').click();
       await button(page, 'x.workflow.py').click();
       await button(page, '运行配置').click();
+      await page.getByRole('tab', { name: '图模式', exact: true }).click();
       const program = page.getByLabel('运行文件', { exact: true });
       await expect(program).toHaveAttribute('placeholder', '');
       await program.fill('verify.yaml');
@@ -224,6 +225,7 @@ test('workflow, run and provider fields share dimensions across interface sizes'
       await checkField('.wl-name');
       await page.keyboard.press('Escape');
       await button(page, '运行配置').click();
+      await page.getByRole('tab', { name: '图模式', exact: true }).click();
       const modelGroup = page.locator('.cfg-groups details').filter({ hasText: '模型与提示词' });
       if ((await modelGroup.getAttribute('open')) === null) await modelGroup.locator('summary').click();
       await checkField('.cfg-grid select');

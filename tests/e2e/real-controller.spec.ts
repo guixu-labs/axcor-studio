@@ -117,6 +117,7 @@ test('real Controller loads Graph, survives reuse and releases both ports when t
       .click();
     await expect(page.getByRole('heading', { name: 'workflow.yaml', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '运行配置', exact: true }).click();
+    await page.getByRole('tab', { name: '图模式', exact: true }).click();
     await page.getByLabel('运行名称').fill('real-controller');
     await page.getByRole('radio', { name: '当前工作区调试' }).check();
     await confirmRun(page);
@@ -348,6 +349,7 @@ test('real Controller rolls back running and integrated Graph nodes', async () =
       .getByRole('button', { name: /workflow\.yaml/ })
       .click();
     await button('运行配置').click();
+    await page.getByRole('tab', { name: '图模式', exact: true }).click();
     await page.getByRole('radio', { name: '当前工作区调试' }).check();
     await confirmRun(page);
     await page.locator('.graph-node').filter({ hasText: 'prepare' }).click({ timeout: 15000 });
