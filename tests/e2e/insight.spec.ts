@@ -217,6 +217,11 @@ with zipfile.ZipFile(sys.stdout.buffer,'w') as z:
       if (req.url === '/run/solo:sdk-session?tab=turns') return res.end('executor');
       if (req.url === '/run/run-a') return res.end('all members');
     }
+    if (req.method === 'GET' && req.url === '/api/v1/auth/status') {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ providers: [] }));
+      return;
+    }
     if (req.method === 'GET' && req.url === '/api/v1/sessions') {
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify([]));
