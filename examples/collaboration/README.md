@@ -1,6 +1,6 @@
 # 让两个 Agent 检查 Python 接口变更
 
-在仓库根目录启动示例。双桌面演示可在浏览器中并排操作两端。只想验证 Python 检索和投递时，可以运行下方无需模型账号的[双向配对演示](#v2-双向配对演示)。实际跨设备部署请按[身份配对和授权指南](../../docs/axcor-agent-collaboration-v2.md)各自生成身份。
+在仓库根目录启动示例。双桌面演示使用各自 Studio 中保存的模型生成建议。只想验证 Python 检索和投递时，可以运行下方无需模型账号的[双向配对演示](#v2-双向配对演示)。实际跨设备部署请按[身份配对和授权指南](../../docs/axcor-agent-collaboration-v2.md)各自生成身份。
 
 ## 双桌面演示
 
@@ -20,7 +20,7 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ ELECTRON_CUSTOM_DIR=33.4
 ```
 
 1. 运行 `bash examples/collaboration/desktops.sh open`，在本机并排打开两个独立窗口。也可使用[双桌面网页](http://127.0.0.1:16081/pair.html)，按终端输出分别登录 `alice` 和 `bob`。点「单独打开」在当前页放大选中的桌面，点「返回双桌面」恢复并排显示。切换时两边保持连接。
-2. 工作台自动打开 Alice 的 `/workspace/orders` 和 Bob 的 `/workspace/checkout`。两边自动打开 `build.yaml` 和 Agent 面板。
+2. 工作台自动打开 Alice 的 `/workspace/orders` 和 Bob 的 `/workspace/checkout`。两边自动打开 `build.yaml` 和 Agent 面板。在两边的「设置 → Axcor Agent」填写各自的 OpenAI 兼容模型地址、模型名和可选密钥，点击「测试并保存」。建议用可从容器访问的 HTTPS 地址，容器里的 localhost 指向容器自身。测试和推理可能产生费用。
 3. Alice 按 Cmd/Ctrl + L 打开「Agent 协作」，选择 Bob，输入「修改 submit_task() 影响哪些调用？」。核对检索范围、生成快照并确认发送。检查 checkout 项目返回的调用位置。
 
 ### 操作桌面
@@ -34,6 +34,8 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ ELECTRON_CUSTOM_DIR=33.4
 - **Agent CLI**。从应用菜单打开 OpenCode，或在终端进入 `/workspace/orders` 或 `/workspace/checkout` 后运行 `opencode`。OpenCode 使用自己的提供商配置，首次使用时按其提示登录。示例不将 Studio 的 API 密钥导出给 CLI。两者共享容器内的用户权限，只运行可信命令。
 
 ### 模型和生命周期
+
+调用位置由 Python 语法树确定。生成测试建议时，接收方 Studio 当前保存的模型只收到接口名和获授权的调用摘要。缺少模型、超时或响应不完整时保留证据并阻塞，检查接收方设置后重新发起任务。
 
 ```sh
 bash examples/collaboration/desktops.sh build # 只构建镜像，保留当前会话
