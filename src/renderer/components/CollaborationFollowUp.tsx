@@ -5,11 +5,7 @@ import { compatibilityLabels } from './CollaborationInbox';
 
 export type InteractionOption = CollaborationInteraction | 'off';
 
-export function defaultInteraction(question: string): InteractionOption {
-  const confirmation = /确认.{0,16}兼容|兼容.{0,10}确认|\bconfirm\b.{0,32}\bcompatibility\b/i;
-  const negative = /无需|不必|不需|不用|不要|暂不|别.{0,6}确认|\b(?:no|not|without|don't)\b/i;
-  return confirmation.test(question) && !negative.test(question) ? 'confirm_compatibility' : 'clarify';
-}
+export { defaultInteraction } from '../../shared/collaborationChat';
 
 const modes = {
   off: ['只分析', 'Analyze only'],
@@ -74,7 +70,7 @@ export function CollaborationFollowUp({
   task: CollaborationTask;
   english: boolean;
   busy: boolean;
-  reply: (answer: InterfaceReply) => void;
+  reply?: (answer: InterfaceReply) => void;
 }) {
   const [name, setName] = useState('');
   const turn = task.followUps?.at(-1);
@@ -88,6 +84,7 @@ export function CollaborationFollowUp({
   if (waiting && turn.kind === 'interface') {
     if (task.delivery?.pendingReply)
       return <small>{english ? 'Reply saved. Waiting to reconnect.' : '补充已保存，恢复连接后继续。'}</small>;
+    if (!reply) return null;
     const introduction = turn.symbol
       ? (english ? 'No authorized call found for ' : '授权范围内未找到 ') + turn.symbol
       : english
@@ -158,7 +155,7 @@ export function CollaborationFollowUp({
           <Clock size={16} />{' '}
           {english
             ? `Asked ${owner} about compatibility. You can keep working.`
-            : `已请 ${owner} 确认兼容要求。可以关闭面板，继续开发。`}
+            : `已请 ${owner} 确认兼容要求。你可以继续开发。`}
         </strong>
       )}
       {decision && (

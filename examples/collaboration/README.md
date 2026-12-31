@@ -21,7 +21,11 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ ELECTRON_CUSTOM_DIR=33.4
 
 1. 运行 `bash examples/collaboration/desktops.sh open`，在本机并排打开两个独立窗口。也可使用[双桌面网页](http://127.0.0.1:16081/pair.html)，按终端输出分别登录 `alice` 和 `bob`。点「单独打开」在当前页放大选中的桌面，点「返回双桌面」恢复并排显示。切换时两边保持连接。
 2. 工作台自动打开 Alice 的 `/workspace/orders` 和 Bob 的 `/workspace/checkout`。两边自动打开 `build.yaml` 和 Agent 面板。在两边的「设置 → Axcor Agent」填写各自的 OpenAI 兼容模型地址、模型名和可选密钥，点击「测试并保存」。建议用可从容器访问的 HTTPS 地址，容器里的 localhost 指向容器自身。测试和推理可能产生费用。
-3. Alice 按 Cmd/Ctrl + L 打开「Agent 协作」，选择 Bob，输入「修改 submit_task() 影响哪些调用？」。核对检索范围、生成快照并确认发送。检查 checkout 项目返回的调用位置。
+3. 在 Alice 的普通 Agent 输入框或顶栏 Magic Bar 输入「我准备修改 submit_task 接口，把 priority 改成必须使用关键字传参，帮我和 Bob 确认一下有没有影响。」按回车。检查预览中的 `bob · checkout / reviewer`、仅检索权限和可自动补充的接口名。输入「确认发送」并回车。
+4. Bob 的接收服务检索调用，通过本容器私有 Unix 套接字请 Studio 调用刚保存的模型生成测试建议。等 Bob 的 Agent 对话出现 Alice 的待办，核对接口和调用位置，输入「让他先保留兼容，我们下个版本再迁移。」按回车，检查「保留兼容」和回复原文，再输入「确认发送」。收件箱约每十秒刷新一次。
+5. Alice 的原对话会显示 Bob 的决定、建议和 `src/checkout.py:5`、`tests/test_checkout.py:5`。也可以问「Bob 回复了吗？」。从 Bob 反向输入「@alice 修改 submit_task() 影响哪些调用方？」并确认发送，预期使用 Alice 的模型生成建议，显示 `orders.py:1`。这种普通分析无需负责人确认。
+
+双桌面默认加宽 Agent 侧栏，配置模型后会显示可直接填入输入框的协作示例。全程可以使用对话框。每次确认前都可以输入「取消」。需要手动补充时，回复「接口是 submit_task」并确认发送。多条待办时按提示加入编号，例如「回复 #1234abcd 保留兼容」。需要选其他工具或查看完整历史时，仍可打开「Agent 协作」。
 
 ### 操作桌面
 
@@ -36,6 +40,8 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ ELECTRON_CUSTOM_DIR=33.4
 ### 模型和生命周期
 
 调用位置由 Python 语法树确定。生成测试建议时，接收方 Studio 当前保存的模型只收到接口名和获授权的调用摘要。缺少模型、超时或响应不完整时保留证据并阻塞，检查接收方设置后重新发起任务。
+
+明确点名和常用回复可直接生成本地预览。其他说法走 Studio 的普通模型对话，例如「这次 submit_task() 变更需要征求 Bob 的意见」。模型可以建议协作和兼容决定，实际效果取决于其工具调用能力。收件人取自已配对的联系人，发送问题和回复都需本人确认。不要在对话中粘贴密钥。
 
 ```sh
 bash examples/collaboration/desktops.sh build # 只构建镜像，保留当前会话

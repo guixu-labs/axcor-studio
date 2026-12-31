@@ -23,6 +23,8 @@ import type { Workspace } from '../shared/workspace';
 import { isAgentWorkflow, type AgentEvent, type AgentRequest, type TurnStatus } from '../shared/ideAgent';
 import { agentModel } from './ideAgentModel';
 import { IncompleteReply, runAgentTurn } from './ideAgentTurn';
+import { collaborationTool, decisionTool } from './ideAgentCollaboration';
+import type { CollaborationProposal } from '../shared/collaborationChat';
 
 export function registerAgent(
   sender: () => WebContents | undefined,
@@ -230,13 +232,18 @@ export function registerAgent(
     try {
       let patch: PatchReview | undefined;
       let related: RelatedProposal | undefined;
+      let collaboration: CollaborationProposal | undefined;
+      const propose = (value: CollaborationProposal) => {
+        collaboration = value;
+      };
       const singlePreview = (tool: AgentTool): AgentTool => ({
         ...tool,
         async execute(input, signal) {
-          if (patch || related) return 'A preview already exists for this turn.';
+          if (patch || related || collaboration) return 'A preview already exists for this turn.';
           return tool.execute(input, signal);
         },
       });
+      const paired = target.kind === 'local' && process.env.AXCOR_COLLABORATION_HOME;
       const next = await runAgentTurn(prompt, {
         history: histories.get(target.id),
         context: {
@@ -250,6 +257,8 @@ export function registerAgent(
           ...runQueries(target, evidence, request.displayedRunIds),
           ...workflowQueries(request, files.allowed),
           ...experimentQueries(target, request, evidence, readBaseline),
+          ...(paired && request.workflow ? [singlePreview(collaborationTool(prompt, propose))] : []),
+          ...(paired && request.pendingDecision === true ? [singlePreview(decisionTool(propose))] : []),
           singlePreview(
             workflowPatch(request, value => {
               patch = value;
@@ -270,6 +279,7 @@ export function registerAgent(
       });
       if (!current()) return 'cancelled';
       histories.set(target.id, next);
+      if (collaboration) emit(collaboration);
       if (patch) emit(patch);
       if (related) {
         pendingPatch = related;

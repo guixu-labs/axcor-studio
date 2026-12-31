@@ -475,6 +475,8 @@ export default function App(): JSX.Element {
       maxParallel: parsedMaxParallel >= 1 ? parsedMaxParallel : undefined,
     },
     runtime,
+    inbox,
+    checkingOut || Boolean(editor && isFileDirty(editor)),
     ({ file: path, before, next, version }) => {
       if (
         !workspace ||
@@ -2072,8 +2074,9 @@ export default function App(): JSX.Element {
           placeholder={t.magicBar}
           locale={locale}
           hasWorkspace={!!workspace}
-          busy={chat.status === 'working'}
-          waiting={!!chat.review}
+          busy={chat.status === 'working' || chat.collaboration.busy}
+          waiting={!!chat.review || !!chat.collaboration.review}
+          local={chat.collaboration.accepts}
           open={() => setAgentOpen(true)}
           configure={configureAgent}
           report={reportError}
@@ -2778,6 +2781,7 @@ export default function App(): JSX.Element {
           />
           <AgentSidebar
             inbox={inbox}
+            demoPeer={collaborationDesktop ? chat.collaboration.recipient : undefined}
             chat={chat}
             close={() => setAgentOpen(false)}
             openChanges={openChanges}

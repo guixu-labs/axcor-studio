@@ -80,7 +80,7 @@ export function useCollaborationInbox(workspaceId?: string) {
 
 export type InboxState = ReturnType<typeof useCollaborationInbox>;
 
-const changes = {
+export const changes = {
   remove: ['删除接口或参数', 'Removal'],
   add: ['新增接口或参数', 'Addition'],
   rename: ['更改名称', 'Rename'],

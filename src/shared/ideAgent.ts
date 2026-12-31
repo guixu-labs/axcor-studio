@@ -1,4 +1,5 @@
 import type { GraphRunParams } from './protocol';
+import type { CollaborationProposal } from './collaborationChat';
 export type AgentSettings = { endpoint: string; model: string; hasKey: boolean };
 export type AgentDraft = Omit<AgentSettings, 'hasKey'> & { apiKey: string; removeKey: boolean };
 export type AgentFailure = 'invalid' | 'storage' | 'network' | 'auth' | 'protocol' | 'timeout';
@@ -35,6 +36,7 @@ export type AgentRequest = {
   prompt: string;
   workspaceId?: string;
   displayedRunIds?: string[];
+  pendingDecision?: boolean;
   workflow?: string;
   source?: string;
 };
@@ -125,6 +127,7 @@ export type FileReview = {
   next_line: number | null;
 };
 export type AgentEvent =
+  | CollaborationProposal
   | OptimizationEvent
   | RelatedPatchReview
   | FileReview

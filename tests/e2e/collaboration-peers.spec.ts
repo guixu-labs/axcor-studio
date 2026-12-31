@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { CollaborationTaskStore } from '../../src/collaboration/taskStore';
 import { listen } from '../collaboration-identity-fixture';
@@ -370,6 +371,283 @@ test('reopening the workspace reconciles an offline dispatch without reopening t
     expect(task.evidence.map(item => item.sourceKind)).toEqual(['snapshot', 'file']);
   } finally {
     await app.close();
+    await pair.cleanup();
+  }
+});
+
+type Studio = Awaited<ReturnType<typeof open>>;
+async function chat(studio: Studio, text: string, magic = false) {
+  const input = studio.page.getByRole('textbox', { name: magic ? 'Magic Bar' : '询问 Agent' });
+  await input.fill(text);
+  await input.press('Enter');
+  await expect(input).toHaveValue('');
+}
+async function captureChat(studio: Studio, name: string) {
+  const sidebar = studio.page.getByLabel('Axcor Agent', { exact: true });
+  await expect(sidebar).toBeVisible();
+  await expect(studio.panel).toHaveCount(0);
+  const log = sidebar.getByRole('log');
+  expect(await log.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await sidebar.screenshot({ path: test.info().outputPath(name + '.png'), animations: 'disabled', scale: 'css' });
+}
+
+test('chat only: Alice asks from Magic Bar and Bob replies in Agent without opening the panel', async () => {
+  test.setTimeout(60_000);
+  const pair = await startPair();
+  const alice = await open(pair.workspace, pair.alice, 'author');
+  let bob: Studio | undefined;
+  try {
+    await alice.button('文件').click();
+    await alice.button('build.yaml').click();
+    const question =
+      '我准备修改 submit_task 接口，把 priority 改成必须使用关键字传参，帮我和 Bob 确认一下有没有影响。';
+    await chat(alice, question, true);
+    const review = alice.page.getByRole('region', { name: '发送预览' });
+    await expect(review).toContainText('bob · checkout / reviewer');
+    await expect(review).toContainText('可自动补充 · submit_task');
+    await expect(review).toContainText('仅检索');
+    const store = new CollaborationTaskStore(pair.workspace);
+    const [draft] = await store.list();
+    expect(draft).toMatchObject({ status: 'awaiting_approval', question, scope: { tools: ['search'] } });
+    expect(draft.delivery).toBeUndefined();
+    await expect(alice.button('确认发送')).toBeInViewport({ ratio: 1 });
+    await captureChat(alice, 'chat-review');
+    await chat(alice, '确认发送');
+    const task = alice.page.getByRole('region', { name: '协作任务' });
+    await expect(task).toContainText('待 bob 确认', { timeout: 15000 });
+    await captureChat(alice, 'chat-waiting');
+    await alice.button('Agent').click();
+    bob = await open(pair.project, pair.bob, 'reviewer');
+    await bob.button('Agent').click();
+    const incoming = bob.page.getByRole('region', { name: '待我确认' });
+    await expect(incoming).toContainText('alice');
+    await expect(incoming).toContainText('submit_task');
+    await incoming.locator('summary').click();
+    await expect(incoming).toContainText('consumer.py:1');
+    await expect(incoming).not.toContainText('never-share');
+    await captureChat(bob, 'chat-incoming');
+    const note = '让他先保留兼容，我们下个版本再迁移。';
+    await chat(bob, note);
+    const preview = bob.page.getByRole('region', { name: '发送预览' });
+    await expect(preview).toContainText('保留兼容');
+    await expect(preview).toContainText(note);
+    expect((await pair.get(draft.id)).status).toBe('waiting_human');
+    await captureChat(bob, 'chat-reply');
+    await chat(bob, '确认发送');
+    await expect(incoming).toHaveCount(0);
+    await expect(bob.page.getByRole('log', { name: 'Agent', exact: true })).toContainText('已回复 alice');
+    await expect(alice.button('Agent')).toHaveAttribute('data-unread', 'true', { timeout: 20000 });
+    await alice.button('Agent').click();
+    await expect(task).toContainText('已完成');
+    await expect(task).toContainText('bob · 保留兼容');
+    await expect(task).toContainText(note);
+    await expect(task).toContainText('回归测试');
+    await expect(task).toContainText('consumer.py:1');
+    await expect(task).not.toContainText('never-share');
+    await expect(alice.button('Agent 协作')).not.toHaveAttribute('data-unread', 'true');
+    await captureChat(alice, 'chat-result');
+    await chat(alice, 'Bob 回复了吗？');
+    await expect(task).toHaveCount(1);
+    await expect(task).toContainText(note);
+    const completed = await store.list();
+    expect(completed).toHaveLength(1);
+    expect(completed[0].followUps?.map(turn => turn.answer?.choice)).toEqual(['suggest', 'keep']);
+  } finally {
+    await bob?.app.close();
+    await alice.app.close();
+    await pair.cleanup();
+  }
+});
+
+test('chat only: cancellation, unknown contacts and a missing interface stay within one conversation', async () => {
+  test.setTimeout(50000);
+  const pair = await startPair();
+  const alice = await open(pair.workspace, pair.alice);
+  try {
+    await alice.button('文件').click();
+    await alice.button('build.yaml').click();
+    await alice.button('Agent').click();
+    const log = alice.page.getByRole('log', { name: 'Agent', exact: true });
+    await chat(alice, '@missing 请检查影响');
+    await expect(log).toContainText('@bob/checkout');
+    const store = new CollaborationTaskStore(pair.workspace);
+    expect(await store.list()).toEqual([]);
+    await chat(alice, '@bob 请检查 submit_task() 调用');
+    await alice.button('取消预览').click();
+    await expect(log).toContainText('已取消预览，未发送');
+    expect((await store.list())[0].status).toBe('cancelled');
+    await chat(alice, '@bob 帮我检查影响');
+    await alice.button('确认发送').click();
+    await expect(log).toContainText('待我补充', { timeout: 15000 });
+    await chat(alice, '接口是 submit_task');
+    await expect(log).toContainText('补充接口名 · submit_task');
+    await chat(alice, '确认发送');
+    await expect(log).toContainText('已完成', { timeout: 15000 });
+    await expect(log).toContainText('consumer.py:1');
+    await expect(alice.button('Agent')).not.toHaveAttribute('data-pending', '1');
+    await expect(alice.panel).toHaveCount(0);
+    const [done] = await store.list();
+    expect(done.followUps?.[0].answer?.choice).toBe('provide');
+  } finally {
+    await alice.app.close();
+    await pair.cleanup();
+  }
+});
+
+async function configureChatModel(studio: Studio, base: string, model: string) {
+  await studio.button('Agent 设置').click();
+  await studio.page.getByLabel('地址', { exact: true }).fill(base);
+  await studio.page.getByLabel('模型', { exact: true }).fill(model);
+  await studio.button('测试并保存').click();
+  await expect(studio.page.getByText('连接成功，已保存。')).toBeVisible();
+  await studio.page.locator('.modal-close').click();
+  await expect(studio.button(model)).toBeVisible();
+}
+
+test('chat tools propose a request and a reply without sending peer data or receiving approval authority', async () => {
+  test.setTimeout(65000);
+  const requests: string[] = [];
+  const model = createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) body += chunk;
+    const input = JSON.parse(body);
+    const last = input.messages.at(-1);
+    const owner = input.model === 'reviewer-model';
+    const name = input.tool_choice ? 'ping' : owner ? 'prepare_compatibility_reply' : 'prepare_collaboration';
+    const args = input.tool_choice
+      ? {}
+      : owner
+        ? { choice: 'migrate' }
+        : { recipient: 'bob', interaction: 'confirm_compatibility' };
+    const advertised = input.tools.some((tool: { function: { name: string } }) => tool.function.name === name);
+    if (!input.tool_choice) requests.push(body);
+    const action = last.role !== 'tool' && last.content !== '解释 YAML' && advertised;
+    const delta = action
+      ? { tool_calls: [{ index: 0, id: 'call-1', function: { name, arguments: JSON.stringify(args) } }] }
+      : { content: last.role === 'tool' ? '已拟定，请核对。' : '普通对话正常。' };
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.write(
+      'data: ' + JSON.stringify({ choices: [{ delta, finish_reason: action ? 'tool_calls' : 'stop' }] }) + '\n\n',
+    );
+    response.end('data: [DONE]\n\n');
+  });
+  const endpoint = 'http://127.0.0.1:' + (await listen(model)) + '/v1';
+  const pair = await startPair();
+  const alice = await open(pair.workspace, pair.alice, 'alice');
+  let bob: Studio | undefined;
+  try {
+    await alice.button('文件').click();
+    await alice.button('build.yaml').click();
+    await alice.button('Agent').click();
+    await configureChatModel(alice, endpoint, 'author-model');
+    await chat(alice, '解释 YAML');
+    const log = alice.page.getByRole('log', { name: 'Agent', exact: true });
+    await expect(log).toContainText('普通对话正常');
+    const question = '这次 submit_task() 变更需要征求 Bob 的意见。';
+    await chat(alice, question);
+    await expect(log).toContainText('拟定协作请求');
+    const review = alice.page.getByRole('region', { name: '发送预览' });
+    await expect(review).toContainText(question);
+    const [task] = await new CollaborationTaskStore(pair.workspace).list();
+    expect(task.status).toBe('awaiting_approval');
+    await chat(alice, '确认发送');
+    await expect(log).toContainText('待 bob 确认', { timeout: 12000 });
+    bob = await open(pair.project, pair.bob, 'bob');
+    await bob.button('Agent').click();
+    await expect(bob.page.getByRole('region', { name: '待我确认' })).toContainText('submit_task');
+    await configureChatModel(bob, endpoint, 'reviewer-model');
+    const reply = '这个版本我们会配合切到新签名。';
+    await chat(bob, reply);
+    const decision = bob.page.getByRole('region', { name: '发送预览' });
+    await expect(decision).toContainText('协同迁移');
+    await expect(decision).toContainText(reply);
+    expect((await pair.get(task.id)).status).toBe('waiting_human');
+    await chat(bob, '确认发送');
+    await expect(log).toContainText('bob · 协同迁移', { timeout: 18000 });
+    await expect(log).toContainText(reply);
+    expect(requests).toHaveLength(5);
+    expect(requests.join('')).not.toMatch(/never-share|do-not-share|consumer\.py|确认发送/);
+    expect(requests.join('')).not.toContain(pair.bobId);
+    expect(requests.join('')).not.toContain(pair.endpoint);
+    expect(requests.filter(body => body.includes('reviewer-model')).join('')).not.toContain('submit_task');
+  } finally {
+    model.close();
+    await bob?.app.close();
+    await alice.app.close();
+    await pair.cleanup();
+  }
+});
+
+test('chat decisions require a unique question and stale previews cannot answer another request', async () => {
+  const pair = await startPair();
+  const pending = async () => {
+    const id = 'collab_' + randomUUID();
+    const body = pair.body(id);
+    Object.assign(body.task, { interaction: 'confirm_compatibility' });
+    expect((await pair.exchange('POST', id, JSON.stringify(body))).code).toBe(202);
+    const data = await pair.status(id, 'waiting_human');
+    return { id, key: data.followUps[0].id.slice(0, 8) };
+  };
+  const first = await pending();
+  const second = await pending();
+  const bob = await open(pair.project, pair.bob);
+  try {
+    await bob.button('Agent').click();
+    const items = bob.page.getByRole('region', { name: '待我确认' });
+    await expect(items).toHaveCount(2);
+    await chat(bob, '保留兼容');
+    await expect(bob.page.getByText(/带上编号/)).toBeVisible();
+    await expect(bob.button('确认发送')).toHaveCount(0);
+    await chat(bob, '回复 #' + first.key + ' 保留兼容');
+    await expect(bob.button('确认发送')).toBeEnabled();
+    await pair.exchange('DELETE', first.id);
+    await chat(bob, '确认发送');
+    const dialog = bob.page.getByRole('dialog');
+    await expect(dialog).toContainText('协作请求');
+    await dialog.getByRole('button').last().click();
+    await expect(items).toHaveCount(1);
+    expect((await pair.get(second.id)).status).toBe('waiting_human');
+    await chat(bob, '回复 #' + second.key + ' 暂不确认');
+    await bob.button('确认发送').click();
+    await expect(items).toHaveCount(0);
+    expect((await pair.get(second.id)).status).toBe('blocked');
+  } finally {
+    await bob.app.close();
+    await pair.cleanup();
+  }
+});
+
+test('chat only: changing workflow invalidates a preview and confirmation cannot replay it', async () => {
+  const pair = await startPair();
+  await writeFile(path.join(pair.workspace, 'other.yaml'), 'name: other\n');
+  const alice = await open(pair.workspace, pair.alice);
+  try {
+    await alice.button('文件').click();
+    await alice.button('build.yaml').click();
+    await alice.button('Agent').click();
+    const suggestion = alice.button('请 bob 确认接口影响');
+    await expect(suggestion).toBeVisible();
+    await suggestion.click();
+    const input = alice.page.getByLabel('询问 Agent');
+    await expect(input).toBeFocused();
+    await input.pressSequentially('submit_task');
+    await expect(input).toHaveValue('我准备修改 submit_task 接口，帮我和 bob 确认兼容性');
+    await input.press('Enter');
+    const review = alice.page.getByRole('region', { name: '发送预览' });
+    await expect(review).toContainText('build.yaml');
+    await alice.button('other.yaml').click();
+    await expect(review).toHaveCount(0);
+    await chat(alice, '确认发送');
+    await expect(alice.page.getByText(/没有待确认的预览/)).toBeVisible();
+    const [task] = await new CollaborationTaskStore(pair.workspace).list();
+    expect(task.status).toBe('awaiting_approval');
+    expect(task.delivery).toBeUndefined();
+    await chat(alice, '@bob 帮我检查 submit_task()');
+    await expect(review).toContainText('other.yaml');
+    await chat(alice, '取消');
+    await expect(alice.page.getByText('已取消预览，未发送。')).toBeVisible();
+  } finally {
+    await alice.app.close();
     await pair.cleanup();
   }
 });
