@@ -16,6 +16,7 @@ import {
   ownerReply,
   type CollaborationProposal,
 } from '../../shared/collaborationChat';
+import { collaborationDraft, draftCandidates, draftCommand, taskNumber } from '../../shared/collaborationDrafts';
 import type { Line } from './AgentSidebar';
 import { compatibilityLabels, type InboxState } from './CollaborationInbox';
 import { taskError } from './CollaborationPanel';
@@ -267,6 +268,39 @@ export function useCollaborationChat({
       return () =>
         review ? resolve(true) : notice(english ? 'No pending preview. Nothing sent.' : '没有待确认的预览，未发送。');
     if (review && /^(?:取消(?:发送|回复|预览)?|cancel)[。!！]?$/i.test(prompt)) return () => resolve(false);
+    const draft = draftCommand(prompt);
+    if (draft)
+      return () => {
+        if (review) return notice(english ? 'Confirm or cancel the preview first.' : '请先确认发送或取消当前预览。');
+        const matches = workflow ? draftCandidates(tasks, workflow, draft.prefix) : [];
+        if (!matches.length)
+          return notice(
+            english
+              ? 'Open the original workflow and ask for collaboration status first.'
+              : '请打开原工作流，输入「查看协作结果」调出对应任务，再核对编号。',
+          );
+        if (matches.length > 1) {
+          const options = matches.map(t => '#' + taskNumber(t) + ' ' + t.collaborator.principalId).join(' · ');
+          return notice((english ? 'Specify one task number · ' : '请在指令后加上任务编号 · ') + options);
+        }
+        const version = context.current;
+        void run(async current => {
+          const task = await window.collaboration.get(matches[0].id);
+          if (!current() || context.current !== version) return;
+          const result =
+            task &&
+            task.source.workspaceId === workspaceId &&
+            task.source.workflowId === workflow &&
+            collaborationDraft(task, draft.tests, english);
+          if (!result)
+            return notice(
+              english
+                ? 'A completed chat request with call evidence is required.'
+                : '需要已完成且有调用证据的对话任务。请先核对协作进度。',
+            );
+          setLines(previous => [...previous.slice(-159), { type: 'local-draft', ...result }]);
+        });
+      };
     const active = tasks.filter(isActiveDelivery);
     if (active.length && /^(?:取消任务|cancel task)$/i.test(prompt))
       return () =>

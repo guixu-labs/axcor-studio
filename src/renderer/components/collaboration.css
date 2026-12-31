@@ -165,6 +165,11 @@
   margin-left: auto;
   font-weight: 500;
 }
+.chat-collaboration .chat-draft-text {
+  white-space: pre-wrap;
+  max-height: 35vh;
+  overflow: auto;
+}
 .chat-collaboration .chat-hint {
   padding: 8px 10px;
   background: var(--sel);

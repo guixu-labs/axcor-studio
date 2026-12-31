@@ -449,6 +449,36 @@ test('chat only: Alice asks from Magic Bar and Bob replies in Agent without open
     await chat(alice, 'Bob 回复了吗？');
     await expect(task).toHaveCount(1);
     await expect(task).toContainText(note);
+    await chat(alice, '生成评审摘要');
+    const summary = alice.page.getByRole('region', { name: '评审摘要' });
+    await summary.locator('summary').click();
+    await expect(summary).toContainText(note);
+    await expect(summary).toContainText('consumer.py:1');
+    await expect(summary).toContainText('sha256:');
+    await expect(summary).toContainText(draft.id);
+    await expect(summary).not.toContainText('never-share');
+    await chat(alice, '生成兼容性测试清单 #' + draft.id.slice(7, 15), true);
+    const checklist = alice.page.getByRole('region', { name: '兼容性测试清单' });
+    await expect(checklist).toContainText('- [ ] consumer.py:1');
+    await expect(checklist).toContainText('沿用旧参数');
+    await expect(checklist).toContainText('尚未运行测试');
+    await captureChat(alice, 'chat-checklist');
+    // Keep the host clipboard unchanged while testing the complete copy payload.
+    await alice.page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          writeText: async (text: string) => {
+            document.body.dataset.copied = text;
+          },
+        },
+      });
+    });
+    await checklist.getByRole('button', { name: '复制草稿' }).click();
+    await expect(checklist).toContainText('已复制');
+    const copied = await alice.page.locator('body').getAttribute('data-copied');
+    expect(copied).toContain(note);
+    expect(copied).toContain('consumer.py:1');
+    expect(copied).not.toContain('never-share');
     const completed = await store.list();
     expect(completed).toHaveLength(1);
     expect(completed[0].followUps?.map(turn => turn.answer?.choice)).toEqual(['suggest', 'keep']);

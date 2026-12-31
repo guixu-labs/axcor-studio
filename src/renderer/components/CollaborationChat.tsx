@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { taskNumber, type LocalDraftContent } from '../../shared/collaborationDrafts';
+import type { ReportError } from './WorkbenchErrorDialog';
 import { ArrowRight, UsersThree } from '@phosphor-icons/react';
 import {
   isActiveDelivery,
@@ -58,6 +61,50 @@ export function ChatDecision({
   );
 }
 
+export function LocalDraft({
+  draft,
+  english,
+  report,
+}: {
+  draft: LocalDraftContent;
+  english: boolean;
+  report: ReportError;
+}) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <section className="chat-collaboration" aria-label={draft.title}>
+      <strong>
+        {draft.title}
+        <span>{english ? 'Local draft' : '本地草稿'}</span>
+      </strong>
+      <div className="chat-draft-text">{draft.body}</div>
+      <details>
+        <summary>{english ? 'Source included in copy' : '查看来源（复制时包含）'}</summary>
+        <div className="chat-draft-text">{draft.source}</div>
+      </details>
+      <small>
+        {english
+          ? 'Check sharing permissions before pasting elsewhere.'
+          : '包含调用位置，粘贴到外部前请核对共享权限。'}
+      </small>
+      <button
+        type="button"
+        className="agent-inline"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(draft.title + '\n' + draft.body + '\n\n' + draft.source);
+            setCopied(true);
+          } catch (error) {
+            report(error);
+          }
+        }}
+      >
+        {copied ? (english ? 'Copied' : '已复制') : english ? 'Copy draft' : '复制草稿'}
+      </button>
+    </section>
+  );
+}
+
 export function ChatTask({
   task,
   english,
@@ -102,6 +149,14 @@ export function ChatTask({
         <CollaborationFollowUp task={task} english={english} busy={disabled} />
       )}
       <CollaborationResult task={task} english={english} />
+      {task.status === 'completed' && task.interaction && task.evidence.some(e => e.sourceKind === 'file') && (
+        <small>
+          {english
+            ? 'Type “Review summary” or “Test checklist”. Task #'
+            : '输入「生成评审摘要」或「生成兼容性测试清单」。任务 #'}
+          {taskNumber(task)}
+        </small>
+      )}
       {isActiveDelivery(task) && !task.delivery?.cancelling && (
         <button type="button" className="agent-inline" disabled={disabled} onClick={cancel}>
           {english ? 'Cancel task' : '取消任务'}
