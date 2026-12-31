@@ -7,13 +7,28 @@ if [ "$(id -u)" = 0 ]; then
   exit 1
 fi
 cd "$(dirname "$0")/../.."
-dir=$(mktemp -d "${TMPDIR:-/tmp}/axcor-peers.XXXXXXXX")
+if [ "${1:-}" = --desktops ]; then
+  dir=${AXCOR_DESKTOP_DIR:?}
+  mkdir "$dir"
+else
+  dir=$(mktemp -d "${TMPDIR:-/tmp}/axcor-peers.XXXXXXXX")
+fi
 alice_port=${AXCOR_ALICE_PORT:-18711}
 bob_port=${AXCOR_BOB_PORT:-18712}
+alice_endpoint="https://127.0.0.1:$alice_port"
+bob_endpoint="https://127.0.0.1:$bob_port"
+if [ "${1:-}" = --desktops ]; then
+  alice_endpoint=https://alice:8710
+  bob_endpoint=https://bob:8710
+  mkdir "$dir/alice-home" "$dir/bob-home"
+  for user in alice bob; do
+    openssl rand -hex 4 > "$dir/$user-home/vnc-password"
+  done
+fi
 alice=$(python3 -IB remote/collaboration_identity.py --home "$dir/alice" init \
-  --user alice --agent author --project orders --endpoint "https://127.0.0.1:$alice_port")
+  --user alice --agent author --project orders --endpoint "$alice_endpoint")
 bob=$(python3 -IB remote/collaboration_identity.py --home "$dir/bob" init \
-  --user bob --agent reviewer --project checkout --endpoint "https://127.0.0.1:$bob_port")
+  --user bob --agent reviewer --project checkout --endpoint "$bob_endpoint")
 pair_demo_peer() {
   for operation in connect allow; do
     python3 -IB remote/collaboration_identity.py --home "$dir/$1" "$operation" \

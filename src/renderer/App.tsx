@@ -129,6 +129,8 @@ const entryIncludes = (entry: WorkspaceEntry, name: string): boolean =>
   name === entry.path || (entry.type === 'dir' && name.startsWith(entry.path + '/'));
 const fileName = (path: string): string => path.split('/').at(-1) ?? path;
 
+const collaborationDesktop = import.meta.env?.MODE === 'collaboration-desktop';
+
 export default function App(): JSX.Element {
   const [workspace, setWorkspace] = useState<Workspace>();
   const currentWorkspace = useRef<Workspace>();
@@ -183,7 +185,7 @@ export default function App(): JSX.Element {
   const [selectedRunId, setSelectedRunId] = useState<string>();
   const [eventsByRun, setEventsByRun] = useState<Record<string, RunEvent[]>>({});
   const [activeNavigation, setActiveNavigation] = useState<SidebarId>('runs');
-  const [runRead, setRunRead] = useState<RunReadState>('loading');
+  const [runRead, setRunRead] = useState<RunReadState>(collaborationDesktop ? 'disabled' : 'loading');
   const runReadId = useRef(0);
   type Landing = 'home' | 'library' | 'history';
   const [landing, setLanding] = useState<Landing>('home');
@@ -309,7 +311,7 @@ export default function App(): JSX.Element {
     requestChanges(n => n + 1);
   }, []);
   const magicBar = useRef<HTMLInputElement>(null);
-  const [agentOpen, setAgentOpen] = useState(false);
+  const [agentOpen, setAgentOpen] = useState(collaborationDesktop);
   const inbox = useCollaborationInbox(workspace?.kind === 'local' ? workspace.id : undefined);
   useEffect(() => {
     const current = document.querySelector('.content-tab.active');
@@ -318,7 +320,7 @@ export default function App(): JSX.Element {
     observer.observe(current.parentElement);
     return () => observer.disconnect();
   }, [activeTabKey]);
-  const [agentWidth, setAgentWidth] = useState(380);
+  const [agentWidth, setAgentWidth] = useState(collaborationDesktop ? 560 : 380);
   const [providerSettings, setProviderSettings] = useState(false);
 
   const [agentSettings, setAgentSettings] = useState(false);
@@ -617,9 +619,11 @@ export default function App(): JSX.Element {
       .catch(error => {
         if (scope === generation.current) reportError(error);
       });
-    void refreshRuns(6).catch(error => {
-      if (scope === generation.current) reportError(error);
-    });
+    if (!collaborationDesktop) {
+      void refreshRuns(6).catch(error => {
+        if (scope === generation.current) reportError(error);
+      });
+    }
     return () => {
       generation.current += 1;
     };
@@ -990,6 +994,12 @@ export default function App(): JSX.Element {
       if (scope === generation.current && selection.current === selected) reportError(error);
     }
   };
+  const openedDemo = useRef(false);
+  useEffect(() => {
+    if (!collaborationDesktop || !workspace || openedDemo.current) return;
+    openedDemo.current = true;
+    void selectFile('build.yaml');
+  });
   const withSavedWorkspace = async <T,>(operation: (target: Workspace) => Promise<T>): Promise<T> => {
     const target = currentWorkspace.current;
     if (!target || changingWorkspace.current || runInFlight.current || savingFiles.current.size) {

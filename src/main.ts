@@ -31,6 +31,11 @@ import type { RemoteWorkspaceConfig } from './shared/workspace';
 if (started) app.quit();
 
 declare const AXCOR_E2E_BUILD: boolean;
+declare const AXCOR_COLLABORATION_DESKTOP: boolean;
+const demoRoot =
+  typeof AXCOR_COLLABORATION_DESKTOP !== 'undefined' && AXCOR_COLLABORATION_DESKTOP
+    ? process.env.COLLABORATOR_PROJECT_ROOT
+    : undefined;
 const silent = typeof AXCOR_E2E_BUILD !== 'undefined' && AXCOR_E2E_BUILD && process.argv.includes('--axcor-silent');
 if (silent && process.platform === 'darwin') app.setActivationPolicy('accessory');
 
@@ -118,6 +123,11 @@ function createSplash(selection?: string | RemoteWorkspaceConfig): void {
     selection = undefined;
     if (typeof root !== 'string') return root;
     if (!(await workspaces.choose(root))) throw new Error('无法访问目录 / Folder unavailable: ' + root);
+    // Only the collaboration image opens its mounted example without execution or Insight services.
+    if (demoRoot && root === demoRoot) {
+      createWorkbench(event.sender);
+      return;
+    }
     return root;
   });
   const failStartup = (error: unknown) => {
@@ -373,7 +383,7 @@ app.whenReady().then(() => {
   ipcMain.handle('insight:hide', () => {
     hideInsight();
   });
-  createSplash();
+  createSplash(demoRoot);
   app.on('activate', () => {
     if (!quitting && !splashWindow && !workbenchWindow) createSplash();
   });

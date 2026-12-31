@@ -1,0 +1,56 @@
+x-studio: &studio
+  image: axcor-collaboration-studio:local
+  user: ${AXCOR_PEER_USER:?}
+  init: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  shm_size: 512m
+  tmpfs:
+    - /tmp:mode=1777
+  healthcheck:
+    test:
+      - CMD-SHELL
+      - >-
+        pgrep -x xfwm4 >/dev/null &&
+        pgrep -x fcitx5 >/dev/null &&
+        netstat -ltn | grep -q ':6080 ' &&
+        netstat -ltn | grep -q ':8710 '
+    interval: 5s
+    timeout: 3s
+    retries: 12
+
+x-agent: &agent
+  HOME: /profile
+  DISPLAY: ':99'
+  COLLABORATOR_BIND: 0.0.0.0
+  COLLABORATOR_ALLOW_READ: '1'
+
+services:
+  alice:
+    <<: *studio
+    ports: ['127.0.0.1:16081:6080']
+    environment:
+      <<: *agent
+      DESKTOP_USER: alice
+      COLLABORATOR_PROJECT_ID: orders
+      COLLABORATOR_FILES: '["orders.py"]'
+    volumes:
+      - ${AXCOR_PEER_DIR:?}/alice-home:/profile
+      - ${AXCOR_PEER_DIR:?}/alice-files:/transfer
+      - ${AXCOR_PEER_DIR:?}/alice:/identity:ro
+      - ${AXCOR_PEER_DIR:?}/alice-queue:/queue
+      - ${AXCOR_PEER_DIR:?}/orders:/workspace/orders
+  bob:
+    <<: *studio
+    ports: ['127.0.0.1:16082:6080']
+    environment:
+      <<: *agent
+      DESKTOP_USER: bob
+      COLLABORATOR_PROJECT_ID: checkout
+      COLLABORATOR_FILES: '["src/checkout.py","tests/test_checkout.py"]'
+    volumes:
+      - ${AXCOR_PEER_DIR:?}/bob-home:/profile
+      - ${AXCOR_PEER_DIR:?}/bob-files:/transfer
+      - ${AXCOR_PEER_DIR:?}/bob:/identity:ro
+      - ${AXCOR_PEER_DIR:?}/bob-queue:/queue
+      - ${AXCOR_PEER_DIR:?}/checkout:/workspace/checkout

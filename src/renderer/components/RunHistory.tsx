@@ -36,7 +36,7 @@ export function RunState({ run, messages }: { run: Run; messages: Messages }) {
     </span>
   );
 }
-export type RunReadState = 'loading' | 'ready' | 'error';
+export type RunReadState = 'loading' | 'ready' | 'error' | 'disabled';
 export interface HistoryProps {
   english: boolean;
   active: boolean;
@@ -72,6 +72,13 @@ function RunHistoryView({
     ? ['All', 'In progress', 'Paused', 'Completed', 'Failed', 'Cancelled']
     : ['全部', '进行中', '已暂停', '已完成', '失败', '已停止'];
   const groups = ['', 'running', 'paused', 'completed', 'failed', 'cancelled'];
+  if (state === 'disabled') {
+    return (
+      <section className="history-panel" aria-label={title} hidden={!active}>
+        <p>{english ? 'Workflow execution is disabled in this collaboration demo.' : '协作演示未启用工作流执行。'}</p>
+      </section>
+    );
+  }
   const loading = state === 'loading';
   const matches = runs
     .filter(r => !kind || r.runtimeId === kind)

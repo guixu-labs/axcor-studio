@@ -1,6 +1,52 @@
 # 让两个 Agent 检查 Python 接口变更
 
-在仓库根目录启动示例。默认只使用 Python 语法分析，无需模型账号。实际跨设备部署请按[身份配对和授权指南](../../docs/axcor-agent-collaboration-v2.md)各自生成身份。
+在仓库根目录启动示例。双桌面演示可在浏览器中并排操作两端。只想验证 Python 检索和投递时，可以运行下方无需模型账号的[双向配对演示](#v2-双向配对演示)。实际跨设备部署请按[身份配对和授权指南](../../docs/axcor-agent-collaboration-v2.md)各自生成身份。
+
+## 双桌面演示
+
+Alice 和 Bob 各使用一个 Debian 12 容器。每个容器内运行 XFCE 桌面、KasmVNC、Electron Studio 和协作接收服务。宿主机无需运行 Studio 或准备 Controller 和 Insight。此镜像用于接口协作，未安装完整的工作流执行和观测服务。
+
+在 macOS 或 Linux 使用普通用户，准备 Node.js 22.14+、npm、Docker Compose v2、Python 3.10+、OpenSSL、curl 和 shasum。Docker 引擎支持 Linux arm64 或 amd64。在仓库根目录执行：
+
+```sh
+bash examples/collaboration/desktops.sh up
+```
+
+首次构建会下载并校验 Linux Electron、KasmVNC 1.5.2 和 OpenCode 1.19.6，再安装桌面依赖。若访问 GitHub 或 Debian 较慢，可指定镜像重试，示例版本按当前锁文件填写：
+
+```sh
+ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ ELECTRON_CUSTOM_DIR=33.4.11 \
+  OPENCODE_REGISTRY=https://registry.npmmirror.com DEBIAN_MIRROR=mirrors.tuna.tsinghua.edu.cn bash examples/collaboration/desktops.sh up
+```
+
+1. 运行 `bash examples/collaboration/desktops.sh open`，在本机并排打开两个独立窗口。也可使用[双桌面网页](http://127.0.0.1:16081/pair.html)，按终端输出分别登录 `alice` 和 `bob`。点「单独打开」在当前页放大选中的桌面，点「返回双桌面」恢复并排显示。切换时两边保持连接。
+2. 工作台自动打开 Alice 的 `/workspace/orders` 和 Bob 的 `/workspace/checkout`。两边自动打开 `build.yaml` 和 Agent 面板。
+3. Alice 按 Cmd/Ctrl + L 打开「Agent 协作」，选择 Bob，输入「修改 submit_task() 影响哪些调用？」。核对检索范围、生成快照并确认发送。检查 checkout 项目返回的调用位置。
+
+### 操作桌面
+
+- **独立窗口**。运行 `bash examples/collaboration/desktops.sh open alice` 或 `bash examples/collaboration/desktops.sh open bob` 只打开其中一侧。首次运行 `open` 时如缺少本机 Electron 会自动安装，可在命令前加上前文的 `ELECTRON_MIRROR` 和 `ELECTRON_CUSTOM_DIR`。窗口只连接对应的本机回环端口，直接使用该桌面保存的密码。关闭本机窗口不会停止容器内的 Studio。
+- **浏览器登录**。如果浏览器拦截了嵌入页面的登录提示，先分别打开 [Alice](http://127.0.0.1:16081/index.html?resize=scale) 和 [Bob](http://127.0.0.1:16082/index.html?resize=scale) 登录，再刷新双桌面。多次未登录的请求可能触发 KasmVNC 临时限制。遇到空白页时请稍后使用独立窗口打开。
+- **窗口和终端**。点击 Studio 右上角「−」回到 XFCE 桌面，点击顶部任务栏恢复窗口。应用菜单中可以打开终端、Thunar 文件管理器和 OpenCode。直接关闭 Studio 会结束该示例容器，用 `desktops.sh start` 恢复。
+- **中文输入**。在远程输入框按 `Ctrl + 空格` 切换 Fcitx5 拼音，输入 `nihao` 后按空格选词。若快捷键被 Mac 拦截，可从桌面输入法图标切换。
+- **剪贴板**。独立窗口默认关闭自动同步。展开 KasmVNC 侧栏，在 Clipboard 中用 `⌘ + V` 粘贴中文，点回 Studio 后按 `Ctrl + V`。浏览器允许剪贴板访问后，也可以直接在远程窗口按 `Ctrl + V` 粘贴。只在可信会话中开启自动同步，避免复制敏感内容。升级后旧页面请用 `⌘ + Shift + R` 强制刷新。
+- **传文件**。把文件拖入 Mac 上的 `.runtime/desktops/alice-files/` 或 `.runtime/desktops/bob-files/`。对应桌面的「交换文件」直接映射该目录，反向操作也生效。删除或覆盖文件也会同步。两个目录相互独立，不在协作检索范围中。
+- **Agent CLI**。从应用菜单打开 OpenCode，或在终端进入 `/workspace/orders` 或 `/workspace/checkout` 后运行 `opencode`。OpenCode 使用自己的提供商配置，首次使用时按其提示登录。示例不将 Studio 的 API 密钥导出给 CLI。两者共享容器内的用户权限，只运行可信命令。
+
+### 模型和生命周期
+
+```sh
+bash examples/collaboration/desktops.sh build # 只构建镜像，保留当前会话
+bash examples/collaboration/desktops.sh start # 使用已有镜像启动，不重新构建
+bash examples/collaboration/desktops.sh info  # 重看地址和密码
+bash examples/collaboration/desktops.sh ps    # 检查状态
+bash examples/collaboration/desktops.sh logs  # 查看日志
+bash examples/collaboration/desktops.sh down  # 关闭两边，保留数据
+```
+
+从旧版升级前保存未落盘的修改，执行 `up` 会重建容器并沿用原来的身份、密码和模型文件。构建后可运行 `sh tests/collaboration-clipboard.sh` 在无外部网络的临时容器里验证独立窗口登录、单屏与双屏切换、中文粘贴和未登录访问拦截。
+
+双桌面单独使用 `.runtime/desktops/` 保存身份、项目、队列、KasmVNC 密码、文件交换目录及 Studio 配置（含可选明文 API 密钥）。再次 up 会复用它们。请勿分享或提交此目录。KasmVNC 在本机回环端口使用 HTTP Basic 认证，未加密桌面流量。只在可信单用户机器上使用，勿转发端口。容器内 Electron 使用 `--no-sandbox`，以非 root 用户运行，勿打开不可信项目或网页。
 
 ## v2 双向配对演示
 

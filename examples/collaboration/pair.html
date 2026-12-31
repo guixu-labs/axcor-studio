@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <title>Alice &amp; Bob · Axcor Studio</title>
+  <style>
+    body {
+      margin: 0;
+      display: flex;
+      gap: 2px;
+      background: #353948;
+      font:
+        15px system-ui,
+        sans-serif;
+    }
+    section {
+      flex: 1;
+      min-width: 0;
+      background: #151824;
+      color: #edf0ff;
+    }
+    /* Keep both authenticated frames mounted, even when the host blocks new tabs. */
+    body:has(section:target) section:not(:target),
+    section:target .single,
+    section:not(:target) .both {
+      display: none;
+    }
+    header {
+      padding: 14px 20px;
+      line-height: 24px;
+    }
+    a {
+      color: #a8c9ff;
+      float: right;
+    }
+    iframe {
+      display: block;
+      border: 0;
+      width: 100%;
+      height: calc(100vh - 52px);
+    }
+  </style>
+  <section id="alice">
+    <header>
+      <a class="single" href="#alice">单独打开</a>
+      <a class="both" href="#both">返回双桌面</a>
+      <strong>Alice</strong> · orders
+    </header>
+    <iframe
+      allow="clipboard-read; clipboard-write"
+      title="Alice Studio"
+      src="http://127.0.0.1:16081/index.html?resize=scale"
+    ></iframe>
+  </section>
+  <section id="bob">
+    <header>
+      <a class="single" href="#bob">单独打开</a>
+      <a class="both" href="#both">返回双桌面</a>
+      <strong>Bob</strong> · checkout
+    </header>
+    <iframe
+      allow="clipboard-read; clipboard-write"
+      title="Bob Studio"
+      src="http://127.0.0.1:16082/index.html?resize=scale"
+    ></iframe>
+  </section>
+</html>
