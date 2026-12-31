@@ -11,6 +11,7 @@ x-studio: &studio
     test:
       - CMD-SHELL
       - >-
+        test -S /tmp/axcor-model.sock &&
         pgrep -x xfwm4 >/dev/null &&
         pgrep -x fcitx5 >/dev/null &&
         netstat -ltn | grep -q ':6080 ' &&

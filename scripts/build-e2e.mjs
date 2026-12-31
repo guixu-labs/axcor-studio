@@ -9,7 +9,7 @@ const desktop = process.argv.includes('--collaboration-desktop');
 const output = desktop ? '.runtime/desktop-build/app' : 'dist/e2e';
 mkdirSync(path.join(output, 'build'), { recursive: true });
 await build({
-  entryPoints: ['src/main.ts'],
+  entryPoints: [desktop ? 'examples/collaboration/studio.ts' : 'src/main.ts'],
   outfile: path.join(output, 'build/main.js'),
   bundle: true,
   platform: 'node',

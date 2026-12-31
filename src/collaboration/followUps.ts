@@ -11,13 +11,20 @@ export function suggestedInterface(question: string, workflow: string, owner?: s
   if (/`|[a-zA-Z_0-9]\s*\(/.test(question)) return;
   // Only ignore the paired principal when the phrase explicitly addresses them.
   question = question.replace(
-    /(?:和|与|跟|请|找|让)\s*@?([\w.-]+)(?=\s*(?:确认|核对|沟通|讨论|检查))/g,
-    (phrase, name: string) => (name === owner ? ' ' : phrase),
+    /(?:和|与|跟|请|找|让)\s*[@＠]?([\w.-]+)(?=\s*(?:确认|核对|沟通|讨论|检查))|^[@＠]([\w.-]+)(?=[\s,，:：])/g,
+    (phrase, name: string, mention: string) =>
+      (name || mention).toLowerCase() === owner?.toLowerCase() ? ' ' : phrase,
   );
   const names = new Set<string>();
   for (const match of question.matchAll(/(?<![\w.])([a-zA-Z_][\w.]*)\s*(?:接口|\binterface\b)/gi))
     names.add(match[1]);
   for (const match of question.matchAll(/(?:接口|\bAPI\b)\s*[:：]?\s*([a-zA-Z_][\w.]*)/gi)) names.add(match[1]);
+  // A separate identifier in a keyword-only parameter change can accompany one explicit interface.
+  if (names.size === 1)
+    question = question.replace(
+      /(?:把|将)\s*[a-zA-Z_]\w*\s*(?:参数)?改[成为](?:必须|仅)?(?:使用)?关键字(?:传参|参数)/g,
+      ' ',
+    );
   const identifiers = question.match(/[a-zA-Z_][\w.]*/g)?.filter(word => !/^(?:api|interface)$/i.test(word)) ?? [];
   if (names.size) {
     const [name] = names;

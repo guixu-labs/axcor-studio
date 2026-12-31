@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 import re
+import socket
 import stat
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -110,6 +111,20 @@ def find_calls(symbol, allow_read, project, now):
 
 
 def recommend(symbol, evidence):
+    summary = {"symbol": symbol, "matches": [hit["summary"] for hit in evidence]}
+    studio = os.getenv("COLLABORATOR_STUDIO_SOCKET")
+    if studio:
+        # Only send derived evidence. Credentials stay in the Studio main process.
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(35)
+            client.connect(studio)
+            client.sendall(json.dumps(summary).encode())
+            client.shutdown(socket.SHUT_WR)
+            with client.makefile("rb") as stream:
+                suggestion = stream.read(LIMIT + 1).decode()
+        if not suggestion.strip() or len(suggestion) > 2000:
+            raise ValueError("Studio model unavailable")
+        return suggestion.strip()
     model = os.getenv("COLLABORATOR_MODEL")
     base = os.getenv("COLLABORATOR_MODEL_BASE_URL")
     if not model and not base:
@@ -119,7 +134,6 @@ def recommend(symbol, evidence):
     key_file = os.getenv("COLLABORATOR_API_KEY_FILE")
     key = Path(key_file).read_text(encoding="utf-8").strip() if key_file else None
     # The model gets only the query symbol and derived call shapes. No raw question, code or paths.
-    summary = {"symbol": symbol, "matches": [hit["summary"] for hit in evidence]}
     reply = post_json(base.rstrip("/") + "/chat/completions", {
         "model": model, "max_tokens": 160, "temperature": 0,
         "messages": [

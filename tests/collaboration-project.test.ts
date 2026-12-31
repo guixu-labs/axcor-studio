@@ -10,6 +10,7 @@ import { CollaborationService } from '../src/collaboration/collaborationService'
 import { HttpCollaboratorAdapter } from '../src/collaboration/collaboratorAdapter';
 import { CollaborationTaskStore } from '../src/collaboration/taskStore';
 import type { CollaboratorRequest } from '../src/shared/collaboration';
+import { modelBridge } from '../examples/collaboration/modelBridge';
 import { startProjectAgent } from './collaboration-agent-fixture';
 import { draft, temporaryWorkspace } from './collaboration-fixtures';
 
@@ -179,4 +180,40 @@ test('adapter rejects mismatched agent and unresolvable evidence in a reply', as
     const request = { protocolVersion: 1, task: { collaborator: { agentId: 'project-b' } } } as CollaboratorRequest;
     await assert.rejects(adapter.send(request), /identity or evidence/);
   }
+});
+
+test('desktop receiver asks Studio on every task and never substitutes canned advice', unix, async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'ax-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const socket = path.join(directory, 'model');
+  const { run } = await fixture(t, { COLLABORATOR_STUDIO_SOCKET: socket });
+  const missing = await run();
+  assert.equal(missing.status, 'blocked');
+  assert.equal(missing.evidence.at(-1)?.locator, 'consumer.py:5');
+  const inputs: string[] = [];
+  const bridge = modelBridge(async function* (messages) {
+    inputs.push(JSON.stringify(messages));
+    yield { type: 'text', text: '检查' };
+    yield { type: 'text', text: '默认参数。' };
+    if (inputs.length === 1) yield { type: 'done' };
+    else yield { type: 'truncated' };
+  });
+  bridge.listen(socket);
+  await once(bridge, 'listening');
+  t.after(() => {
+    bridge.close();
+  });
+  const ok = await run({ allowRead: true });
+  assert.equal(ok.status, 'completed');
+  assert.equal(ok.conclusions[1].statement, '检查默认参数。');
+  assert.match(inputs[0], /submit_task/);
+  assert.match(inputs[0], /位置参数/);
+  assert.doesNotMatch(inputs[0], /do-not-disclose|consumer\.py|调用方|build.yaml/);
+  const partial = await run();
+  assert.equal(partial.status, 'blocked');
+  assert.doesNotMatch(inputs[1], /位置参数/);
+  assert.deepEqual(
+    partial.conclusions.map(c => c.type),
+    ['fact'],
+  );
 });

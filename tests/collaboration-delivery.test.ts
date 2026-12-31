@@ -17,6 +17,16 @@ test('only one explicitly named symbol can be preapproved', () => {
   assert.equal(suggestedInterface('修改 api.submit_task 接口', ''), 'api.submit_task');
   assert.equal(suggestedInterface('修改接口 submit_task', 'interface: other'), 'submit_task');
   assert.equal(suggestedInterface('修改 submit_task 接口，和 bob 确认', '', 'bob'), 'submit_task');
+  assert.equal(suggestedInterface('@Bob，检查 submit_task 接口', '', 'bob'), 'submit_task');
+  assert.equal(suggestedInterface('@Other，检查 submit_task 接口', '', 'bob'), undefined);
+  assert.equal(
+    suggestedInterface(
+      '我准备修改 submit_task 接口，把 priority 改成必须使用关键字传参，帮我和 Bob 确认一下有没有影响。',
+      '',
+      'bob',
+    ),
+    'submit_task',
+  );
   assert.equal(suggestedInterface('修改 foo 和 bob 接口', '', 'bob'), undefined);
   assert.equal(suggestedInterface('修改 foo 接口，和 bar 确认', '', 'bob'), undefined);
   assert.equal(suggestedInterface('修改接口', 'interface: "submit_task"'), 'submit_task');
