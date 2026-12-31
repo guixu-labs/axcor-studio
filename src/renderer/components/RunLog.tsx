@@ -384,6 +384,7 @@ export function RunLog({
   action,
   events,
   messages,
+  notice,
   children,
 }: {
   events: RunEvent[];
@@ -393,6 +394,7 @@ export function RunLog({
   selectedNode?: GraphNode;
   graphSessions?: Map<string, string>;
   action?: ReactNode;
+  notice?: ReactNode;
   children?: ReactNode;
 }): JSX.Element {
   const log = useRef<HTMLDivElement>(null);
@@ -403,10 +405,11 @@ export function RunLog({
   const groups = useMemo(() => graphSessions && groupLog(rows, events, graphSessions), [rows, events, graphSessions]);
   const visibleRows = selectedNode ? (groups?.get(selectedNode.id) ?? []) : rows;
   const title = selectedNode ? labels.log + ' · ' + selectedNode.id : labels.log;
+  const hasNotice = !!notice;
   const follow = !graph || !!selectedNode;
   useLayoutEffect(() => {
     if (follow && log.current && following.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [visibleRows.length, follow]);
+  }, [visibleRows.length, follow, hasNotice]);
 
   return (
     <section className="run-log-panel">
@@ -455,6 +458,7 @@ export function RunLog({
         ) : (
           <p className="run-log-empty">{selectedNode ? labels.noNodeLogs : labels.waiting}</p>
         )}
+        {notice}
       </div>
       {children}
     </section>

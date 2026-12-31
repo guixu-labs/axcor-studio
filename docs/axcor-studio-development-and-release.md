@@ -37,7 +37,7 @@ npm test
 npm run test:e2e
 ```
 
-CI 在 Electron E2E 前运行 `bash scripts/prepare-runtime.sh --service-tests`。本地执行同一命令后，完整 E2E 会自动包含[真实 Controller 联调](../README.md#真实-controller-联调)和[真实 Insight 联调](../README.md#真实-insight-联调)。前者用真实 Graph 插件执行本地 Bash 工作流，验证复用、冲突重试和退出回收。后者验证跨端口复用、崩溃恢复和退出回收。两组分别使用另一个服务的本地夹具，均无需模型凭据。
+CI 在 Electron E2E 前运行 `bash scripts/prepare-runtime.sh --service-tests`。本地执行同一命令后，完整 E2E 会自动包含[真实 Controller 联调](../README.md#真实-controller-联调)和[真实 Insight 联调](../README.md#真实-insight-联调)。前者用真实 Graph 插件执行本地 Bash 工作流，用模拟 Claude CLI 验证 Agent Traceback 插件的会话回滚，并验证复用、冲突重试和退出回收。后者验证跨端口复用、崩溃恢复和退出回收。两组分别使用另一个服务的本地夹具，均无需模型凭据。
 
 依赖中固定了 `@electron/rebuild` 版本，避免旧版本引入托管在 GitHub 上的 `@electron/node-gyp` 源码依赖。
 
@@ -52,11 +52,11 @@ CI 在 Electron E2E 前运行 `bash scripts/prepare-runtime.sh --service-tests`�
 
 [Forge 配置](../forge.config.ts)启用了 macOS ZIP、Windows Squirrel 和 ZIP，以及 Linux DEB、RPM 和 ZIP。平台配置表示可生成的目标格式，实际分发前需要在目标系统上验证启动。Windows 构建必须在 Windows runner 上执行，不能把 macOS 生成的包当作 Windows 验证结果。
 
-Windows 使用 `services.zip` 解包内置服务，macOS 使用 `services.tar.gz`。若构建目录没有对应服务包，应用会跳过内置服务解包并按 PATH 查找 `workflow-controller` 和 `context-insight`，适合先验证界面和远程工作区。要发布可离线运行的 Windows 包，必须在 Windows runner 上先准备 Windows 版本的 Node.js、Python、Controller、Graph 和 Context Insight，再将它们打入 `.runtime/services.zip`。
+Windows 使用 `services.zip` 解包内置服务，macOS 使用 `services.tar.gz`。若构建目录没有对应服务包，应用会跳过内置服务解包并按 PATH 查找 `workflow-controller` 和 `context-insight`，适合先验证界面和远程工作区。要发布可离线运行的 Windows 包，必须在 Windows runner 上先准备 Windows 版本的 Node.js、Python、Controller、Graph、Breather、Agent Traceback 和 Context Insight，再将它们打入 `.runtime/services.zip`。
 
 Windows 打包钩子会调用 `scripts/bundle-runtime.ps1`。该脚本要求 `.runtime/services-root/` 已包含 `bin/`、Python 运行时和 Context Insight 文件，并生成 `services.zip` 及 `services.sha256`。服务目录中的 Windows launcher 应使用 `.exe` 或 `.cmd` 文件名。
 
-macOS arm64 打包前先执行 `bash scripts/prepare-runtime.sh`。Forge 在同架构主机上运行 `scripts/bundle-runtime.sh`，把预构建的 Insight、当前 Node.js 和独立 Python 3.12 及服务依赖打入资源目录。请使用可独立运行的 Node.js 发行版和干净的构建环境。验证脚本会在临时目录解包并核对三项版本和 Graph 插件加载。
+macOS arm64 打包前先执行 `bash scripts/prepare-runtime.sh`。Forge 在同架构主机上运行 `scripts/bundle-runtime.sh`，把预构建的 Insight、当前 Node.js 和独立 Python 3.12 及服务依赖打入资源目录。请使用可独立运行的 Node.js 发行版和干净的构建环境。验证脚本会在临时目录解包并核对服务版本及 Graph、Breather、Agent Traceback 三个插件的版本和加载情况。
 
 修改 Forge 或 Vite 打包配置后，依次运行 `npm run package` 和 `npm run verify:package`。
 
@@ -76,7 +76,7 @@ macOS arm64 打包前先执行 `bash scripts/prepare-runtime.sh`。Forge 在同�
 | [Tag Release](../.github/workflows/tag-release.yml) | 更新 `main` 且改动 `package.json` 时，对比本次推送前后的版本。版本变化时在推送后的提交创建 `vX.Y.Z` 标签，并显式在该标签上触发 CD。 |
 | [CD](../.github/workflows/cd.yml)                   | 由 Tag Release 调用或手动运行。先复用 CI，再在 macOS 26 上构建 arm64 ZIP，检查 ASAR 内容，并解压 ZIP 验证签名和启动。               |
 
-发布时运行 `npm version <版本> --no-git-tag-version`，将 `package.json` 和 `package-lock.json` 一起提交并合入 `main`。CD 在打包前运行 `bash scripts/prepare-runtime.sh`，实际安装 Context Insight、Workflow Controller Kernel 和 Graph 插件并核对版本。脚本失败或版本不符会阻止打包和发布。
+发布时运行 `npm version <版本> --no-git-tag-version`，将 `package.json` 和 `package-lock.json` 一起提交并合入 `main`。CD 在打包前运行 `bash scripts/prepare-runtime.sh`，实际安装 Context Insight、Workflow Controller Kernel、Graph、Breather 和 Agent Traceback 插件并核对版本。脚本失败或版本不符会阻止打包和发布。
 
 运行环境依赖统一声明在 `package.json` 的 `runtimeDependencies`。升级 Axcor 时，在这里更新发布标签和组件版本。准备脚本根据这份声明从 GitHub Release 下载 wheel，发布时复用同一脚本校验版本。
 

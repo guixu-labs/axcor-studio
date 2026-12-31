@@ -23,7 +23,11 @@ export interface Run {
   maxIterations?: number;
   elapsedSeconds?: number;
   contextWindow?: number;
+  sessionRole?: string;
+  handoffDocument?: string;
+  sessionDirectory?: string;
   graphRun?: boolean;
+  traceback?: { origin: string; checkpoint: string; directory: string };
   memberCount?: number;
   runningCount?: number;
   workflowVersion?: WorkflowVersion;

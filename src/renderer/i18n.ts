@@ -417,6 +417,38 @@ export interface Messages {
     fileChange: { added: string; modified: string; deleted: string };
     omitted: { binary: string; limit: string };
   };
+  traceback: {
+    title: string;
+    configure: string;
+    loading: string;
+    refresh: string;
+    enabled: string;
+    disabled: string;
+    enable: string;
+    disable: string;
+    scope: string;
+    missing: string;
+    empty: string;
+    checkpoint: string;
+    complete: string;
+    dispatch: string;
+    unavailable: string;
+    unfinished: string;
+    unsupported: string;
+    opencode: string;
+    noTranscript: string;
+    preview: string;
+    parent: string;
+    emptyFolder: string;
+    choose: string;
+    tooLarge: string;
+    emptyFile: string;
+    warning: string;
+    pending: string;
+    confirm: string;
+    origin: string;
+    directory: string;
+  };
   runDetail: {
     hideOverview: string;
     fit: string;
@@ -487,7 +519,18 @@ export interface Messages {
       title: string;
       refresh: string;
       previous: string;
+      agent: string;
       next: string;
+      current: string;
+      plugins: string;
+      settings: string;
+      disabled: string;
+      complete: string;
+      received: string;
+      document: string;
+      history: string;
+      threshold: string;
+      loading: string;
       missing: string;
       scope: string;
       idle: string;
@@ -680,6 +723,38 @@ export const messages: Record<LocaleId, Messages> = {
         limit: '超出 diff 大小限制。',
       },
     },
+    traceback: {
+      title: '会话回滚',
+      configure: '配置会话回滚',
+      loading: '正在加载…',
+      refresh: '刷新',
+      enabled: '已启用',
+      disabled: '未启用',
+      enable: '启用插件',
+      disable: '禁用插件',
+      scope: '影响当前 Controller 的所有会话。启用后会保存文件快照，无法补录历史检查点。',
+      missing: '当前 Controller 未安装 Agent Traceback 或不支持插件管理。',
+      empty: '暂无检查点。启用后，一级子 Agent 启动或会话正常完成时会创建检查点。',
+      checkpoint: '检查点',
+      complete: '会话完成',
+      dispatch: '子 Agent 启动前',
+      unavailable: '此检查点没有可用的文件快照',
+      unfinished: '请等待会话结束后再回滚。运行中或已暂停的会话只能预览。',
+      unsupported: '仅支持 Claude CLI 和 OpenCode 会话回滚。',
+      opencode: 'OpenCode 需要兼容的会话库。插件 0.1.0 可恢复 1.4.7 的记录，无法恢复 2.2.5 的新格式。',
+      noTranscript: '缺少原生会话 ID，无法恢复对话。',
+      preview: '文件快照',
+      parent: '上级目录',
+      emptyFolder: '没有可预览的文件',
+      choose: '选择文件预览内容',
+      tooLarge: '文件过大，无法预览',
+      emptyFile: '空文件',
+      warning: '在临时目录恢复文件和对话，不覆盖原工作区。新会话会继续执行，可能访问外部资源并产生模型费用。',
+      pending: '正在处理…',
+      confirm: '确认回滚并启动新会话',
+      origin: '回滚来源',
+      directory: '临时目录',
+    },
     runDetail: {
       hideOverview: '收起概览',
       fit: '适应画布',
@@ -753,8 +828,19 @@ export const messages: Record<LocaleId, Messages> = {
       handoff: {
         title: '会话交接',
         refresh: '刷新交接状态',
-        previous: '前序',
-        next: '后续',
+        previous: '原会话',
+        agent: '交接会话',
+        next: '后续会话',
+        current: '当前',
+        plugins: '插件管理',
+        settings: '管理 Breather',
+        disabled: '未启用',
+        complete: '已交接',
+        received: '已接手',
+        document: '查看交接文档',
+        history: '交接记录',
+        threshold: '自动交接阈值',
+        loading: '正在读取交接状态',
         missing: '请在 Controller 环境安装 Breather 插件。',
         scope: '插件开关影响此 Controller 的所有会话。启用后，超出上下文阈值可自动交接。',
         idle: '已启用，暂无交接',
@@ -1277,6 +1363,39 @@ export const messages: Record<LocaleId, Messages> = {
         limit: 'Diff size limit exceeded.',
       },
     },
+    traceback: {
+      title: 'Session rollback',
+      configure: 'Configure rollback',
+      loading: 'Loading…',
+      refresh: 'Refresh',
+      enabled: 'Enabled',
+      disabled: 'Disabled',
+      enable: 'Enable plugin',
+      disable: 'Disable plugin',
+      scope: 'Affects all sessions on this Controller. Only future checkpoints are saved to disk.',
+      missing: 'This Controller lacks Agent Traceback or plugin management.',
+      empty: 'No checkpoints yet. They are saved at first-level subagent launch and normal session completion.',
+      checkpoint: 'Checkpoint',
+      complete: 'Session complete',
+      dispatch: 'Before dispatch',
+      unavailable: 'Snapshot unavailable',
+      unfinished: 'Wait for the session to finish. Running and paused sessions are preview only.',
+      unsupported: 'Only Claude CLI and OpenCode sessions support rollback.',
+      opencode: 'Plugin 0.1.0 can restore OpenCode 1.4.7 sessions. The new 2.2.5 format is unsupported.',
+      noTranscript: 'A native session ID is required to restore the conversation.',
+      preview: 'File snapshot',
+      parent: 'Parent folder',
+      emptyFolder: 'No files to preview',
+      choose: 'Select a file to preview',
+      tooLarge: 'File too large to preview',
+      emptyFile: 'Empty file',
+      warning:
+        'Restores files and chat in a temporary folder. The new session can use external resources and incur costs.',
+      pending: 'Working…',
+      confirm: 'Roll back and start a new session',
+      origin: 'Original session',
+      directory: 'Temporary folder',
+    },
     runDetail: {
       hideOverview: 'Hide overview',
       fit: 'Fit graph',
@@ -1350,8 +1469,19 @@ export const messages: Record<LocaleId, Messages> = {
       handoff: {
         title: 'Session handoff',
         refresh: 'Refresh handoff status',
-        previous: 'Previous',
-        next: 'Next',
+        previous: 'Original session',
+        agent: 'Handoff session',
+        next: 'Follow-up session',
+        current: 'Current',
+        plugins: 'Plugins',
+        settings: 'Manage Breather',
+        disabled: 'Disabled',
+        complete: 'Handed off',
+        received: 'Resumed',
+        document: 'View handoff document',
+        history: 'Session history',
+        threshold: 'Auto handoff threshold',
+        loading: 'Loading handoff status',
         missing: 'Install Breather on the Controller.',
         scope: 'Applies to all Controller sessions. Handoff can start automatically above the threshold.',
         idle: 'Enabled, no pending handoff',
