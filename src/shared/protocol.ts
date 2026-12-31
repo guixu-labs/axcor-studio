@@ -24,6 +24,7 @@ export interface Run {
   elapsedSeconds?: number;
   contextWindow?: number;
   graphRun?: boolean;
+  traceback?: { origin: string; checkpoint: string; directory: string };
   memberCount?: number;
   runningCount?: number;
   workflowVersion?: WorkflowVersion;

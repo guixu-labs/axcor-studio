@@ -12,7 +12,8 @@
       "release": "v1.2.1",
       "workflow-controller-kernel": "1.2.1",
       "workflow-controller-plugin-graph": "0.1.0",
-      "workflow-controller-plugin-breather": "0.1.0"
+      "workflow-controller-plugin-breather": "0.1.0",
+      "workflow-controller-plugin-agent-traceback": "0.1.0"
     }
   },
   "overrides": {

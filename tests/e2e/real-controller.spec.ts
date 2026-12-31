@@ -25,7 +25,7 @@ async function reserve(port = 0) {
   };
 }
 
-async function launch(home: string, name: string, port: number, hook: number) {
+async function launch(home: string, name: string, port: number, hook: number, env: NodeJS.ProcessEnv = {}) {
   const profile = path.join(home, name);
   const workspace = path.join(home, 'workspace');
   await mkdir(workspace, { recursive: true });
@@ -45,6 +45,7 @@ async function launch(home: string, name: string, port: number, hook: number) {
       AXCOR_STUDIO_CONTROLLER_PORT: String(port),
       AXCOR_STUDIO_CONTROLLER_HOOK_PORT: String(hook),
       PATH: [bin, process.env.PATH].join(path.delimiter),
+      ...env,
     },
   });
 }
@@ -105,6 +106,13 @@ test('real Controller loads Graph, survives reuse and releases both ports when t
       }),
     );
     expect(plugins.plugins).toContainEqual(expect.objectContaining({ name: 'breather', enabled: false }));
+    expect(plugins.plugins).toContainEqual(
+      expect.objectContaining({
+        name: 'agent_traceback',
+        enabled: false,
+        version: pkg.runtimeDependencies.axcor['workflow-controller-plugin-agent-traceback'],
+      }),
+    );
     await page.evaluate(() => window.executionBackend.changeHandoff('probe', 'enable'));
     const state = await fetch(`http://${host}:${api}/api/breather/state?session_id=probe`);
     expect(state.ok).toBe(true);
@@ -379,5 +387,123 @@ test('real Controller rolls back running and integrated Graph nodes', async () =
     await page.evaluate(id => window.executionBackend.stopRun(id), run.id);
   } finally {
     await owner.close();
+  }
+});
+
+test('Agent Traceback previews a snapshot and resumes a new native session in a separate directory', async () => {
+  const home = test.info().outputPath('home');
+  const workspace = path.join(home, 'workspace');
+  await mkdir(path.join(home, 'bin'), { recursive: true });
+  await writeFile(path.join(home, 'bin', 'claude'), await readFile('tests/fixtures/traceback-claude.py'), {
+    mode: 0o700,
+  });
+  const { api, hook } = await freePorts();
+  const url = `http://${host}:${api}/api`;
+  await mkdir(workspace);
+  await copyFile(
+    'examples/session-rollback/workflow-controller.yaml',
+    path.join(workspace, 'workflow-controller.yaml'),
+  );
+  await writeFile(path.join(workspace, 'marker.txt'), 'at-checkpoint');
+  // Controller also probes the provider's HTTP reviewer when validating a CLI model.
+  const provider = createServer((_, response) => {
+    response.setHeader('content-type', 'application/json');
+    response.end(
+      JSON.stringify({
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'text', text: 'OK' }],
+        stop_reason: 'end_turn',
+      }),
+    );
+  });
+  await new Promise<void>(resolve => provider.listen(0, host, resolve));
+  const base_url = 'http://' + host + ':' + (provider.address() as AddressInfo).port;
+  await mkdir(path.join(home, 'settings'));
+  await writeFile(
+    path.join(home, 'settings', 'settings.conf'),
+    JSON.stringify({
+      api_keys: [{ runtime: 'claude_cli', key: 'fixture', model: 'fixture-model', base_url }],
+    }),
+  );
+  const app = await launch(home, 'owner', api, hook, {
+    PATH: [path.join(home, 'bin'), bin, '/usr/bin', '/bin'].join(path.delimiter),
+    TMPDIR: home,
+  });
+  try {
+    const page = await workbenchPage(app);
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    await button('运行配置').click();
+    await page.getByRole('tab', { name: '会话', exact: true }).click();
+    await expect(page.getByLabel('Agent 运行时')).toHaveValue('claude_cli');
+    await expect(page.getByLabel('提示词', { exact: true })).toHaveValue(/marker.txt/);
+    await page.getByLabel('模型', { exact: true }).selectOption('fixture-model');
+    await page.getByRole('radio', { name: '当前工作区调试' }).check();
+    await page.screenshot({ path: test.info().outputPath('traceback-config.png'), scale: 'css' });
+    await button('配置会话回滚').click();
+    const dialog = page.getByRole('dialog', { name: /会话回滚/ });
+    await expect(dialog).toContainText('当前 Controller 的所有会话');
+    await dialog.getByRole('button', { name: '启用插件' }).click();
+    await expect(dialog).toContainText('已启用');
+    await dialog.getByRole('button', { name: '关闭' }).click();
+
+    await confirmRun(page);
+    await expect(button('会话回滚')).toBeVisible();
+    const [{ id }] = await page.evaluate(() => window.executionBackend.listRuns());
+    const checkpoints = async () =>
+      (await (await fetch(url + '/sessions/' + id + '/checkpoints')).json()).checkpoints;
+    const dispatch = expect.objectContaining({ trigger: 'subagent_start', status: 'ok' });
+    await expect.poll(checkpoints, { timeout: 15000 }).toEqual([dispatch]);
+    await button('会话回滚').click();
+    await expect(dialog).toContainText('只能预览');
+    await expect(dialog.getByRole('button', { name: '确认回滚并启动新会话' })).toBeDisabled();
+    await writeFile(path.join(home, 'finish'), '');
+    await expect
+      .poll(checkpoints, { timeout: 15000 })
+      .toEqual([dispatch, expect.objectContaining({ trigger: 'session_complete', status: 'ok' })]);
+    const original = path.join(workspace, 'notes', '计划 #1.txt');
+    await writeFile(original, 'later local edits');
+    await writeFile(path.join(workspace, 'marker.txt'), 'later-edit');
+    await dialog.getByRole('button', { name: '刷新' }).click();
+    const select = dialog.getByRole('combobox');
+    await expect(select.locator('option:checked')).toContainText('会话完成');
+    const preview = async (contents: string) => {
+      await dialog.getByRole('button', { name: 'notes', exact: true }).click();
+      await dialog.getByRole('button', { name: '计划 #1.txt' }).click();
+      await expect(dialog.locator('pre')).toHaveText(contents);
+    };
+    await preview('after dispatch');
+    const [first] = await checkpoints();
+    await select.selectOption(first.checkpoint_id);
+    await preview('before dispatch');
+    await dialog.screenshot({ path: test.info().outputPath('session-traceback.png'), scale: 'css' });
+    await dialog.getByRole('button', { name: '确认回滚并启动新会话' }).click();
+    const origin = page.locator('.run-detail:visible .traceback-origin');
+    await expect(origin).toContainText(id, { timeout: 15_000 });
+    const runs = await page.evaluate(() => window.executionBackend.listRuns());
+    expect(runs).toHaveLength(2);
+    const fork = runs.find(run => run.id !== id)!;
+    expect(fork.traceback).toMatchObject({ origin: id, checkpoint: first.checkpoint_id });
+    const directory = fork.traceback!.directory;
+    expect(directory).not.toBe(workspace);
+    await expect(origin).toContainText(directory);
+    await expect
+      .poll(async () => readFile(path.join(directory, 'resumed.txt'), 'utf8').catch(() => ''))
+      .toBe('before dispatch');
+    expect(await readFile(original, 'utf8')).toBe('later local edits');
+    expect(existsSync(path.join(workspace, 'resumed.txt'))).toBe(false);
+    expect(await readFile(path.join(workspace, 'marker.txt'), 'utf8')).toBe('later-edit');
+    expect(await readFile(path.join(directory, 'marker.txt'), 'utf8')).toBe('at-checkpoint');
+    await expect(page.locator('.run-detail:visible .session-answer')).toContainText('resumed from snapshot');
+    await page.screenshot({ path: test.info().outputPath('traceback-result.png'), scale: 'css' });
+    await origin.getByRole('button', { name: id }).click();
+    await expect(page.locator('.run-detail:visible .run-overview-stats').first()).toContainText(id);
+    await button('会话回滚').click();
+    await dialog.getByRole('button', { name: '禁用插件' }).click();
+    await expect(dialog).toContainText('未启用');
+    await expect(dialog.getByRole('combobox')).toHaveCount(0);
+  } finally {
+    provider.close();
+    await app.close();
   }
 });

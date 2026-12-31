@@ -139,6 +139,11 @@ export function isSessionRun(runId: string): boolean {
   return sessionRunIds.has(runId);
 }
 
+export function rememberSession(id: string, runtime?: string): void {
+  sessionRunIds.add(id);
+  if (runtime) sessionRuntimes.set(id, runtime);
+}
+
 function workflowBody(input: CreateRunInput) {
   if (!input.workspacePath) {
     throw new ExecutionBackendApiError(422, '运行工作流需要先选择工作区');
@@ -244,8 +249,7 @@ export async function startSessionRun(input: CreateRunInput, onAccepted?: (id: s
   if (!started.session_id) throw new ExecutionBackendApiError(422, started.error ?? 'Missing session ID.');
   onAccepted?.(started.session_id);
   context.throwIfAborted();
-  sessionRunIds.add(started.session_id);
-  if (input.sessionRuntime) sessionRuntimes.set(started.session_id, input.sessionRuntime);
+  rememberSession(started.session_id, input.sessionRuntime);
   return getRun(started.session_id).catch(() => {
     throw new ExecutionBackendApiError(0, 'Session was submitted, but its details could not be loaded.');
   });
@@ -518,12 +522,28 @@ export async function testProviderKey(
   );
 }
 
-async function breatherEnabled() {
+type ControllerPlugin = 'breather' | 'agent_traceback';
+
+export async function pluginEnabled(name: ControllerPlugin) {
   const { plugins } = await backendRequest<{ plugins: { name: string; enabled: boolean }[] }>(
     'GET',
     '/api/v1/plugins',
   );
-  return plugins.find(plugin => plugin.name === 'breather')?.enabled;
+  const state = plugins.find(plugin => plugin.name === name)?.enabled;
+  return typeof state === 'boolean' ? state : undefined;
+}
+
+export async function setPluginEnabled(name: ControllerPlugin, desired: boolean) {
+  const context = requests.signal;
+  const enabled = await pluginEnabled(name);
+  context.throwIfAborted();
+  if (typeof enabled !== 'boolean') throw new Error(name + ' plugin not found');
+  if (enabled === desired) return;
+  const result = await backendRequest<{ enabled?: boolean; error?: string }>(
+    'POST',
+    '/api/v1/plugins/' + name + '/toggle',
+  );
+  if (result.enabled !== desired) throw new Error(result.error || name + ' toggle failed');
 }
 
 async function handoffPhase(id: string): Promise<HandoffInfo['phase']> {
@@ -540,7 +560,7 @@ async function handoffPhase(id: string): Promise<HandoffInfo['phase']> {
 export async function getHandoff(id: string): Promise<HandoffInfo> {
   const context = requests.signal;
   const [enabled, chain, session] = await Promise.all([
-    breatherEnabled(),
+    pluginEnabled('breather'),
     backendRequest<{
       predecessors: { from_session_id: string }[];
       successors: { to_session_id: string }[];
@@ -562,16 +582,7 @@ export async function getHandoff(id: string): Promise<HandoffInfo> {
 export async function changeHandoff(id: string, action: HandoffAction): Promise<void> {
   const context = requests.signal;
   if (action === 'enable' || action === 'disable') {
-    const enabled = await breatherEnabled();
-    context.throwIfAborted();
-    if (enabled === undefined) throw new Error('Breather plugin not found');
-    if (enabled === (action === 'enable')) return;
-    const result = await backendRequest<{ enabled?: boolean; error?: string }>(
-      'POST',
-      '/api/v1/plugins/breather/toggle',
-    );
-    if (result.enabled !== !enabled) throw new Error(result.error || 'Breather toggle failed');
-    return;
+    return setPluginEnabled('breather', action === 'enable');
   }
   // Breather can fall back to the first worker when an unknown ID is supplied.
   const session = await getSessionRunDetails(id);
