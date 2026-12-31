@@ -18,8 +18,9 @@ import { agentContext } from './agentContext';
 import './agentSidebar.css';
 import { AgentMarkdown } from './AgentMarkdown';
 import { CollaborationPanel, taskError } from './CollaborationPanel';
-import { ChatApproval, ChatDecision, ChatTask } from './CollaborationChat';
+import { ChatApproval, ChatDecision, ChatTask, LocalDraft } from './CollaborationChat';
 import { useCollaborationChat } from './useCollaborationChat';
+import type { LocalDraftContent } from '../../shared/collaborationDrafts';
 import type { CollaborationTask } from '../../shared/collaboration';
 import type { CollaborationProposal } from '../../shared/collaborationChat';
 import type { InboxState } from './CollaborationInbox';
@@ -80,6 +81,7 @@ type Preview = PatchReview | RelatedPatchReview;
 export type Line =
   | Exclude<AgentEvent, StartReview | Preview | FileReview | OptimizationEvent | CollaborationProposal>
   | { type: 'collaboration'; task: CollaborationTask }
+  | ({ type: 'local-draft' } & LocalDraftContent)
   | { type: 'notice'; text: string }
   | (OptimizationEvent & { promoted?: boolean })
   | { type: 'user'; text: string }
@@ -669,6 +671,10 @@ export function AgentSidebar({
             </div>
           )}
         {chat.lines.map((line, index) => {
+          if (line.type === 'local-draft')
+            return (
+              <LocalDraft key={index + line.source + line.title} draft={line} english={english} report={report} />
+            );
           if (line.type === 'notice') return <p key={index}>{line.text}</p>;
           if (line.type === 'collaboration')
             return (
