@@ -1,5 +1,6 @@
 import { ArrowUp, Pause, Play, Stop, TerminalWindow } from '@phosphor-icons/react';
 import { SessionHandoff } from './SessionHandoff';
+import { SessionTraceback } from './SessionTraceback';
 import { RuntimeIcon } from './RuntimeIcon';
 import { ScoreExplanation } from './ExperimentScore';
 import type { LocalExperiment } from '../../shared/runEvidence';
@@ -286,6 +287,7 @@ export function RunDetail({
   const [reply, setReply] = useState('');
   const [sessionActionPending, setSessionActionPending] = useState(false);
   const isSession = run.runtimeId === 'session';
+  const traceback = run.traceback;
   const [sessionRuntime, setSessionRuntime] = useState<string>();
   useEffect(() => {
     if (!isSession || offline) return;
@@ -529,6 +531,9 @@ export function RunDetail({
         <section className="run-overview" hidden={hasGraph && !overview}>
           <header className="run-pane-heading">
             <h2>{isSession ? labels.sessionOverview : labels.overview}</h2>
+            {isSession && !offline && active && (
+              <SessionTraceback key={run.id} messages={messages} session={{ id: run.id, onOpen: onOpenSession }} />
+            )}
             {hasGraph && (
               <button
                 type="button"
@@ -653,6 +658,25 @@ export function RunDetail({
                     )}
                   </dl>
                 )}
+              </section>
+            )}
+            {isSession && traceback && (
+              <section className="session-record traceback-origin">
+                <h3>{messages.traceback.origin}</h3>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={offline}
+                  onClick={() => onOpenSession(traceback.origin)}
+                >
+                  {traceback.origin}
+                </button>
+                <span>
+                  {messages.traceback.checkpoint} · {traceback.checkpoint}
+                </span>
+                <span>
+                  {messages.traceback.directory} · {traceback.directory}
+                </span>
               </section>
             )}
             {isSession && !offline && (

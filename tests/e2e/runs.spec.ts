@@ -77,7 +77,44 @@ function startFixtureBackend(): Promise<{ url: string; close: () => void }> {
       );
       return;
     }
-    if (req.url === '/api/v1/plugins') return res.end(JSON.stringify({ plugins: [{ name: 'breather', enabled }] }));
+    if (req.url === '/api/v1/plugins') {
+      return res.end(
+        JSON.stringify({
+          plugins: [
+            { name: 'breather', enabled },
+            { name: 'agent_traceback', enabled: true },
+          ],
+        }),
+      );
+    }
+    const session = '/api/sessions/session-a';
+    if (req.url === session + '/traceback/runtime') return res.end(JSON.stringify({ runtime: 'opencode' }));
+    if (req.url === session + '/checkpoints') {
+      const checkpoint = {
+        session_id: sessionRecord.id,
+        trigger: 'session_complete',
+        status: 'ok',
+        checkpoint_id: 'final',
+        git_ref: 'abc',
+        iteration: 2,
+        created_at: sessionRecord.created_at_iso,
+      };
+      return res.end(
+        JSON.stringify({
+          checkpoints: [{ ...checkpoint, checkpoint_id: 'skipped', status: 'error', git_ref: null }, checkpoint],
+        }),
+      );
+    }
+    if (req.url === session + '/checkpoints/final/files') {
+      return res.end(JSON.stringify({ entries: [{ name: 'large.log', path: 'large.log', is_dir: false }] }));
+    }
+    if (req.url === session + '/checkpoints/final/file?path=large.log') {
+      return res.end(JSON.stringify({ path: 'large.log', content: '', truncated: true }));
+    }
+    if (req.method === 'POST' && req.url === session + '/traceback') {
+      const error = 'OpenCode transcript not found in ' + '/long-directory-name'.repeat(25) + '/opencode.db';
+      return res.end(JSON.stringify({ ok: false, error }));
+    }
     if (req.method === 'POST' && req.url === '/api/v1/plugins/breather/toggle') {
       enabled = !enabled;
       return res.end(JSON.stringify({ enabled }));
@@ -156,7 +193,7 @@ function startFixtureBackend(): Promise<{ url: string; close: () => void }> {
       return;
     }
     if (req.method === 'GET' && req.url === '/api/v1/sessions/session-a') {
-      res.end(JSON.stringify(sessionRecord));
+      res.end(JSON.stringify({ ...sessionRecord, native_session_id: 'ses_fixture' }));
       return;
     }
     if (req.method === 'GET' && req.url?.startsWith('/api/v1/events?session_id=session-a')) {
@@ -658,6 +695,33 @@ test.describe('execution runs', () => {
     const track = await context.locator('.run-context-bar').evaluate(node => getComputedStyle(node).backgroundColor);
     expect(track).not.toBe('rgb(255, 255, 255)');
     await expect(context.locator('.run-context-free')).toHaveCSS('background-color', track);
+  });
+
+  test('Agent Traceback handles unavailable checkpoints and recovers after a replay error', async () => {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 640));
+    await window.getByRole('option', { name: /会话日志示例/ }).click();
+    await window.getByRole('button', { name: '会话回滚' }).click();
+    const panel = window.getByRole('dialog', { name: '会话回滚' });
+    const submit = panel.getByRole('button', { name: '确认回滚并启动新会话' });
+    await panel.getByRole('combobox').selectOption('skipped');
+    await expect(panel).toContainText('没有可用的文件快照');
+    await expect(submit).toBeDisabled();
+    await panel.getByRole('combobox').selectOption('final');
+    await panel.getByRole('button', { name: 'large.log' }).click();
+    await expect(panel.locator('pre')).toHaveText('文件过大，无法预览');
+    await expect(panel).toContainText('OpenCode');
+    expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await submit.click();
+    const error = window.getByRole('dialog', { name: '操作失败' });
+    await expect(error).toHaveAccessibleDescription(/OpenCode transcript not found.*opencode.db/);
+    await error.getByRole('button', { name: '关闭' }).click();
+    await expect(submit).toBeEnabled();
+    await panel.getByRole('button', { name: '关闭' }).click();
+    await expect(panel).toBeHidden();
+    await window.getByRole('button', { name: '会话回滚' }).click();
+    await expect(panel.getByRole('combobox')).toHaveValue('final');
+    await window.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
   });
 
   test('enables handoff, reports threshold rejection, forces and cancels, then opens the predecessor', async () => {

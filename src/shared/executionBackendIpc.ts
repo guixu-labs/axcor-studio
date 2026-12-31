@@ -10,6 +10,37 @@ import type {
 import type { LocalExperiment, RunEvidence } from './runEvidence';
 import type { CreateRunInput, ReviewerThinkingMode, Run, RunEvent } from './protocol';
 
+export interface SessionCheckpoint {
+  checkpoint_id: string;
+  session_id: string;
+  git_ref: string | null;
+  trigger: string;
+  iteration: number;
+  agent_type: string;
+  created_at: string;
+  status: string;
+}
+
+export type CheckpointRef = Pick<SessionCheckpoint, 'session_id' | 'checkpoint_id' | 'git_ref'>;
+export interface SessionTracebackInfo {
+  enabled?: boolean;
+  checkpoints: SessionCheckpoint[];
+  runtime?: string;
+  blocked?: 'unfinished' | 'unsupported' | 'noTranscript';
+}
+
+export interface CheckpointEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+}
+
+export interface CheckpointFile {
+  path: string;
+  content: string;
+  truncated: boolean;
+}
+
 export type HandoffAction = 'enable' | 'disable' | 'request' | 'force' | 'cancel' | 'cancel-agent';
 export interface HandoffInfo {
   enabled?: boolean;
@@ -156,6 +187,11 @@ export interface ExecutionBackendBridge {
   importToInsight(sessionId: string): Promise<InsightImportResult>;
   insightStatus(): Promise<InsightStatusResult>;
   listProviders(): Promise<ProviderKey[]>;
+  getSessionTraceback(id?: string): Promise<SessionTracebackInfo>;
+  setSessionTracebackEnabled(enabled: boolean): Promise<void>;
+  listCheckpointFiles(ref: CheckpointRef, path: string): Promise<CheckpointEntry[]>;
+  readCheckpointFile(ref: CheckpointRef, path: string): Promise<CheckpointFile>;
+  replaySession(ref: CheckpointRef, runtime: string): Promise<string>;
   getHandoff(id: string): Promise<HandoffInfo>;
   changeHandoff(id: string, action: HandoffAction): Promise<void>;
   getSessionRuntime(id: string): Promise<string | undefined>;

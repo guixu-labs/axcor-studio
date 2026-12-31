@@ -47,6 +47,7 @@
     container-type: inline-size;
   }
   .run-pane-heading {
+    flex-wrap: wrap;
     padding: 22px 20px 8px;
     border: 0;
   }
@@ -332,4 +333,108 @@
   overflow-wrap: anywhere;
   height: auto;
   min-height: 32px;
+}
+
+.workbench-dialog.traceback-dialog {
+  width: min(700px, calc(100% - 48px));
+  max-height: 90vh;
+  overflow: auto;
+  font-size: var(--type-body);
+  line-height: 1.6;
+
+  > header,
+  .traceback-setting {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 16px;
+  }
+  .traceback-setting {
+    padding: 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    p {
+      margin: 4px 0 0;
+    }
+    button {
+      flex: none;
+    }
+  }
+  select {
+    width: 100%;
+    margin: 6px 0 12px;
+    padding: 6px;
+    font: inherit;
+    background: var(--surface-0);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: inherit;
+  }
+}
+
+.traceback-preview {
+  display: grid;
+  grid-template-columns: 33% minmax(0, 1fr);
+  grid-template-rows: auto clamp(130px, 27vh, 300px);
+  border: 1px solid var(--border);
+  background: var(--surface-0);
+  border-radius: 8px;
+  overflow: hidden;
+  font-size: var(--type-label);
+
+  header {
+    grid-column: 1 / -1;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+    padding: 6px 10px;
+    overflow-wrap: anywhere;
+  }
+  nav,
+  pre {
+    overflow: auto;
+    padding: 8px;
+    margin: 0;
+  }
+  nav {
+    border-right: 1px solid var(--border);
+  }
+  pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 5px;
+    border-radius: 4px;
+    svg {
+      flex: none;
+    }
+    span {
+      text-overflow: ellipsis;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+    &:hover {
+      background: var(--hover);
+    }
+    &[aria-pressed='true'] {
+      background: var(--sel);
+      color: var(--accent);
+    }
+  }
+}
+
+.traceback-origin {
+  overflow-wrap: anywhere;
+  user-select: text;
+  button {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }

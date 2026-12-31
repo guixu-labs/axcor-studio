@@ -1,0 +1,10 @@
+runtime: claude_cli
+loop:
+  max_iterations: 1
+  evaluator: always_complete
+reviewer:
+  enabled: false
+starting_prompt: |
+  这是会话回滚演练。请只读取当前工作目录中的 marker.txt，原样报告文件内容。
+  如果可以使用 Agent 工具，请先派发一个只读的 Explore 子 Agent 来读取它。
+  不要修改文件，不要访问其他目录或外部服务。完成后结束本轮。

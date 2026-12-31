@@ -25,10 +25,12 @@ wheels="$runtime/wheels/$release"
 kernel=$(node -p 'require("./package.json").runtimeDependencies.axcor["workflow-controller-kernel"]')
 graph=$(node -p 'require("./package.json").runtimeDependencies.axcor["workflow-controller-plugin-graph"]')
 breather=$(node -p 'require("./package.json").runtimeDependencies.axcor["workflow-controller-plugin-breather"]')
+traceback=$(node -p 'require("./package.json").runtimeDependencies.axcor["workflow-controller-plugin-agent-traceback"]')
 uv pip install --python "$stage/python/bin/python3" --target "$stage/python/lib/python3.12/site-packages" \
   "$wheels/workflow_controller_kernel-$kernel-py3-none-any.whl" \
   "$wheels/workflow_controller_plugin_graph-$graph-py3-none-any.whl" \
-  "$wheels/workflow_controller_plugin_breather-$breather-py3-none-any.whl" -r "$insight/smart-agent/requirements.txt"
+  "$wheels/workflow_controller_plugin_breather-$breather-py3-none-any.whl" \
+  "$wheels/workflow_controller_plugin_agent_traceback-$traceback-py3-none-any.whl" -r "$insight/smart-agent/requirements.txt"
 ln -s ../python/bin/python3 "$stage/bin/python3"
 ln -s python3 "$stage/bin/python"
 ln -s ../context-insight/bin/context-insight.mjs "$stage/bin/context-insight"

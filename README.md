@@ -10,7 +10,7 @@ Axcor Studio 是用于编写、运行和观察工作流的桌面工作台。你�
 
 发布包支持 macOS arm64 和 Windows x64。macOS 版本从 Releases 下载 ZIP，解压并打开 `axcor-studio.app`。Windows 版本使用 Squirrel 安装包或 ZIP。Windows CI 会单独运行格式、lint、类型和单元测试，发布前还需要在 Windows runner 上验证安装、启动和本地服务。
 
-发布包已内置 Workflow Controller、Graph、Breather 插件和 Context Insight，以及启动它们所需的 Python 和 Node.js。首次打开本地工作区时，Studio 会按需将服务解压到应用用户数据目录的 `services/` 下，无需联网安装。相同构建会复用已解压的文件。已有健康服务仍优先复用。模型供应商、外部 Agent CLI 和远程主机或容器中的服务仍需单独配置。
+发布包已内置 Workflow Controller、Graph、Breather、Agent Traceback 插件和 Context Insight，以及启动它们所需的 Python 和 Node.js。首次打开本地工作区时，Studio 会按需将服务解压到应用用户数据目录的 `services/` 下，无需联网安装。相同构建会复用已解压的文件。已有健康服务仍优先复用。模型供应商、外部 Agent CLI 和远程主机或容器中的服务仍需单独配置。
 
 ### 准备环境
 
@@ -21,8 +21,8 @@ bash scripts/prepare-runtime.sh
 npm start
 ```
 
-脚本会检查 Electron，将 Context Insight、Workflow Controller、Graph 和 Breather 插件安装到当前工作树的
-`.runtime/`，并首次构建观测页面。`npm start` 使用独立的服务端口和用户数据目录。启动窗口在工作区选择页首次绘制后显示。若启动页在 30 秒内未就绪，应用会提示超时并退出。在启动页选择「打开本地工作区」或「连接远程工作区」。
+脚本会检查 Electron，将 Context Insight、Workflow Controller、Graph、Breather 和 Agent Traceback 插件安装到当前工作树的
+`.runtime/`，并首次构建观测页面。`npm install` 和 `npm start` 都不会安装或更新 Controller 的 Python 插件。已有开发环境升级后请重跑 `bash scripts/prepare-runtime.sh` 再启动。`npm start` 使用独立的服务端口和用户数据目录。启动窗口在工作区选择页首次绘制后显示。若启动页在 30 秒内未就绪，应用会提示超时并退出。在启动页选择「打开本地工作区」或「连接远程工作区」。
 
 工作台就绪后，启动页会自动关闭。即使系统稍后才显示工作台，应用也会继续运行。主动关闭启动页则会退出应用。
 
@@ -34,7 +34,7 @@ npm start
 
 正常退出 Studio 时，应用会等待本次启动的本地 Controller 和 Insight 退出。复用的实例和远程服务会继续运行。启动失败时，可滚动查看和复制多行输出，修复问题后单独重试失败的服务。
 
-脚本通过 HTTP/1.1 从 GitHub Releases 下载 Controller、Graph 和 Breather 的 wheel 文件。每次连接最多等待 30 秒，单次下载最多 5 分钟。遇到超时等临时错误时，每个文件最多尝试 5 次。若仍失败，请检查网络或代理能否访问 `github.com` 和 `release-assets.githubusercontent.com`，再运行 `bash scripts/prepare-runtime.sh`。也可在网络通畅的环境中从报错中的官方地址下载完整文件，按提示放入 `.runtime/wheels/<发布标签>/`。重跑时会复用同一发布版本下的已有文件。脚本会在安装后尝试加载 Graph 和 Breather 的插件入口。加载失败时，脚本会报告插件名并退出，不会写入 `.runtime/ready`。
+脚本通过 HTTP/1.1 从 GitHub Releases 下载 Controller、Graph、Breather 和 Agent Traceback 的 wheel 文件。每次连接最多等待 30 秒，单次下载最多 5 分钟。遇到超时等临时错误时，每个文件最多尝试 5 次。若仍失败，请检查网络或代理能否访问 `github.com` 和 `release-assets.githubusercontent.com`，再运行 `bash scripts/prepare-runtime.sh`。也可在网络通畅的环境中从报错中的官方地址下载完整文件，按提示放入 `.runtime/wheels/<发布标签>/`。重跑时会复用同一发布版本下的已有文件。脚本会在安装后尝试加载 Graph、Breather 和 Agent Traceback 的插件入口。加载失败时，脚本会报告插件名并退出，不会写入 `.runtime/ready`。
 
 在本地工作区同步版本和预览或共享实验时，Studio 使用启动终端的 Git 用户配置和凭据助手。远端需要鉴权时，请先在该终端确认能访问项目远端。
 
@@ -68,6 +68,18 @@ npm start
 没有配置文件时，默认使用 Claude SDK，Reviewer 和 cpx 关闭。请从当前供应商的可用模型中选择模型。Reviewer 的思考模式取决于模型验证结果，选择「启用」后可设置 token 预算。留空的可选参数由 Controller 在启动时解析。
 
 使用 Claude CLI、OpenCode 或 Codex CLI 时，可以在「执行策略 → 通过 cpx 捕获」中选择启用或禁用。启用前需在运行 Workflow Controller 的环境（本机、远端主机或容器）中安装 `cpx`，并确保服务进程能从 `PATH` 找到它。
+
+可用[会话回滚示例](examples/session-rollback/README.md)验证[检查点预览](docs/images/session-traceback.png)和文件恢复。会话回滚由独立的 Agent Traceback 插件提供，和 [Graph 节点回滚](examples/rollback/README.md) 分别启用。
+
+1. 在「运行配置 → 会话 → 配置会话回滚」中点击「启用插件」，再启动 Claude CLI 或 OpenCode 会话。开关默认关闭，影响同一 Controller 的所有会话。复用已有服务、SSH 或 Docker 时，需要在服务所在环境安装对应版本的 `workflow-controller-plugin-agent-traceback`（Controller 1.2.1 对应 0.1.0）。
+2. 在会话详情右侧「运行概览」旁点击「会话回滚」。插件在主 Agent 派发直接子 Agent 前和会话正常完成时保存检查点，快照会占用磁盘，不补录已发生的事件。点击「刷新」查看最新检查点，选择文件即可预览。运行中或暂停时只能预览。
+3. 等原会话自然停下，选中检查点，点击「确认回滚并启动新会话」。Controller 需要原生对话记录，会恢复检查点的文件和对话，在临时目录用原运行时继续执行。新会话的「回滚来源」提供原会话链接、检查点 ID 和临时目录。若提交超时，先查看运行记录，避免重复启动。
+
+运行 Controller 的环境需能从 `PATH` 找到 `git` 和 `tar`。快照可能包含被 `.gitignore` 忽略的本地文件，启用前请检查工作区中的敏感内容。
+
+Agent Traceback 0.1.0 需要可读取的原生会话库。Claude CLI 2.1.337 和 OpenCode 1.4.7 已用本地模拟模型接口验证。OpenCode 2.2.5 的新库使用 `session_v2` 表，当前插件可预览文件快照，但无法从该库恢复对话。建议使用 Claude CLI 进行新演练。
+
+恢复过程不会覆盖原工作区，也不会撤销已经发生的外部操作。续跑可能使用原有凭据、访问共享资源和产生模型费用。请在清理原工作树前完成回滚，及时保留临时目录中需要的产物，避免分享整个目录。
 
 在会话详情右侧展开「会话交接」，点击「启用 Breather」。该开关默认关闭，影响同一 Controller 的所有会话，启用后可按上下文用量自动交接。复用已有服务、SSH 或 Docker 时，请在对应的 Controller 环境安装匹配的 `workflow-controller-plugin-breather`（Controller 1.2.1 对应插件 0.1.0）。
 
@@ -429,7 +441,7 @@ Graph 实验可以先保存再评测，也可以先评测再保存。前者采�
 
 ## 真实 Controller 联调
 
-在 macOS 或 Linux 上安装 Node.js 22.14+、带 venv 的 Python 3、uv 和 curl。以下命令按 `package.json` 锁定的版本准备 Controller、Graph、Insight 和 smart-agent，并单独运行 Controller 测试。已按「准备环境」安装 Controller 和 Graph 时，可以直接运行第二条命令。
+在 macOS 或 Linux 上安装 Node.js 22.14+、带 venv 的 Python 3、uv 和 curl。以下命令按 `package.json` 锁定的版本准备 Controller、Graph、Breather、Agent Traceback、Insight 和 smart-agent，并单独运行 Controller 测试。已按「准备环境」安装 Controller 和上述插件时，可以直接运行第二条命令。
 
 ```bash
 bash scripts/prepare-runtime.sh --service-tests
@@ -437,6 +449,8 @@ npm run test:e2e -- tests/e2e/real-controller.spec.ts
 ```
 
 测试从 Studio 启动页打开独立工作区，通过真实 Graph 插件执行一个 Bash 节点，核对运行状态和输出文件。第二个 Studio 实例复用服务后退出，原实例仍可访问 API 和 Hook。原实例退出后，测试重新绑定两个端口，验证监听已释放。另有三项测试分别制造 API 端口、Hook 端口和同目录实例锁冲突，确认现有服务不受影响，解除冲突后可在启动页重试。
+
+会话回滚测试使用真实 Agent Traceback 插件和本地模拟的 Claude CLI，校验派发前与终态的文件预览、原生对话截断、临时目录续跑及原工作区保留。只运行该用例可在上述测试命令后加 `-g "Agent Traceback"`。
 
 这组测试用本地夹具提供 Insight 接口，无需模型凭据。CI 运行完整 E2E 时会分别执行真实 Controller 和真实 Insight 测试。缺少对应运行环境时，本地会跳过相关测试，CI 会失败。`--service-tests` 不会将工作树标记为已完成桌面运行环境准备。
 
