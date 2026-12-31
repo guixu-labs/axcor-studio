@@ -69,7 +69,7 @@ npm start
 
 使用 Claude CLI、OpenCode 或 Codex CLI 时，可以在「执行策略 → 通过 cpx 捕获」中选择启用或禁用。启用前需在运行 Workflow Controller 的环境（本机、远端主机或容器）中安装 `cpx`，并确保服务进程能从 `PATH` 找到它。
 
-可用[会话回滚示例](examples/session-rollback/README.md)验证检查点和文件恢复。会话回滚由独立的 Agent Traceback 插件提供，和 [Graph 节点回滚](examples/rollback/README.md) 分别启用。
+可用[会话回滚示例](examples/session-rollback/README.md)验证[检查点预览](docs/images/session-traceback.png)和文件恢复。会话回滚由独立的 Agent Traceback 插件提供，和 [Graph 节点回滚](examples/rollback/README.md) 分别启用。
 
 1. 在「运行配置 → 会话 → 配置会话回滚」中点击「启用插件」，再启动 Claude CLI 或 OpenCode 会话。开关默认关闭，影响同一 Controller 的所有会话。复用已有服务、SSH 或 Docker 时，需要在服务所在环境安装对应版本的 `workflow-controller-plugin-agent-traceback`（Controller 1.2.1 对应 0.1.0）。
 2. 在会话详情右侧「运行概览」旁点击「会话回滚」。插件在主 Agent 派发直接子 Agent 前和会话正常完成时保存检查点，快照会占用磁盘，不补录已发生的事件。点击「刷新」查看最新检查点，选择文件即可预览。运行中或暂停时只能预览。
