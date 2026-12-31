@@ -1,3 +1,10 @@
+import {
+  getSessionTraceback,
+  listCheckpointFiles,
+  readCheckpointFile,
+  replaySession,
+  setSessionTracebackEnabled,
+} from './sessionTraceback';
 import { rollbackNodes } from './rollback';
 import { experimentDiff } from '../experimentDiff';
 import { readWorkflowScore, snapshotWorkflowScore } from '../observability/workflowScore';
@@ -39,7 +46,7 @@ import {
   importSessionToInsight,
   injectSessionPrompt,
   listRuns,
-  breatherEnabled,
+  pluginEnabled,
   getHandoff,
   changeHandoff,
   getSessionRuntime,
@@ -471,7 +478,30 @@ export function registerExecutionBackendIpc(
     return { running: await probeInsight(url), port: Number(new URL(url).port) };
   });
   ipcMain.handle('execution:list-providers', () => listProviders());
-  ipcMain.handle('execution:breather', () => breatherEnabled());
+  ipcMain.handle('execution:breather', event => {
+    guard(event);
+    return pluginEnabled('breather');
+  });
+  ipcMain.handle('execution:session-traceback', (event, id?: string) => {
+    guard(event);
+    return getSessionTraceback(id);
+  });
+  ipcMain.handle('execution:set-session-traceback', (event, enabled: boolean) => {
+    guard(event);
+    return setSessionTracebackEnabled(enabled);
+  });
+  ipcMain.handle('execution:checkpoint-files', (event, ref, path) => {
+    guard(event);
+    return listCheckpointFiles(ref, path);
+  });
+  ipcMain.handle('execution:checkpoint-file', (event, ref, path) => {
+    guard(event);
+    return readCheckpointFile(ref, path);
+  });
+  ipcMain.handle('execution:replay-session', (event, ref, runtime) => {
+    guard(event);
+    return replaySession(ref, runtime);
+  });
   ipcMain.handle('execution:handoff', (_event, id: string) => getHandoff(id));
   ipcMain.handle('execution:change-handoff', (_event, id: string, action) => changeHandoff(id, action));
   ipcMain.handle('execution:session-runtime', (_event, id: string) => getSessionRuntime(id));

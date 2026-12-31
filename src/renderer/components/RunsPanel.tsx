@@ -10,6 +10,7 @@ import type {
 import { RUNTIMES } from '../../shared/protocol';
 import { AGENT_RUNTIME_OPTIONS, sessionConfigFile } from '../sessionDefaults';
 import type { Messages } from '../i18n';
+import { SessionTraceback } from './SessionTraceback';
 
 import {
   ArrowLeft,
@@ -489,7 +490,10 @@ export function RunConfiguration({
               </>
             ) : (
               <>
-                <h3>{english ? 'Session task' : '会话任务'}</h3>
+                <div className="cfg-heading">
+                  <h3>{english ? 'Session task' : '会话任务'}</h3>
+                  <SessionTraceback messages={messages} />
+                </div>
                 <p className="cfg-defaults">
                   {english
                     ? 'Values from workflow-controller.yaml can be edited for this session.'

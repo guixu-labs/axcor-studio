@@ -137,6 +137,10 @@ function mapWorkflowVersion(raw: unknown): WorkflowVersion | undefined {
 
 export interface BackendSessionRecord {
   birth_handoff_doc?: string | null;
+  native_session_id?: string | null;
+  plugin_metadata?: {
+    agent_traceback?: { birth_traceback?: { origin_session_id?: string; origin_checkpoint_id?: string } };
+  };
   runtime?: string;
   provider_index?: number | null;
   id: string;
@@ -174,10 +178,14 @@ const SESSION_STATUS_MAP: Record<string, RunStatus> = {
 
 export function mapSession(session: BackendSessionRecord): Run {
   const createdAt = session.created_at_iso || session.created_at || '';
+  const birth = session.plugin_metadata?.agent_traceback?.birth_traceback;
+  const origin = nonemptyString(birth?.origin_session_id);
+  const checkpoint = nonemptyString(birth?.origin_checkpoint_id);
   let status = SESSION_STATUS_MAP[session.state ?? ''] ?? 'queued';
   if (session.state === 'idle') {
     if (session.stop_reason === 'user_pause') status = 'paused';
-    if (session.stop_reason === 'max_iterations') status = 'completed';
+    if (['max_iterations', 'reviewer_complete', 'evaluator_complete'].includes(session.stop_reason ?? ''))
+      status = 'completed';
   }
   return {
     id: session.id,
@@ -186,6 +194,7 @@ export function mapSession(session: BackendSessionRecord): Run {
     createdAt,
     updatedAt: createdAt,
     runtimeId: 'session',
+    ...(origin && checkpoint && { traceback: { origin, checkpoint, directory: session.project_dir ?? '' } }),
     model: session.model || undefined,
     iteration: session.current_iteration,
     maxIterations: session.max_iterations,

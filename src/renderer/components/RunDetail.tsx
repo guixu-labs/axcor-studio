@@ -1,5 +1,6 @@
 import { ArrowUp, Pause, Play, Stop, TerminalWindow } from '@phosphor-icons/react';
 import { SessionHandoff, sessionName, useSessionHandoff } from './SessionHandoff';
+import { SessionTraceback } from './SessionTraceback';
 import { RuntimeIcon } from './RuntimeIcon';
 import { ScoreExplanation } from './ExperimentScore';
 import type { LocalExperiment } from '../../shared/runEvidence';
@@ -299,6 +300,7 @@ export function RunDetail({
   const handoff = useSessionHandoff(run, available && active && !settingsOpen, showHandoff, labels.handoff, runs);
   const title = isSession ? sessionName(run, labels.handoff) || labels.mainAgent : run.workflowId;
   const handoffOpen = available && showHandoff;
+  const traceback = run.traceback;
   const [sessionRuntime, setSessionRuntime] = useState<string>();
   useEffect(() => {
     if (!isSession || offline) return;
@@ -363,7 +365,7 @@ export function RunDetail({
   const barTotal = Math.max(tokens, windowSize ?? 0);
   const free = windowSize ? Math.max(windowSize - tokens, 0) : undefined;
   return (
-    <section className="run-detail run-console" data-session={isSession}>
+    <section className="run-detail run-console" data-session={isSession} data-run-id={run.id}>
       <header className="run-detail-header">
         <div className="run-detail-title">
           <h1 title={title}>{title}</h1>
@@ -570,6 +572,9 @@ export function RunDetail({
             ) : (
               <h2>{isSession ? labels.sessionOverview : labels.overview}</h2>
             )}
+            {isSession && !offline && active && (
+              <SessionTraceback key={run.id} messages={messages} session={{ id: run.id, onOpen: onOpenSession }} />
+            )}
             {hasGraph && (
               <button
                 type="button"
@@ -709,6 +714,25 @@ export function RunDetail({
                     )}
                   </dl>
                 )}
+              </section>
+            )}
+            {isSession && traceback && (
+              <section className="session-record traceback-origin">
+                <h3>{messages.traceback.origin}</h3>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={offline}
+                  onClick={() => onOpenSession(traceback.origin)}
+                >
+                  {traceback.origin}
+                </button>
+                <span>
+                  {messages.traceback.checkpoint} · {traceback.checkpoint}
+                </span>
+                <span>
+                  {messages.traceback.directory} · {traceback.directory}
+                </span>
               </section>
             )}
             {available && (
