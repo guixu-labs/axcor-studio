@@ -196,6 +196,7 @@ export interface ExecutionBackendBridge {
   getHandoff(id: string): Promise<HandoffInfo>;
   changeHandoff(id: string, action: HandoffAction): Promise<void>;
   getSessionRuntime(id: string): Promise<string | undefined>;
+  getSessionPrompt(id: string, createdAt: string, preview: string): Promise<string | undefined>;
   listSessionModels(runtime: string): Promise<SessionModelOption[]>;
   listReviewerModels(): Promise<SessionModelOption[]>;
   saveProviders(keys: ProviderKeyInput[]): Promise<{ ok: boolean; error?: string }>;

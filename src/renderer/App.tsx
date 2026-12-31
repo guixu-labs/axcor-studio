@@ -34,7 +34,7 @@ import { EVIDENCE_DIRTY_WORKSPACE } from '../shared/runEvidence';
 import type { LocalExperiment } from '../shared/runEvidence';
 import './experiment-detail.css';
 import { experimentNotes } from './components/ExperimentNotes';
-import { recipeFor, rememberRun, type Origin } from './workbench/replay';
+import { recipeFor, rememberRun, submittedSessionPrompt, type Origin } from './workbench/replay';
 import { ExperimentComparison, type ComparisonActions } from './components/ExperimentComparison';
 import { ExperimentCatalog, LocalExperimentDetails, type CatalogEntry } from './components/ExperimentCatalog';
 import type { SharedExperiment } from '../shared/sharedExperiment';
@@ -388,6 +388,7 @@ export default function App(): JSX.Element {
   const [openingInsight, setOpeningInsight] = useState(false);
   const appContent = useRef<HTMLDivElement>(null);
   const importedToInsight = useRef(new Set<string>());
+  const [checkedSessions, setCheckedSessions] = useState<Record<string, string>>({});
   const t = messages[locale];
   const displayRuns = useMemo(
     () =>
@@ -716,12 +717,13 @@ export default function App(): JSX.Element {
         .then(async latest => {
           if (!active || version !== refreshVersion || scope !== generation.current) return;
           setRuns(previous => previous.map(item => (item.id === latest.id ? latest : item)));
+          const importKey = JSON.stringify([latest.id, latest.createdAt]);
           if (
             currentWorkspace.current?.kind !== 'ssh' &&
             isTerminalRun(latest) &&
-            !importedToInsight.current.has(latest.id)
+            !importedToInsight.current.has(importKey)
           ) {
-            importedToInsight.current.add(latest.id);
+            importedToInsight.current.add(importKey);
             try {
               if (latest.runtimeId === 'session') {
                 await window.executionBackend.importToInsight(latest.id);
@@ -734,6 +736,10 @@ export default function App(): JSX.Element {
               }
             } catch {
               // Observability import is best-effort; the run view stays usable.
+            } finally {
+              // Read the first turn only after import settles. An earlier import may still be available.
+              if (latest.runtimeId === 'session' && scope === generation.current)
+                setCheckedSessions(previous => ({ ...previous, [latest.id]: latest.createdAt }));
             }
           }
         })
@@ -2533,6 +2539,12 @@ export default function App(): JSX.Element {
                   )}
                   <RunDetail
                     runs={runs}
+                    submittedPrompt={
+                      workspaceId && run.runtimeId === 'session'
+                        ? submittedSessionPrompt(workspaceId, run)
+                        : undefined
+                    }
+                    insightReady={remote || !isTerminalRun(run) || checkedSessions[run.id] === run.createdAt}
                     onPlugins={() => {
                       setPluginSettings(true);
                       setSettingsOpen(true);

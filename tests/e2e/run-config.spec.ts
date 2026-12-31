@@ -243,7 +243,16 @@ test.describe('run configuration', () => {
           return;
         }
         if (req.method === 'GET' && req.url?.startsWith('/api/v1/events?session_id=sess-new')) {
-          res.end(JSON.stringify({ cursor: '1', events: [] }));
+          const events = req.url.includes('cursor=')
+            ? []
+            : [
+                {
+                  timestamp: '2026-11-03T12:10:01+00:00',
+                  event_type: 'log_query',
+                  data: { prompt: [...postedSessionPrompt].slice(0, 200).join(''), iteration: 1 },
+                },
+              ];
+          fixtureReply({ cursor: '1', events });
           return;
         }
         const sessionDir = capturedBodies.find(entry => typeof entry.project_dir === 'string')?.project_dir;
@@ -1733,6 +1742,20 @@ reviewer:
         reviewer_task_goal: '检查结果',
       });
     expect(await fs.readFile(file, 'utf8')).toBe(updated);
+  });
+
+  test('shows the submitted multiline prompt beyond the Controller preview while running', async () => {
+    const prompt = '整理项目目录 📁\n' + '先核对路径和版本。'.repeat(26) + '\n\n最后列出缺失的文件。';
+    await window.getByRole('button', { name: '运行配置', exact: true }).click();
+    await window.getByLabel('提示词', { exact: true }).fill(prompt);
+    await window.getByLabel('模型', { exact: true }).selectOption('claude-sonnet-4-6');
+    await window.getByRole('radio', { name: '当前工作区调试' }).check();
+    await confirmRun(window);
+    const bubble = window.getByRole('log', { name: '运行日志' }).locator('.session-user > div');
+    await expect(bubble).toHaveCount(1);
+    expect(await bubble.textContent()).toBe(prompt);
+    await expect(bubble).toHaveCSS('white-space', 'pre-wrap');
+    expect(await window.evaluate(() => JSON.stringify(localStorage))).not.toContain('最后列出缺失的文件');
   });
 
   test('starts a session with cpx and advanced agent options in a compact window', async () => {

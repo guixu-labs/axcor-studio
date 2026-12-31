@@ -21,6 +21,8 @@ interface ScoreMember {
   sessionId: string | null;
 }
 interface RunDetailProps {
+  submittedPrompt?: string;
+  insightReady: boolean;
   onEvaluate?: (
     onProgress: (progress: WorkflowProgress) => void,
     refresh: boolean,
@@ -230,6 +232,8 @@ function RunVersion({ version, labels }: { version?: WorkflowVersion; labels: Me
 }
 
 export function RunDetail({
+  submittedPrompt,
+  insightReady,
   active,
   run,
   events,
@@ -488,7 +492,7 @@ export function RunDetail({
           <RunGraph onReady={setHasGraph} run={run} active={active && !offline} messages={messages} events={events} />
         ) : (
           <RunLog
-            session={run}
+            session={{ run, submittedPrompt, canReadPrompt: active && !offline && insightReady }}
             runtime={sessionRuntime}
             events={events}
             messages={messages}

@@ -50,6 +50,10 @@ const assistantEvent = {
   },
 };
 
+const historicalPrompt = '第一步，检查入口。\n' + '核对路径和版本。'.repeat(27) + '\n\n第二步，汇总所有检查结果。';
+const echoedPrompt = '接着检查配置。'.repeat(31) + '回显结束。';
+const unmatchedPreview = '未找到原文'.repeat(40);
+
 function startFixtureBackend(): Promise<{ url: string; close: () => void }> {
   let eventCursorSeen = false;
   const interactive = {
@@ -66,6 +70,20 @@ function startFixtureBackend(): Promise<{ url: string; close: () => void }> {
   const replies: string[] = [];
   const server = http.createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/api/observe/data?pageSize=1') return res.end(JSON.stringify({ items: [] }));
+    if (req.url === '/api/v1/sessions/session-a/transcript-source') {
+      return res.end(JSON.stringify({ ok: true, source: 'claude-jsonl', sessionId: 'ses_fixture', filePath: '/a' }));
+    }
+    if (req.url === '/api/ingest/import-file') {
+      return res.end(JSON.stringify({ imported: true, taskId: 'ses_fixture' }));
+    }
+    const turn = { turnId: 'turn-1', role: 'user', isSubagent: false, turnIndex: 0 };
+    if (req.url?.startsWith('/api/observe/run/solo:ses_fixture/turns?')) {
+      return res.end(JSON.stringify({ items: [{ ...turn, member: { taskId: 'ses_fixture' } }] }));
+    }
+    if (req.url === '/api/observe/turn/turn-1') {
+      return res.end(JSON.stringify({ ...turn, taskId: 'ses_fixture', content: historicalPrompt }));
+    }
     if (req.method === 'GET' && req.url === '/api/v1/auth/status') {
       res.end(
         JSON.stringify({
@@ -220,12 +238,25 @@ function startFixtureBackend(): Promise<{ url: string; close: () => void }> {
       const events =
         cursor === null
           ? [
-              { ...assistantEvent, event_type: 'log_query', data: { prompt: '检查入口' } },
+              {
+                ...assistantEvent,
+                event_type: 'log_query',
+                iteration: 1,
+                data: { prompt: historicalPrompt.slice(0, 200), iteration: 1 },
+              },
+              {
+                ...assistantEvent,
+                event_type: 'log_query',
+                data: { prompt: echoedPrompt.slice(0, 200), iteration: 2 },
+              },
               {
                 ...assistantEvent,
                 event_type: 'user_message',
-                data: { content: [{ type: 'text', text: '检查入口' }] },
+                data: { content: [{ type: 'text', text: echoedPrompt }] },
               },
+              { ...assistantEvent, event_type: 'log_query', data: { prompt: '检查依赖' } },
+              { ...assistantEvent, event_type: 'user_message', data: { content: '检查依赖' } },
+              { ...assistantEvent, event_type: 'log_query', data: { prompt: unmatchedPreview, iteration: 3 } },
               assistantEvent,
               { ...assistantEvent, data: { content: [{ type: 'thinking', thinking: '下一步检查配置。' }] } },
               {
@@ -483,6 +514,7 @@ test.describe('execution runs', () => {
     app = await launchWorkbench({
       args: ['--no-sandbox', `--user-data-dir=${test.info().outputPath('profile')}`],
       executionUrl: fixture.url,
+      insightPort: Number(new URL(fixture.url).port),
     });
     window = await workbenchPage(app);
     window.on('console', message => console.log(`[renderer:${message.type()}] ${message.text()}`));
@@ -592,7 +624,11 @@ test.describe('execution runs', () => {
     const log = window.getByRole('log', { name: '运行日志' });
     const overview = window.locator('.run-overview');
     await expect(log.locator('.session-user').filter({ hasText: '检查入口' })).toHaveCount(1);
-    await expect(log.locator('.session-user').filter({ hasText: '检查入口' })).toContainText('检查入口');
+    await expect(log.locator('.session-user > div').first()).toHaveText(historicalPrompt);
+    await expect(log.locator('.session-user > div').filter({ hasText: '接着检查配置' })).toHaveText([echoedPrompt]);
+    await expect(log.locator('.session-user > div').filter({ hasText: '检查依赖' })).toHaveCount(1);
+    const preview = log.locator('.session-user').filter({ hasText: '可能仅显示前 200 个字符' });
+    await expect(preview.locator('div')).toHaveText([unmatchedPreview]);
     const assistant = log.locator('.session-answer').filter({ hasText: '已读完工作区文件。' });
     for (const icon of [assistant.locator('.pv-icon'), overview.locator('.session-members .pv-icon')]) {
       await expect(icon).toHaveAttribute('data-runtime', 'opencode');

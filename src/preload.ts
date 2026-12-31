@@ -163,6 +163,8 @@ const executionBackend: ExecutionBackendBridge = {
   getHandoff: id => ipcRenderer.invoke('execution:handoff', id),
   changeHandoff: (id, action) => ipcRenderer.invoke('execution:change-handoff', id, action),
   getSessionRuntime: id => ipcRenderer.invoke('execution:session-runtime', id),
+  getSessionPrompt: (id, createdAt, preview) =>
+    ipcRenderer.invoke('execution:session-prompt', id, createdAt, preview),
   listSessionModels: runtime => ipcRenderer.invoke('execution:list-session-models', runtime),
   listReviewerModels: () => ipcRenderer.invoke('execution:list-session-models'),
   saveProviders: keys => ipcRenderer.invoke('execution:save-providers', keys),
