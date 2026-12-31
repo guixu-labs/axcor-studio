@@ -1,10 +1,35 @@
 import type { Workspace } from '../../shared/workspace';
 
-export function agentContext(workspace: Workspace | undefined, workflow: string | undefined, english: boolean) {
+export function agentContext(
+  workspace: Workspace | undefined,
+  workflow: string | undefined,
+  english: boolean,
+  demoPeer?: string,
+) {
   const remote = workspace?.kind === 'ssh';
   const disconnected = remote && !workspace.connected;
   const canStart = workspace?.kind === 'local' && !!workflow;
   const environment = remote ? (workspace.config.container ? 'Docker' : 'SSH') : english ? 'Local' : '本地';
+  if (demoPeer && canStart) {
+    return {
+      remote,
+      disconnected,
+      canStart: false,
+      environment,
+      guidance: english
+        ? `Ask ${demoPeer} about an interface change. Review the scope, then type “Confirm send”.`
+        : `直接问 ${demoPeer} 的 Agent，核对预览后输入「确认发送」。双方的进度和回复都会显示在对话中。`,
+      suggestions: english
+        ? [
+            `Ask ${demoPeer} to confirm compatibility for submit_task()`,
+            `@${demoPeer} Which callers use submit_task()?`,
+          ]
+        : [
+            `我要修改 submit_task 接口，帮我和 ${demoPeer} 确认兼容性`,
+            `@${demoPeer} 修改 submit_task() 影响哪些调用方？`,
+          ],
+    };
+  }
   const suggestions = [english ? 'Show recent workflow runs' : '最近有哪些运行？'];
   if (canStart) suggestions.push(english ? 'Run the current workflow' : '运行我正在编辑的工作流');
   const guidance = () => {

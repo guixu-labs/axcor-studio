@@ -23,9 +23,10 @@ interface CollaborationPanelProps {
   workflow?: string;
   english: boolean;
   onClose: () => void;
+  onUpdate: (task: CollaborationTask) => void;
 }
 
-function statusLabel(task: CollaborationTask, english: boolean) {
+export function statusLabel(task: CollaborationTask, english: boolean) {
   if (task.protocolVersion === 1) return task.status;
   if (isActiveDelivery(task)) {
     if (task.delivery?.cancelling) return english ? 'Cancellation pending' : '取消待确认';
@@ -74,6 +75,7 @@ export function CollaborationPanel({
   inbox,
   english,
   onClose,
+  onUpdate,
 }: CollaborationPanelProps): JSX.Element {
   const [tasks, setTasks] = useState<CollaborationTask[]>([]);
   const orderedTasks = [...tasks].sort((a, b) => Number(needsInterface(b)) - Number(needsInterface(a)));
@@ -84,7 +86,6 @@ export function CollaborationPanel({
   const peer = contacts?.peers.find(item => item.collaborator.fingerprint === peerId);
   const [review, setReview] = useState<CollaborationReview>();
   const snapshot = review?.snapshot;
-  const locations = task?.evidence.filter(item => item.sourceKind === 'file' && item.locator) ?? [];
   const [agentId, setAgentId] = useState('collaborator-agent');
   const [allowRead, setAllowRead] = useState(false);
   const local = workspace?.kind === 'local';
@@ -176,6 +177,7 @@ export function CollaborationPanel({
       if (updated.error || updated.status === 'failed')
         report(taskError(updated, english) || (english ? 'Task failed.' : '协作失败。'));
       inbox.observe(updated);
+      onUpdate(updated);
       setTasks(previous => updateTask(previous, updated));
     } catch (reason) {
       report(
@@ -428,40 +430,7 @@ export function CollaborationPanel({
               </details>
             </div>
           )}
-          {task.conclusions.length > 0 && (
-            <ul className="collaboration-conclusions">
-              {task.conclusions.map(conclusion => (
-                <li key={conclusion.id}>
-                  <small>
-                    {!english && conclusion.type === 'fact'
-                      ? '检索结果'
-                      : !english && conclusion.type === 'recommendation'
-                        ? '建议'
-                        : conclusion.type}
-                  </small>{' '}
-                  {conclusion.statement}
-                </li>
-              ))}
-            </ul>
-          )}
-          {locations.length > 0 && (
-            <section className="collaboration-evidence" aria-label={english ? 'Call sites' : '调用位置'}>
-              <strong>
-                {english ? 'Call sites' : '调用位置'} · {locations.length}
-              </strong>
-              {locations.map(item => (
-                <details key={item.id}>
-                  <summary>
-                    <code>{item.locator}</code>
-                  </summary>
-                  <div>{item.summary}</div>
-                  <small>
-                    {item.projectId} · {item.versionRef}
-                  </small>
-                </details>
-              ))}
-            </section>
-          )}
+          <CollaborationResult task={task} english={english} />
         </div>
       )}
       {task && (
@@ -488,5 +457,47 @@ export function CollaborationPanel({
         </div>
       )}
     </section>
+  );
+}
+
+export function CollaborationResult({ task, english }: { task: CollaborationTask; english: boolean }) {
+  const locations = task.evidence.filter(item => item.sourceKind === 'file' && item.locator);
+  return (
+    <>
+      {task.conclusions.length > 0 && (
+        <ul className="collaboration-conclusions">
+          {task.conclusions.map(conclusion => (
+            <li key={conclusion.id}>
+              <small>
+                {!english && conclusion.type === 'fact'
+                  ? '检索结果'
+                  : !english && conclusion.type === 'recommendation'
+                    ? '建议'
+                    : conclusion.type}
+              </small>{' '}
+              {conclusion.statement}
+            </li>
+          ))}
+        </ul>
+      )}
+      {locations.length > 0 && (
+        <section className="collaboration-evidence" aria-label={english ? 'Call sites' : '调用位置'}>
+          <strong>
+            {english ? 'Call sites' : '调用位置'} · {locations.length}
+          </strong>
+          {locations.map(item => (
+            <details key={item.id}>
+              <summary>
+                <code>{item.locator}</code>
+              </summary>
+              <div>{item.summary}</div>
+              <small>
+                {item.projectId} · {item.versionRef}
+              </small>
+            </details>
+          ))}
+        </section>
+      )}
+    </>
   );
 }

@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import { BaselineHistory } from './BaselineHistory';
 import { AgentBaselinePromotion } from './AgentBaselinePromotion';
 import {
@@ -17,6 +18,10 @@ import { agentContext } from './agentContext';
 import './agentSidebar.css';
 import { AgentMarkdown } from './AgentMarkdown';
 import { CollaborationPanel, taskError } from './CollaborationPanel';
+import { ChatApproval, ChatDecision, ChatTask } from './CollaborationChat';
+import { useCollaborationChat } from './useCollaborationChat';
+import type { CollaborationTask } from '../../shared/collaboration';
+import type { CollaborationProposal } from '../../shared/collaborationChat';
 import type { InboxState } from './CollaborationInbox';
 import type { ReportError } from './WorkbenchErrorDialog';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -72,8 +77,10 @@ function isRunQuery(name: string) {
   ].includes(name);
 }
 type Preview = PatchReview | RelatedPatchReview;
-type Line =
-  | Exclude<AgentEvent, StartReview | Preview | FileReview | OptimizationEvent>
+export type Line =
+  | Exclude<AgentEvent, StartReview | Preview | FileReview | OptimizationEvent | CollaborationProposal>
+  | { type: 'collaboration'; task: CollaborationTask }
+  | { type: 'notice'; text: string }
   | (OptimizationEvent & { promoted?: boolean })
   | { type: 'user'; text: string }
   | { type: 'stopped'; name: string };
@@ -91,6 +98,8 @@ export function useAgentChat(
   source: string,
   options: Omit<StartOptions, 'digest'>,
   runtime: string,
+  inbox: InboxState,
+  dirty: boolean,
   applyRelated: (draft: RelatedDraft) => boolean,
   applyDraft: (file: string, before: string, after: string) => boolean,
 ) {
@@ -107,6 +116,18 @@ export function useAgentChat(
     [workspaceId],
   );
   const remoteConnected = workspace?.kind === 'ssh' && workspace.connected;
+  const collaboration = useCollaborationChat({
+    workspaceId: workspace?.kind === 'local' ? workspaceId : undefined,
+    workflow,
+    source,
+    dirty,
+    english,
+    inbox,
+    report,
+    lines,
+    setLines,
+  });
+  const proposal = useRef<CollaborationProposal>();
   const [draft, setDraft] = useState('');
   const failed = useRef(false);
   const [status, setStatus] = useState<'failed' | TurnStatus | 'working' | 'idle'>('idle');
@@ -158,6 +179,10 @@ export function useAgentChat(
         return;
       }
       if (id !== active.current) return;
+      if (event.type === 'collaboration-proposal' || event.type === 'decision-proposal') {
+        if (!invalidated.current) proposal.current = event;
+        return;
+      }
       if (event.type === 'patch' || event.type === 'related-patch') {
         if (!invalidated.current) setPatch(event);
         return;
@@ -214,7 +239,13 @@ export function useAgentChat(
   }, [setLines, remoteConnected, english, report, workspaceId, locale, openChanges]);
   function send(message?: string) {
     const prompt = (message ?? draft).trim();
-    if (!workspaceId || active.current || !prompt) return false;
+    if (!workspaceId || active.current || collaboration.busy || !prompt) return false;
+    if (collaboration.handle(prompt)) {
+      if (message === undefined) setDraft('');
+      setStatus('idle');
+      return true;
+    }
+    proposal.current = undefined;
     const id = crypto.randomUUID();
     setPatch(undefined);
     applying.current = undefined;
@@ -244,6 +275,7 @@ export function useAgentChat(
         prompt,
         workspaceId,
         displayedRunIds,
+        pendingDecision: inbox.count === 1 && !collaboration.review,
         workflow,
         source: workflow && source.length <= 2097152 ? source : undefined,
         english,
@@ -255,6 +287,8 @@ export function useAgentChat(
     setReview(undefined);
     setStatus(result === 'done' && failed.current ? 'failed' : result);
     setLines(finishTools);
+    if (result === 'done' && !failed.current && proposal.current && !invalidated.current)
+      collaboration.prepare(prompt, proposal.current);
     const errors = {
       ...agentLabels[locale],
       protocol: english
@@ -272,6 +306,7 @@ export function useAgentChat(
   }
   return {
     lines,
+    collaboration,
     report,
     review,
     patch: status === 'done' ? patch : undefined,
@@ -353,6 +388,7 @@ export function useAgentChat(
 }
 export function AgentSidebar({
   inbox,
+  demoPeer,
   chat,
   openRun,
   openRuns,
@@ -365,6 +401,7 @@ export function AgentSidebar({
   configure,
 }: {
   inbox: InboxState;
+  demoPeer?: string;
   openRuns: () => void;
   openConfig: () => void;
   openChanges: () => void;
@@ -377,12 +414,17 @@ export function AgentSidebar({
   configure: () => void;
 }) {
   const { report } = chat;
+  const { collaboration: thread } = chat;
   const [model, setModel] = useState<string>();
   const [collaborationOpen, setCollaborationOpen] = useState(false);
   const { unread, markRead } = inbox;
+  const last = chat.lines.at(-1);
+  const user = chat.lines.filter(line => line.type === 'user').at(-1);
+  const resultInChat = last?.type === 'collaboration' && thread.shownInChat(last.task.id);
+  useEffect(() => setCollaborationOpen(false), [user]);
   useEffect(() => {
-    if (collaborationOpen && unread) markRead();
-  }, [collaborationOpen, unread, markRead]);
+    if ((collaborationOpen || resultInChat) && unread) markRead();
+  }, [collaborationOpen, resultInChat, unread, markRead]);
   useEffect(() => {
     if (collaborationOpen || workspace?.kind !== 'local') return;
     return window.collaboration.subscribe(task => {
@@ -393,7 +435,7 @@ export function AgentSidebar({
   const input = useRef<HTMLTextAreaElement>(null);
   const setup = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!settingsOpen) (model ? input : setup).current?.focus();
+    if (!settingsOpen) (model || !setup.current ? input : setup).current?.focus();
   }, [model, settingsOpen]);
   const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -414,10 +456,17 @@ export function AgentSidebar({
     };
   }, [settingsOpen, english, report]);
   useEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [chat.lines, chat.review, chat.patch, model]);
+    const area = log.current;
+    if (!area) return;
+    area.scrollTop = area.scrollHeight;
+    // Long analyses should open on the owner's answer, with the evidence available directly below.
+    const task = area.lastElementChild;
+    if (task?.hasAttribute('data-chat-task')) {
+      const offset = task.getBoundingClientRect().top - area.getBoundingClientRect().top;
+      if (offset < 0) area.scrollTop += offset - 8;
+    }
+  }, [chat.lines, chat.review, chat.patch, model, thread.review, inbox.count, collaborationOpen]);
   const working = chat.status === 'working';
-  const last = chat.lines.at(-1);
   const canContinue =
     chat.status === 'truncated' ||
     (chat.status === 'done' && last?.type === 'text' && /[,，、：:]\s*$/.test(last.text));
@@ -430,6 +479,7 @@ export function AgentSidebar({
     workspace,
     chat.workflow,
     english,
+    demoPeer,
   );
   const settings = english ? 'Agent settings' : 'Agent 设置';
   const collaboration = english ? 'Agent collaboration' : 'Agent 协作';
@@ -447,21 +497,25 @@ export function AgentSidebar({
       : '未打开工作空间';
   const context = chat.workflow ? (english ? 'Workflow · ' : '工作流 · ') + chat.workflow : project;
   const submit = () => {
-    if (!workspace || disconnected || !chat.draft.trim() || working || model === undefined) return;
-    if (!model) return configure();
+    if (!workspace || disconnected || !chat.draft.trim() || working || thread.busy || model === undefined) return;
+    if (!model && !thread.accepts(chat.draft)) return configure();
     chat.send();
   };
-  const progress = chat.review
+  const progress = thread.busy
     ? english
-      ? 'Awaiting approval'
-      : '等待确认'
-    : chat.status === 'truncated'
+      ? 'Processing…'
+      : '处理中…'
+    : chat.review || thread.review
       ? english
-        ? 'Incomplete'
-        : '未完成'
-      : chat.status in status
-        ? status[chat.status as keyof typeof status]
-        : status.failed;
+        ? 'Awaiting approval'
+        : '等待确认'
+      : chat.status === 'truncated'
+        ? english
+          ? 'Incomplete'
+          : '未完成'
+        : chat.status in status
+          ? status[chat.status as keyof typeof status]
+          : status.failed;
   return (
     <aside
       className="agent-sidebar"
@@ -542,54 +596,90 @@ export function AgentSidebar({
           workflow={chat.workflow}
           english={english}
           onClose={() => setCollaborationOpen(false)}
+          onUpdate={thread.observe}
         />
       )}
       <div role="log" aria-label="Agent" ref={log}>
-        {(!chat.lines.length || model === '') && model !== undefined && (
-          <div className="agent-welcome">
-            <Sparkle size={28} weight="duotone" aria-hidden />
-            <strong>
-              {!model
-                ? english
-                  ? 'Set up a chat model'
-                  : '先配置对话模型'
-                : english
-                  ? 'How can I help?'
-                  : '有什么可以帮你？'}
-            </strong>
-            {!model ? (
-              <>
-                <p>
-                  {english ? 'Test and save a model, then send your draft.' : '测试通过并保存后再发送，草稿会保留。'}
-                </p>
-                <button className="primary-button" ref={setup} data-agent-focus onClick={configure}>
-                  {setupModel}
-                </button>
-                {workspace?.kind === 'local' && !chat.workflow && (
-                  <small>{english ? 'Open a workflow file in Workbench.' : '请在工作台打开工作流文件。'}</small>
-                )}
-                {remote && <small>{guidance}</small>}
-              </>
-            ) : (
-              <>
-                <p>{guidance}</p>
-                {suggestions.map(prompt => (
-                  <button
-                    key={prompt}
-                    onClick={() => {
-                      chat.setDraft(prompt);
-                      input.current?.focus();
-                    }}
-                  >
-                    {prompt}
-                    <ArrowUpRight size={14} aria-hidden />
+        {(!chat.lines.length || (model === '' && !thread.recipient)) &&
+          !inbox.count &&
+          !thread.review &&
+          model !== undefined && (
+            <div className="agent-welcome">
+              <Sparkle size={28} weight="duotone" aria-hidden />
+              <strong>
+                {!model
+                  ? english
+                    ? 'Set up a chat model'
+                    : '先配置对话模型'
+                  : english
+                    ? 'How can I help?'
+                    : '有什么可以帮你？'}
+              </strong>
+              {!model ? (
+                <>
+                  <p>
+                    {english
+                      ? 'Test and save a model, then send your draft.'
+                      : '测试通过并保存后再发送，草稿会保留。'}
+                  </p>
+                  <button className="primary-button" ref={setup} data-agent-focus onClick={configure}>
+                    {setupModel}
                   </button>
-                ))}
-              </>
-            )}
-          </div>
-        )}
+                  {workspace?.kind === 'local' && !chat.workflow && (
+                    <small>{english ? 'Open a workflow file in Workbench.' : '请在工作台打开工作流文件。'}</small>
+                  )}
+                  {remote && <small>{guidance}</small>}
+                </>
+              ) : (
+                <>
+                  <p>{guidance}</p>
+                  {suggestions.map(prompt => (
+                    <button
+                      key={prompt}
+                      onClick={() => {
+                        chat.setDraft(prompt);
+                        input.current?.focus();
+                      }}
+                    >
+                      {prompt}
+                      <ArrowUpRight size={14} aria-hidden />
+                    </button>
+                  ))}
+                </>
+              )}
+              {thread.recipient && canStart && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const name = thread.recipient;
+                    const start = english ? 'Ask ' + name + ' to confirm compatibility for ' : '我准备修改 ';
+                    // Commit the template before moving the caret so the first keystroke lands in the gap.
+                    const template = start + (english ? '' : ' 接口，帮我和 ' + name + ' 确认兼容性');
+                    flushSync(() => chat.setDraft(template));
+                    input.current?.focus();
+                    input.current?.setSelectionRange(start.length, start.length);
+                  }}
+                >
+                  {english
+                    ? 'Ask ' + thread.recipient + ' about an interface'
+                    : '请 ' + thread.recipient + ' 确认接口影响'}
+                  <ArrowUpRight size={14} aria-hidden />
+                </button>
+              )}
+            </div>
+          )}
         {chat.lines.map((line, index) => {
+          if (line.type === 'notice') return <p key={index}>{line.text}</p>;
+          if (line.type === 'collaboration')
+            return (
+              <ChatTask
+                key={line.task.id}
+                task={line.task}
+                english={english}
+                disabled={working || thread.busy}
+                cancel={() => thread.cancel(line.task)}
+              />
+            );
           if (line.type === 'optimization')
             return (
               <div key={index}>
@@ -767,6 +857,19 @@ export function AgentSidebar({
             }}
           />
         )}
+        {inbox.inbox?.items.map(item =>
+          thread.review?.kind === 'decision' && thread.review.input.questionId === item.question.id ? null : (
+            <ChatDecision key={item.question.id} item={item} english={english} multiple={inbox.count > 1} />
+          ),
+        )}
+        {thread.review && (
+          <ChatApproval
+            pending={thread.review}
+            english={english}
+            disabled={working || thread.busy}
+            resolve={thread.resolve}
+          />
+        )}
       </div>
       {model !== undefined && (
         <div className="agent-composer">
@@ -775,7 +878,19 @@ export function AgentSidebar({
             data-agent-focus={model ? true : undefined}
             rows={1}
             aria-label={label}
-            placeholder={english ? 'Ask Axcor Agent…' : '向 Axcor Agent 提问…'}
+            placeholder={
+              thread.review
+                ? english
+                  ? 'Confirm send or Cancel'
+                  : '输入「确认发送」或「取消」'
+                : inbox.count
+                  ? english
+                    ? 'Reply to a request or ask Agent…'
+                    : '回复待办，或向 Agent 提问…'
+                  : english
+                    ? 'Ask Axcor Agent…'
+                    : '向 Axcor Agent 提问…'
+            }
             title={english ? 'Shift + Enter for a new line' : 'Shift + Enter 换行'}
             maxLength={4000}
             disabled={!workspace}
@@ -801,8 +916,8 @@ export function AgentSidebar({
               <button
                 className="primary-button"
                 aria-label={sendLabel}
-                title={model ? sendLabel : setupModel}
-                disabled={!workspace || disconnected || !chat.draft.trim()}
+                title={model || thread.accepts(chat.draft) ? sendLabel : setupModel}
+                disabled={!workspace || disconnected || thread.busy || !chat.draft.trim()}
                 onClick={submit}
               >
                 <ArrowUp size={16} />
@@ -817,6 +932,10 @@ export function AgentSidebar({
 
 function toolLabel(name: string, english: boolean) {
   switch (name) {
+    case 'prepare_collaboration':
+      return english ? 'Propose collaboration' : '拟定协作请求';
+    case 'prepare_compatibility_reply':
+      return english ? 'Draft a reply' : '拟定兼容回复';
     case 'list_workflow_experiments':
       return english ? 'Recent experiments' : '最近实验';
     case 'get_workflow_baseline':

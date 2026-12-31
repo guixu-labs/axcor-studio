@@ -138,3 +138,66 @@
   flex: none;
   margin-top: 10px;
 }
+.chat-collaboration {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  padding: 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.chat-collaboration > strong {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chat-collaboration > strong :is(svg, span),
+.chat-collaboration summary {
+  color: var(--accent);
+}
+.chat-collaboration > strong span {
+  margin-left: auto;
+  font-weight: 500;
+}
+.chat-collaboration .chat-hint {
+  padding: 8px 10px;
+  background: var(--sel);
+  border-radius: var(--radius-md);
+}
+.chat-collaboration blockquote {
+  padding-left: 9px;
+  margin: 0;
+  border-left: 2px solid var(--accent);
+  white-space: pre-wrap;
+  max-height: 9em;
+  overflow: auto;
+}
+.chat-collaboration .chat-sites > code,
+.chat-collaboration small {
+  display: block;
+}
+.chat-collaboration summary {
+  cursor: pointer;
+}
+.chat-collaboration pre {
+  overflow: auto;
+  white-space: pre-wrap;
+  max-height: 130px;
+}
+.chat-collaboration .agent-inline {
+  justify-self: end;
+}
+.chat-collaboration .collaboration-conclusions {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.chat-collaboration .collaboration-conclusions li + li {
+  margin-top: 6px;
+}

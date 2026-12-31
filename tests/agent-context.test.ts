@@ -2,6 +2,24 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agentContext } from '../src/renderer/components/agentContext';
 import type { Workspace } from '../src/shared/workspace';
+import { addressedRequest } from '../src/shared/collaborationChat';
+
+test('demo desktops suggest chat prompts for the actual peer and both types of request', () => {
+  for (const english of [true, false]) {
+    const local: Workspace = { kind: 'local', root: '/repo', id: 'fixture' };
+    const demo = agentContext(local, 'build.yaml', english, 'sam');
+    assert.equal(demo.canStart, false);
+    const plans = demo.suggestions.map(addressedRequest);
+    assert.deepEqual(
+      plans.map(plan => plan?.recipient),
+      ['sam', 'sam'],
+    );
+    assert.deepEqual(
+      plans.map(plan => plan?.interaction),
+      ['confirm_compatibility', 'clarify'],
+    );
+  }
+});
 
 test('Agent offers a confirmed local run only with an active workflow', () => {
   const local: Workspace = { kind: 'local', root: '/repo', id: 'fixture' };

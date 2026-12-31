@@ -10,6 +10,7 @@ interface MagicBarProps {
   hasWorkspace: boolean;
   busy: boolean;
   waiting: boolean;
+  local: (prompt: string) => boolean;
   open: () => void;
   configure: () => void;
   report: (message: string) => void;
@@ -23,6 +24,7 @@ export function MagicBar({
   hasWorkspace,
   busy,
   waiting,
+  local,
   open,
   configure,
   report,
@@ -49,6 +51,11 @@ export function MagicBar({
     if (!field || checking || !prompt.trim()) return;
     if (!hasWorkspace)
       return report(english ? 'Open a workspace before asking Agent.' : '请先打开工作空间，再向 Agent 提问。');
+    if (local(prompt)) {
+      open();
+      if (send(prompt)) setPrompt('');
+      return;
+    }
     setChecking(true);
     try {
       const { model } = await window.ideAgent.read();
