@@ -37,17 +37,19 @@ const axcor = runtimeDependencies?.axcor;
 const kernel = axcor?.['workflow-controller-kernel'];
 const graph = axcor?.['workflow-controller-plugin-graph'];
 const breather = axcor?.['workflow-controller-plugin-breather'];
+const traceback = axcor?.['workflow-controller-plugin-agent-traceback'];
 const version = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const validVersion = value => typeof value === 'string' && version.test(value);
 if (!validVersion(insight) || typeof axcor?.release !== 'string' ||
     !axcor.release.startsWith('v') || !validVersion(axcor.release.slice(1)) ||
-    !validVersion(kernel) || !validVersion(graph) || !validVersion(breather)) {
+    ![kernel, graph, breather, traceback].every(validVersion)) {
   throw new Error('Invalid runtimeDependencies in package.json: expected exact versions and an Axcor release tag');
 }
-console.log([insight, axcor.release, kernel, graph, breather].join(' '));
+console.log([insight, axcor.release, kernel, graph, breather, traceback].join(' '));
 NODE
 )"
-read -r insight_version axcor_release kernel_version graph_version breather_version <<< "$runtime_dependencies"
+read -r insight_version axcor_release kernel_version graph_version breather_version traceback_version \
+  <<< "$runtime_dependencies"
 
 export npm_config_cache="$runtime/npm-cache"
 export electron_config_cache="${electron_config_cache:-$runtime/electron-cache}"
@@ -107,7 +109,7 @@ if [ -n "$mode" ]; then
   if [ "$mode" = --insight-test ]; then exit 0; fi
 fi
 
-# Graph and Breather can keep the same wheel filename across releases.
+# Plugin wheels can keep the same filename across releases.
 wheels="$runtime/wheels/$axcor_release"
 release_url="https://github.com/guixu-labs/axcor/releases/download/$axcor_release"
 mkdir -p "$wheels"
@@ -143,11 +145,14 @@ download_wheel() {
 kernel="workflow_controller_kernel-$kernel_version-py3-none-any.whl"
 graph="workflow_controller_plugin_graph-$graph_version-py3-none-any.whl"
 breather="workflow_controller_plugin_breather-$breather_version-py3-none-any.whl"
+traceback="workflow_controller_plugin_agent_traceback-$traceback_version-py3-none-any.whl"
 download_wheel "$kernel"
 download_wheel "$graph"
 download_wheel "$breather"
+download_wheel "$traceback"
 uv venv --allow-existing --python 3.12 "$runtime/controller"
-uv pip install --python "$runtime/controller/bin/python" "$wheels/$kernel" "$wheels/$graph" "$wheels/$breather"
+uv pip install --python "$runtime/controller/bin/python" \
+  "$wheels/$kernel" "$wheels/$graph" "$wheels/$breather" "$wheels/$traceback"
 
 kernel_output="$("$runtime/controller/bin/workflow-controller" --version)"
 check_version 'Workflow Controller Kernel' "$kernel_version" "${kernel_output#workflow-controller, version }"
@@ -159,11 +164,16 @@ installed_breather="$(
 )"
 check_version 'Workflow Controller Graph' "$graph_version" "$installed_graph"
 check_version 'Workflow Controller Breather' "$breather_version" "$installed_breather"
+installed_traceback="$(
+  "$runtime/controller/bin/python" -c \
+    'from importlib.metadata import version; print(version("workflow-controller-plugin-agent-traceback"))'
+)"
+check_version 'Workflow Controller Agent Traceback' "$traceback_version" "$installed_traceback"
 "$runtime/controller/bin/python" - <<'PYTHON'
 from importlib.metadata import entry_points
 
 plugins = entry_points(group="workflow_controller.plugins")
-for name in ("graph", "breather"):
+for name in ("graph", "breather", "agent_traceback"):
     try:
         plugins[name].load()
     except Exception as exc:

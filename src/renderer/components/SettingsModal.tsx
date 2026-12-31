@@ -1,4 +1,5 @@
 import './readability.css';
+import { BreatherSettings } from './SessionHandoff';
 import { homeStyles } from './HomeArt';
 import { AgentSettingsPanel } from './AgentSettingsPanel';
 import { ProvidersPanel } from './ProvidersPanel';
@@ -19,6 +20,7 @@ import { localeOptions, type LocaleId, type Messages } from '../i18n';
 export type ThemeId = string;
 
 interface SettingsModalProps {
+  initialPlugins?: boolean;
   initialAgent?: boolean;
   initialProviders?: boolean;
   homeStyle: string;
@@ -160,12 +162,13 @@ function SelectField({
   );
 }
 
-const categories = ['general', 'appearance', 'providers', 'ideAgent'] as const;
+const categories = ['general', 'appearance', 'providers', 'ideAgent', 'plugins'] as const;
 const themeOptions = ['dark', 'light'].flatMap(group => themes.filter(theme => theme.group === group));
 
 export function SettingsModal({
   homeStyle,
   onHomeStyleChange,
+  initialPlugins,
   initialAgent,
   initialProviders,
   theme,
@@ -178,13 +181,14 @@ export function SettingsModal({
   messages,
 }: SettingsModalProps): JSX.Element {
   const [activeCategory, setActiveCategory] = useState<(typeof categories)[number]>(
-    initialProviders ? 'providers' : initialAgent ? 'ideAgent' : 'appearance',
+    initialPlugins ? 'plugins' : initialProviders ? 'providers' : initialAgent ? 'ideAgent' : 'appearance',
   );
   const categoryLabels: Record<(typeof categories)[number], string> = {
     appearance: messages.appearance,
     general: messages.general,
     providers: messages.providers,
     ideAgent: 'Axcor Agent',
+    plugins: messages.runDetail.handoff.plugins,
   };
   const categoryLabel = categoryLabels[activeCategory];
   const modal = useRef<HTMLDialogElement>(null);
@@ -250,7 +254,9 @@ export function SettingsModal({
                 <h2>{categoryLabel}</h2>
               </div>
             )}
-            {activeCategory === 'providers' ? (
+            {activeCategory === 'plugins' ? (
+              <BreatherSettings labels={messages.runDetail.handoff} />
+            ) : activeCategory === 'providers' ? (
               <ProvidersPanel
                 messages={messages}
                 english={locale === 'en-US'}
