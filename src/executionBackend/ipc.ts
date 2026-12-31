@@ -30,7 +30,8 @@ import type { ProviderKeyInput } from '../shared/executionBackendIpc';
 import { ExecutionBackendApiError } from './api';
 import type { CreateRunInput, Run, WorkflowVersion } from '../shared/protocol';
 import { type RemoteWorkflowTransfer, importWorkflow, stillImported } from '../observability/workflowImport';
-import { probeInsight } from '../observability/insightService';
+import { probeInsight, readInitialUserMessage } from '../observability/insightService';
+import { isQueryPreview } from '../shared/run';
 import type { InsightTarget } from '../observability/insightView';
 import { subscribeExecutionEvents, unsubscribeExecutionEvents } from './events';
 import {
@@ -468,6 +469,20 @@ export function registerExecutionBackendIpc(
     }
   }
   ipcMain.handle('execution:import-workflow', importRun);
+  ipcMain.handle('execution:session-prompt', async (event, id: string, createdAt: string, preview: string) => {
+    guard(event);
+    if (!isSessionRun(id) || !isQueryPreview(preview)) return;
+    const signal = executionWorkspaceSignal();
+    const session = await getSessionRunDetails(id);
+    signal.throwIfAborted();
+    if (
+      session.id !== id ||
+      !session.native_session_id ||
+      (session.created_at_iso || session.created_at) !== createdAt
+    )
+      return;
+    return readInitialUserMessage(insightTarget().url, session.native_session_id, preview, signal);
+  });
   ipcMain.handle('execution:import-to-insight', async (_event, sessionId: string) => {
     const target = insightTarget();
     await target.ensureReady();

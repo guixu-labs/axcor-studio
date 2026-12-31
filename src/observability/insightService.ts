@@ -141,6 +141,49 @@ export async function findInsightSession(
   return { ok: true, sessionId, imported: false, insightUrl: `/run/solo:${encodeURIComponent(sessionId)}` };
 }
 
+interface InsightTurn {
+  turnId: string;
+  role: string;
+  isSubagent: boolean;
+}
+
+// The session list and the turn summary are themselves previews. Only the turn detail has the full text.
+export async function readInitialUserMessage(url: string, taskId: string, preview: string, workspace: AbortSignal) {
+  const signal = AbortSignal.any([workspace, AbortSignal.timeout(5000)]);
+  const id = encodeURIComponent(taskId);
+  const list = await fetch(new URL(`/api/observe/run/solo:${id}/turns?member=${id}&pageSize=1`, url), {
+    redirect: 'error',
+    signal,
+  });
+  if (!list.ok) return;
+  const { items } = (await list.json()) as { items?: Array<InsightTurn & { member?: { taskId: string } }> };
+  const first = items?.[0];
+  if (
+    first?.member?.taskId !== taskId ||
+    first.role !== 'user' ||
+    first.isSubagent !== false ||
+    typeof first.turnId !== 'string' ||
+    !/^[\w-]+$/.test(first.turnId)
+  )
+    return;
+  const detail = await fetch(new URL('/api/observe/turn/' + encodeURIComponent(first.turnId), url), {
+    redirect: 'error',
+    signal,
+  });
+  if (!detail.ok) return;
+  const turn = (await detail.json()) as InsightTurn & { taskId: string; content?: string };
+  signal.throwIfAborted();
+  if (
+    turn?.taskId === taskId &&
+    turn.turnId === first.turnId &&
+    turn.role === 'user' &&
+    turn.isSubagent === false &&
+    typeof turn.content === 'string' &&
+    turn.content.startsWith(preview)
+  )
+    return turn.content;
+}
+
 export async function importInsightTranscript(
   url: string,
   transcript: { source: string; sessionId: string; filePath: string },

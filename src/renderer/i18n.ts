@@ -559,6 +559,7 @@ export interface Messages {
     subagentEvents: Record<string, string>;
     assistant: string;
     user: string;
+    promptPreview: string;
     toolCall: string;
     toolInput: string;
     toolResult: string;
@@ -875,6 +876,7 @@ export const messages: Record<LocaleId, Messages> = {
       subagentCall: '子代理调用',
       assistant: '助手消息',
       user: '用户消息',
+      promptPreview: '可能仅显示前 200 个字符 · ',
       toolCall: '工具调用',
       toolInput: '参数',
       toolResult: '结果',
@@ -1517,6 +1519,7 @@ export const messages: Record<LocaleId, Messages> = {
       subagentCall: 'Subagent call',
       assistant: 'Assistant message',
       user: 'User message',
+      promptPreview: 'May show only the first 200 characters · ',
       toolCall: 'Tool call',
       toolInput: 'Input',
       toolResult: 'Result',

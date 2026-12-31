@@ -4,6 +4,11 @@ export const isTerminalRun = (run: Run): boolean => ['failed', 'completed', 'can
 
 export const runEventKey = (event: RunEvent): string => `${event.source ?? ''}:${event.id}`;
 
+// Controller 1.2.1 logs Python prompt[:200], which counts Unicode code points, not UTF-16 units.
+export function isQueryPreview(text: unknown): text is string {
+  return typeof text === 'string' && text.length >= 200 && text.length <= 400 && [...text].length === 200;
+}
+
 const subagentTools = new Set(['agent', 'task', 'spawn_agent']);
 
 export const isSubagentTool = (name: unknown): boolean =>

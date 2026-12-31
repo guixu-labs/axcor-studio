@@ -40,3 +40,8 @@ export function recipeFor(workspace: string, record: { runId: string; runCreated
   const k = key(workspace, record.runId, record.runCreatedAt);
   return { recipe: loadWorkbenchState<Recipe | undefined>(k, undefined), draft: privateDrafts.get(k) };
 }
+
+export function submittedSessionPrompt(workspace: string, run: Run) {
+  const draft = privateDrafts.get(key(workspace, run.id, run.createdAt));
+  return draft?.runtime === 'session' ? draft.prompt?.trim() : undefined;
+}

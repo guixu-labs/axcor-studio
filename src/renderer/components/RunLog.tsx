@@ -1,6 +1,6 @@
 import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
-import { SessionThread } from './SessionThread';
-import type { Run, RunEvent } from '../../shared/protocol';
+import { SessionThread, type SessionConversation } from './SessionThread';
+import type { RunEvent } from '../../shared/protocol';
 import { eventPayloadRecord as record, isSubagentTool, runEventKey, toolArgumentRecord } from '../../shared/run';
 import { contextNode, type GraphNode } from '../../shared/runGraph';
 import type { Messages } from '../i18n';
@@ -389,7 +389,7 @@ export function RunLog({
 }: {
   events: RunEvent[];
   messages: Messages;
-  session?: Run;
+  session?: SessionConversation;
   runtime?: string;
   selectedNode?: GraphNode;
   graphSessions?: Map<string, string>;
@@ -441,7 +441,7 @@ export function RunLog({
         }}
       >
         {session ? (
-          <SessionThread runtime={runtime} rows={rows} run={session} labels={labels} />
+          <SessionThread runtime={runtime} rows={rows} {...session} labels={labels} />
         ) : !selectedNode && groups?.size ? (
           [...groups].map(([node, entries]) => (
             <details className="node-log" key={node} open>
