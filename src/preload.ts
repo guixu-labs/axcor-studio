@@ -154,6 +154,7 @@ const executionBackend: ExecutionBackendBridge = {
   importToInsight: sessionId => ipcRenderer.invoke('execution:import-to-insight', sessionId),
   insightStatus: () => ipcRenderer.invoke('execution:insight-status'),
   listProviders: () => ipcRenderer.invoke('execution:list-providers'),
+  breatherEnabled: () => ipcRenderer.invoke('execution:breather'),
   getSessionTraceback: id => ipcRenderer.invoke('execution:session-traceback', id),
   setSessionTracebackEnabled: enabled => ipcRenderer.invoke('execution:set-session-traceback', enabled),
   listCheckpointFiles: (ref, path) => ipcRenderer.invoke('execution:checkpoint-files', ref, path),

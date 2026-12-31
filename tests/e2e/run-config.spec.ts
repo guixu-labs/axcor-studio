@@ -1632,7 +1632,8 @@ test.describe('run configuration', () => {
 
     await expect(actions.getByRole('button', { name: /运行产物 · / })).toBeVisible();
     const overview = window.locator('.run-overview');
-    await expect(overview).toContainText('sess-new');
+    await expect(window.locator('.run-detail-title h1')).toHaveText('采集两轮会话的最终证据');
+    await expect(overview).not.toContainText('sess-new');
     await expect(overview).toContainText('源工作区');
     await expect(overview.getByText('运行结果', { exact: true }).locator('..').locator('dd')).toHaveText('成功');
     await window.getByRole('button', { name: /运行产物 · / }).click();
@@ -1668,6 +1669,7 @@ test.describe('run configuration', () => {
   test('fills a session from saved project YAML and preserves manual overrides', async () => {
     const file = path.join(workspaceDir, 'workflow-controller.yaml');
     const yaml = `runtime: opencode
+context_threshold_pct: 68
 model: glm-4.7
 starting_prompt: 分析代码
 system_prompt: 简洁回答
@@ -1697,6 +1699,7 @@ reviewer:
     await expect(field('Reviewer 思考预算')).toHaveValue('4096');
     await expect(field('Reviewer 目标')).toHaveValue('检查结果');
     await window.getByText('执行策略', { exact: true }).click();
+    await expect(window.locator('.handoff-threshold')).toContainText('68%');
     await expect(field('评估器')).toHaveValue('feedback');
     await expect(field('最大迭代')).toHaveValue('12');
     await expect(field('通过 cpx 捕获')).toHaveValue('cpx');

@@ -46,6 +46,7 @@ import {
   importSessionToInsight,
   injectSessionPrompt,
   listRuns,
+  pluginEnabled,
   getHandoff,
   changeHandoff,
   getSessionRuntime,
@@ -477,6 +478,10 @@ export function registerExecutionBackendIpc(
     return { running: await probeInsight(url), port: Number(new URL(url).port) };
   });
   ipcMain.handle('execution:list-providers', () => listProviders());
+  ipcMain.handle('execution:breather', event => {
+    guard(event);
+    return pluginEnabled('breather');
+  });
   ipcMain.handle('execution:session-traceback', (event, id?: string) => {
     guard(event);
     return getSessionTraceback(id);

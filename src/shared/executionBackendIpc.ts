@@ -187,6 +187,7 @@ export interface ExecutionBackendBridge {
   importToInsight(sessionId: string): Promise<InsightImportResult>;
   insightStatus(): Promise<InsightStatusResult>;
   listProviders(): Promise<ProviderKey[]>;
+  breatherEnabled(): Promise<boolean | undefined>;
   getSessionTraceback(id?: string): Promise<SessionTracebackInfo>;
   setSessionTracebackEnabled(enabled: boolean): Promise<void>;
   listCheckpointFiles(ref: CheckpointRef, path: string): Promise<CheckpointEntry[]>;

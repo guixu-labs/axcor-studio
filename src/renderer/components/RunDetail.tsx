@@ -1,5 +1,5 @@
 import { ArrowUp, Pause, Play, Stop, TerminalWindow } from '@phosphor-icons/react';
-import { SessionHandoff } from './SessionHandoff';
+import { SessionHandoff, sessionName, useSessionHandoff } from './SessionHandoff';
 import { SessionTraceback } from './SessionTraceback';
 import { RuntimeIcon } from './RuntimeIcon';
 import { ScoreExplanation } from './ExperimentScore';
@@ -36,6 +36,10 @@ interface RunDetailProps {
   onOpenInsight?: () => void;
   offline?: boolean;
   openingInsight?: boolean;
+  runs: Run[];
+  onPlugins: () => void;
+  onDocument?: (path: string) => void;
+  settingsOpen: boolean;
   onOpenSession: (id: string) => void;
   onSetPaused: (paused: boolean) => Promise<void>;
   onSendReply: (text: string) => Promise<void>;
@@ -236,6 +240,10 @@ export function RunDetail({
   onOpenInsight,
   onEvaluate,
   onOpenScore,
+  runs,
+  onPlugins,
+  onDocument,
+  settingsOpen,
   onOpenSession,
   onSetPaused,
   onSendReply,
@@ -287,6 +295,11 @@ export function RunDetail({
   const [reply, setReply] = useState('');
   const [sessionActionPending, setSessionActionPending] = useState(false);
   const isSession = run.runtimeId === 'session';
+  const [showHandoff, setShowHandoff] = useState(false);
+  const available = isSession && !offline;
+  const handoff = useSessionHandoff(run, available && active && !settingsOpen, showHandoff, labels.handoff, runs);
+  const title = isSession ? sessionName(run, labels.handoff) || labels.mainAgent : run.workflowId;
+  const handoffOpen = available && showHandoff;
   const traceback = run.traceback;
   const [sessionRuntime, setSessionRuntime] = useState<string>();
   useEffect(() => {
@@ -352,10 +365,10 @@ export function RunDetail({
   const barTotal = Math.max(tokens, windowSize ?? 0);
   const free = windowSize ? Math.max(windowSize - tokens, 0) : undefined;
   return (
-    <section className="run-detail run-console" data-session={isSession}>
+    <section className="run-detail run-console" data-session={isSession} data-run-id={run.id}>
       <header className="run-detail-header">
         <div className="run-detail-title">
-          <h1 title={run.workflowId}>{run.workflowId}</h1>
+          <h1 title={title}>{title}</h1>
           <span className={'status-badge status-' + run.status}>
             <i aria-hidden="true" />
             {labels.status[run.status]}
@@ -474,7 +487,24 @@ export function RunDetail({
         {!isSession ? (
           <RunGraph onReady={setHasGraph} run={run} active={active && !offline} messages={messages} events={events} />
         ) : (
-          <RunLog session={run} runtime={sessionRuntime} events={events} messages={messages}>
+          <RunLog
+            session={run}
+            runtime={sessionRuntime}
+            events={events}
+            messages={messages}
+            notice={
+              available &&
+              !handoff.failed &&
+              handoff.next && (
+                <div className="handoff-notice">
+                  {labels.handoff.complete}
+                  <button type="button" onClick={() => handoff.next && onOpenSession(handoff.next.target)}>
+                    {handoff.next.title}
+                  </button>
+                </div>
+              )
+            }
+          >
             {canReply && (
               <div className="session-reply" aria-busy={sessionActionPending}>
                 <textarea
@@ -498,8 +528,8 @@ export function RunDetail({
                   onChange={event => setReply(event.target.value)}
                 />
                 <div className="session-reply-actions">
-                  <span title={run.id}>
-                    <TerminalWindow /> Session #{run.id}
+                  <span title={title}>
+                    <TerminalWindow /> {title}
                   </span>
                   <small>{labels.newLine}</small>
                   {canSetPaused && (
@@ -530,7 +560,18 @@ export function RunDetail({
         )}
         <section className="run-overview" hidden={hasGraph && !overview}>
           <header className="run-pane-heading">
-            <h2>{isSession ? labels.sessionOverview : labels.overview}</h2>
+            {available ? (
+              <div className="handoff-tabs">
+                <button type="button" aria-pressed={!handoffOpen} onClick={() => setShowHandoff(false)}>
+                  {labels.sessionOverview}
+                </button>
+                <button type="button" aria-pressed={handoffOpen} onClick={() => setShowHandoff(true)}>
+                  {labels.handoff.title}
+                </button>
+              </div>
+            ) : (
+              <h2>{isSession ? labels.sessionOverview : labels.overview}</h2>
+            )}
             {isSession && !offline && active && (
               <SessionTraceback key={run.id} messages={messages} session={{ id: run.id, onOpen: onOpenSession }} />
             )}
@@ -545,12 +586,27 @@ export function RunDetail({
               </button>
             )}
           </header>
-          <div className="run-overview-content">
+          {handoffOpen && (
+            <div className="run-overview-content" key="handoff">
+              <SessionHandoff
+                state={handoff}
+                running={run.status === 'running'}
+                labels={labels.handoff}
+                onOpen={onOpenSession}
+                onPlugins={onPlugins}
+                document={run.handoffDocument}
+                onDocument={onDocument}
+              />
+            </div>
+          )}
+          <div className="run-overview-content" hidden={handoffOpen}>
             <dl className="run-overview-stats">
-              <div>
-                <dt>{labels.id}</dt>
-                <dd title={run.id}>{run.id}</dd>
-              </div>
+              {!isSession && (
+                <div>
+                  <dt>{labels.id}</dt>
+                  <dd title={run.id}>{run.id}</dd>
+                </div>
+              )}
               <div>
                 <dt>{messages.runtime}</dt>
                 <dd>{runtimeLabel}</dd>
@@ -679,14 +735,10 @@ export function RunDetail({
                 </span>
               </section>
             )}
-            {isSession && !offline && (
-              <SessionHandoff
-                id={run.id}
-                active={active}
-                running={run.status === 'running'}
-                labels={labels.handoff}
-                onOpen={onOpenSession}
-              />
+            {available && (
+              <button type="button" className="handoff-summary" onClick={() => setShowHandoff(true)}>
+                {labels.handoff.title} · {handoff.summary} →
+              </button>
             )}
             {isSession && (
               <section className="session-members">

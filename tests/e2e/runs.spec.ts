@@ -119,8 +119,26 @@ function startFixtureBackend(): Promise<{ url: string; close: () => void }> {
       enabled = !enabled;
       return res.end(JSON.stringify({ enabled }));
     }
+    if (req.url === '/api/v1/sessions/agent-id') {
+      return res.end(
+        JSON.stringify({ ...sessionRecord, id: 'agent-id', role: 'handoff_agent', name: 'abcdef12-handoff-1' }),
+      );
+    }
+    if (req.url === '/api/v1/sessions/session-a/chain') {
+      return res.end(
+        JSON.stringify({
+          predecessors: [],
+          successors: [{ to_session_id: 'agent-id' }, { to_session_id: 'session-interactive' }],
+        }),
+      );
+    }
     if (req.url === '/api/v1/sessions/session-interactive/chain') {
-      return res.end(JSON.stringify({ predecessors: [{ from_session_id: 'session-a' }], successors: [] }));
+      return res.end(
+        JSON.stringify({
+          predecessors: [{ from_session_id: 'session-a' }, { from_session_id: 'agent-id' }],
+          successors: [],
+        }),
+      );
     }
     if (enabled && req.url === '/api/breather/state?session_id=session-interactive') {
       return res.end(JSON.stringify({ force_pending: pending }));
@@ -724,11 +742,18 @@ test.describe('execution runs', () => {
     await expect(panel).toBeHidden();
   });
 
-  test('enables handoff, reports threshold rejection, forces and cancels, then opens the predecessor', async () => {
+  test('manages Breather, requests and cancels handoff, and navigates by session role', async () => {
     await window.getByRole('option', { name: /人工交互会话/ }).click();
     const panel = window.locator('.session-handoff');
-    await panel.getByText('会话交接').click();
-    await panel.getByText('启用 Breather').click();
+    await expect(panel).toHaveCount(0);
+    await window.locator('.handoff-summary').click();
+    await expect(panel).toContainText('交接会话');
+    await expect(panel).not.toContainText(/agent-id|session-a|abcdef12|人工交互会话|前序|后序/);
+    const settings = window.locator('.settings-modal');
+    await panel.getByText('管理 Breather').click();
+    await settings.getByText('启用 Breather').click();
+    await expect(settings.getByText('禁用 Breather')).toBeVisible();
+    await settings.locator('.modal-close').click();
     await panel.getByText('按阈值交接').click();
     const error = window.getByRole('dialog', { name: '操作失败' });
     await expect(error).toHaveAccessibleDescription(/35\.2%，未超过交接阈值/);
@@ -736,10 +761,25 @@ test.describe('execution runs', () => {
     await panel.getByText(/强制交接/).click();
     await expect(panel.getByText('等待交接')).toBeVisible();
     await panel.getByText('取消待处理交接').click();
-    await panel.getByText('禁用 Breather').click();
-    await expect(panel.getByText('启用 Breather')).toBeVisible();
-    await panel.getByText('前序 · session-a').click();
+    await expect(panel.getByText('按阈值交接')).toBeVisible();
+    const nativeWindow = await app.browserWindow(window);
+    await nativeWindow.evaluate(current => current.setSize(1024, 640));
+    await expect(panel.getByText('交接会话')).toBeInViewport();
+    await window.screenshot({ path: test.info().outputPath('handoff-panel.png'), scale: 'css' });
+    await panel.getByText('管理 Breather').click();
+    await settings.getByText('禁用 Breather').click();
+    await expect(settings.getByText('启用 Breather')).toBeVisible();
+    await settings.locator('.modal-close').click();
+    await panel.getByText('原会话 · 会话日志示例').click();
     await expect(window.locator('.run-detail:visible .run-detail-title')).toContainText('会话日志示例');
+    const detail = window.locator('.run-detail:visible');
+    await detail.getByRole('button', { name: '会话交接', exact: true }).click();
+    await expect(detail.locator('.session-handoff li button')).toHaveText(['交接会话', '后续会话']);
+    await expect(detail.locator('.handoff-notice button')).toHaveText('后续会话');
+    await expect(detail.locator('.session-answer').first()).toBeVisible();
+    await window.screenshot({ path: test.info().outputPath('handoff-history.png'), scale: 'css' });
+    await detail.locator('.handoff-notice button').click();
+    await expect(window.locator('.run-detail:visible .run-detail-title')).toContainText('人工交互会话');
   });
 
   test('controls a session from the reply bar and confirms before stopping', async () => {

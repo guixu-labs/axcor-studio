@@ -519,7 +519,18 @@ export interface Messages {
       title: string;
       refresh: string;
       previous: string;
+      agent: string;
       next: string;
+      current: string;
+      plugins: string;
+      settings: string;
+      disabled: string;
+      complete: string;
+      received: string;
+      document: string;
+      history: string;
+      threshold: string;
+      loading: string;
       missing: string;
       scope: string;
       idle: string;
@@ -817,8 +828,19 @@ export const messages: Record<LocaleId, Messages> = {
       handoff: {
         title: '会话交接',
         refresh: '刷新交接状态',
-        previous: '前序',
-        next: '后续',
+        previous: '原会话',
+        agent: '交接会话',
+        next: '后续会话',
+        current: '当前',
+        plugins: '插件管理',
+        settings: '管理 Breather',
+        disabled: '未启用',
+        complete: '已交接',
+        received: '已接手',
+        document: '查看交接文档',
+        history: '交接记录',
+        threshold: '自动交接阈值',
+        loading: '正在读取交接状态',
         missing: '请在 Controller 环境安装 Breather 插件。',
         scope: '插件开关影响此 Controller 的所有会话。启用后，超出上下文阈值可自动交接。',
         idle: '已启用，暂无交接',
@@ -1447,8 +1469,19 @@ export const messages: Record<LocaleId, Messages> = {
       handoff: {
         title: 'Session handoff',
         refresh: 'Refresh handoff status',
-        previous: 'Previous',
-        next: 'Next',
+        previous: 'Original session',
+        agent: 'Handoff session',
+        next: 'Follow-up session',
+        current: 'Current',
+        plugins: 'Plugins',
+        settings: 'Manage Breather',
+        disabled: 'Disabled',
+        complete: 'Handed off',
+        received: 'Resumed',
+        document: 'View handoff document',
+        history: 'Session history',
+        threshold: 'Auto handoff threshold',
+        loading: 'Loading handoff status',
         missing: 'Install Breather on the Controller.',
         scope: 'Applies to all Controller sessions. Handoff can start automatically above the threshold.',
         idle: 'Enabled, no pending handoff',

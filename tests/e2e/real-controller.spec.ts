@@ -497,7 +497,7 @@ test('Agent Traceback previews a snapshot and resumes a new native session in a 
     await expect(page.locator('.run-detail:visible .session-answer')).toContainText('resumed from snapshot');
     await page.screenshot({ path: test.info().outputPath('traceback-result.png'), scale: 'css' });
     await origin.getByRole('button', { name: id }).click();
-    await expect(page.locator('.run-detail:visible .run-overview-stats').first()).toContainText(id);
+    await expect(page.locator('.run-detail:visible')).toHaveAttribute('data-run-id', id);
     await button('会话回滚').click();
     await dialog.getByRole('button', { name: '禁用插件' }).click();
     await expect(dialog).toContainText('未启用');

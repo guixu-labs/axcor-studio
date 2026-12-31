@@ -136,6 +136,7 @@ function mapWorkflowVersion(raw: unknown): WorkflowVersion | undefined {
 }
 
 export interface BackendSessionRecord {
+  birth_handoff_doc?: string | null;
   native_session_id?: string | null;
   plugin_metadata?: {
     agent_traceback?: { birth_traceback?: { origin_session_id?: string; origin_checkpoint_id?: string } };
@@ -198,6 +199,9 @@ export function mapSession(session: BackendSessionRecord): Run {
     iteration: session.current_iteration,
     maxIterations: session.max_iterations,
     elapsedSeconds: session.elapsed_seconds,
+    sessionRole: session.role ?? undefined,
+    handoffDocument: session.birth_handoff_doc ?? undefined,
+    sessionDirectory: session.project_dir,
     contextWindow: session.context_window ?? undefined,
   };
 }

@@ -8,7 +8,7 @@ import type {
   SessionStartOptions,
 } from '../../shared/protocol';
 import { RUNTIMES } from '../../shared/protocol';
-import { AGENT_RUNTIME_OPTIONS } from '../sessionDefaults';
+import { AGENT_RUNTIME_OPTIONS, sessionConfigFile } from '../sessionDefaults';
 import type { Messages } from '../i18n';
 import { SessionTraceback } from './SessionTraceback';
 
@@ -91,6 +91,8 @@ interface RunConfigurationProps {
   onSessionMaxIterationsChange: (value: string) => void;
   sessionReviewerEnabled: boolean;
   onSessionReviewerEnabledChange: (value: boolean) => void;
+  handoffThreshold?: number;
+  hasSessionFile?: boolean;
   sessionOptions: SessionStartOptions;
   onSessionOptionsChange: (options: SessionStartOptions) => void;
   reviewerModels: SessionModelOption[] | 'loading' | 'unavailable';
@@ -180,6 +182,8 @@ export function RunConfiguration({
   onSessionMaxIterationsChange,
   sessionReviewerEnabled,
   onSessionReviewerEnabledChange,
+  hasSessionFile,
+  handoffThreshold,
   sessionOptions,
   onSessionOptionsChange,
   reviewerModels,
@@ -813,6 +817,29 @@ export function RunConfiguration({
                       ))}
                     </select>
                   </label>
+                )}
+                {!graph && (
+                  <div className="handoff-threshold">
+                    <span>
+                      {messages.runDetail.handoff.threshold} ·{' '}
+                      {handoffThreshold === undefined
+                        ? inherited
+                        : handoffThreshold >= 100
+                          ? messages.disabled
+                          : handoffThreshold + '%'}
+                    </span>
+                    {hasSessionFile && onOpenFile ? (
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={() => onOpenFile(sessionConfigFile)}
+                      >
+                        {sessionConfigFile} <ArrowUpRight />
+                      </button>
+                    ) : (
+                      <small>{sessionConfigFile} · context_threshold_pct</small>
+                    )}
+                  </div>
                 )}
                 <label>
                   {messages.sessionMaxIterations}
