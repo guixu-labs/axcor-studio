@@ -5,7 +5,8 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 
-const output = 'dist/e2e';
+const desktop = process.argv.includes('--collaboration-desktop');
+const output = desktop ? '.runtime/desktop-build/app' : 'dist/e2e';
 mkdirSync(path.join(output, 'build'), { recursive: true });
 await build({
   entryPoints: ['src/main.ts'],
@@ -15,7 +16,8 @@ await build({
   format: 'cjs',
   external: ['electron'],
   define: {
-    AXCOR_E2E_BUILD: 'true',
+    AXCOR_E2E_BUILD: String(!desktop),
+    AXCOR_COLLABORATION_DESKTOP: String(desktop),
     MAIN_WINDOW_VITE_DEV_SERVER_URL: 'undefined',
     MAIN_WINDOW_VITE_NAME: '"main_window"',
   },
@@ -36,6 +38,7 @@ await build({
     {
       name: 'fixture-service-ports',
       setup(builder) {
+        if (desktop) return;
         // Give parallel Electron tests isolated ports in the test bundle only.
         builder.onLoad({ filter: /[\\/]localServicePorts\.ts$/ }, () => ({
           contents: `
@@ -65,6 +68,8 @@ execFileSync(
     'build',
     '--config',
     'vite.renderer.config.ts',
+    ...(desktop ? ['--mode', 'collaboration-desktop'] : []),
+    '--emptyOutDir',
     '--outDir',
     path.resolve(output, 'renderer/main_window'),
   ],

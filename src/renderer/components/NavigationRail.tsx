@@ -133,15 +133,19 @@ export function NavigationRail({
           })}
           {!choices.length && (
             <p>
-              {readState === 'loading'
+              {readState === 'disabled'
                 ? english
-                  ? 'Loading…'
-                  : '正在读取…'
-                : readState === 'error'
+                  ? 'Execution disabled'
+                  : '未启用执行服务'
+                : readState === 'loading'
                   ? english
-                    ? 'Unavailable'
-                    : '读取失败'
-                  : messages.noRuns}
+                    ? 'Loading…'
+                    : '正在读取…'
+                  : readState === 'error'
+                    ? english
+                      ? 'Unavailable'
+                      : '读取失败'
+                    : messages.noRuns}
             </p>
           )}
         </div>

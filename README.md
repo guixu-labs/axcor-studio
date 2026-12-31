@@ -151,6 +151,8 @@ Insight 1.0.9 的旧版导出（@1）只有会话评分。Studio 核对全部成
 
 接收方用自己的身份打开 Studio，在任一本地工作区选择「Agent → Agent 协作 → 待我确认」。顶栏显示待办数量。核对发起方、项目和调用位置后，选择「保留兼容」「协同迁移」或「暂不确认」并发送决定。无需先打开 YAML，也无需反向添加联系人。详见[处理项目待办](docs/axcor-agent-collaboration-v2.md#在-bob-的工作台处理项目待办)。
 
+想同时看双方操作，可在仓库根目录运行 `bash examples/collaboration/desktops.sh up`，再运行 `bash examples/collaboration/desktops.sh open` 打开两个自动登录的独立窗口。也可用终端显示的用户名和密码登录[双桌面网页](http://127.0.0.1:16081/pair.html)，点「单独打开」在当前页放大一侧。两个 Debian 12 容器各自运行 XFCE、KasmVNC、Studio 和接收服务。支持拼音、中文剪贴板、独立文件交换目录和 OpenCode 终端。详见[双桌面演示](examples/collaboration/README.md#双桌面演示)。
+
 一台电脑上也能运行[双容器配对演示](examples/collaboration/README.md#v2-双向配对演示)。试问「修改 submit_task() 的参数会影响哪些调用方？」。协作方只检索自己授权的 Python 文件。默认使用语法树定位调用，可选用独立模型生成兼容性测试建议。原有 [v1 本机演示](examples/collaboration/README.md#v1-本机转发演示)只做转发，Agent ID 不具备身份认证能力。
 
 1. 在本地工作区打开已保存的 YAML 工作流，按 Cmd/Ctrl + L，点击侧栏顶部的「Agent 协作」。当前支持一个工作流文件，未保存的编辑不进入快照。

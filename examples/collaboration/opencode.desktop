@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=OpenCode
+Comment=Start OpenCode in this desktop's project
+Comment[zh_CN]=在当前项目中启动 OpenCode
+Icon=utilities-terminal
+Exec=xfce4-terminal --disable-server --title=OpenCode --command=opencode
+Path=/tmp
+Terminal=false
+Categories=Development;
