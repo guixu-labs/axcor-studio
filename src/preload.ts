@@ -154,6 +154,7 @@ const executionBackend: ExecutionBackendBridge = {
   importToInsight: sessionId => ipcRenderer.invoke('execution:import-to-insight', sessionId),
   insightStatus: () => ipcRenderer.invoke('execution:insight-status'),
   listProviders: () => ipcRenderer.invoke('execution:list-providers'),
+  breatherEnabled: () => ipcRenderer.invoke('execution:breather'),
   getHandoff: id => ipcRenderer.invoke('execution:handoff', id),
   changeHandoff: (id, action) => ipcRenderer.invoke('execution:change-handoff', id, action),
   getSessionRuntime: id => ipcRenderer.invoke('execution:session-runtime', id),

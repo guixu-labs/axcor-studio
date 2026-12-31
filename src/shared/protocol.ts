@@ -23,6 +23,9 @@ export interface Run {
   maxIterations?: number;
   elapsedSeconds?: number;
   contextWindow?: number;
+  sessionRole?: string;
+  handoffDocument?: string;
+  sessionDirectory?: string;
   graphRun?: boolean;
   memberCount?: number;
   runningCount?: number;

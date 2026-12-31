@@ -69,9 +69,11 @@ npm start
 
 使用 Claude CLI、OpenCode 或 Codex CLI 时，可以在「执行策略 → 通过 cpx 捕获」中选择启用或禁用。启用前需在运行 Workflow Controller 的环境（本机、远端主机或容器）中安装 `cpx`，并确保服务进程能从 `PATH` 找到它。
 
-在会话详情右侧展开「会话交接」，点击「启用 Breather」。该开关默认关闭，影响同一 Controller 的所有会话，启用后可按上下文用量自动交接。复用已有服务、SSH 或 Docker 时，请在对应的 Controller 环境安装匹配的 `workflow-controller-plugin-breather`（Controller 1.2.1 对应插件 0.1.0）。
+在「设置 → 插件管理」中点击「启用 Breather」，也可以从会话详情右侧的「会话交接 → 管理 Breather」进入。该开关默认关闭，影响同一 Controller 的所有会话，启用后可按上下文用量自动交接。复用已有服务、SSH 或 Docker 时，请在对应的 Controller 环境安装匹配的 `workflow-controller-plugin-breather`（Controller 1.2.1 对应插件 0.1.0）。
 
-运行中的 worker 可选择「按阈值交接」或「强制交接（忽略阈值）」。请求获受理后仍需等待 Controller 执行交接。等待期间可取消，开始生成文档后可在交接代理会话中终止代理，这会将交接标记为失败。展开面板时每 5 秒刷新，可点击前序或后续会话 ID 查看对应记录。
+在会话详情右侧，点击「运行概览」中的交接摘要，或切换到「会话交接」页签。运行中的工作会话可选择「按阈值交接」或「强制交接（忽略阈值）」。请求获受理后仍需等待 Controller 执行交接。等待期间可取消，开始生成文档后可在交接代理会话中终止代理，这会将交接标记为失败。交接页签打开时每 5 秒刷新。交接记录按顺序列出原会话、交接会话和后续会话，并标明当前位置。交接完成后可从消息流直接进入后续会话。后续会话的目录与当前工作区相同且 Controller 提供文档文件名时，可以打开交接文档。
+
+「运行配置 → 会话 → 执行策略」显示工作区配置的自动交接阈值。点击已有的 `workflow-controller.yaml`，编辑并保存 `context_threshold_pct`，下次启动会话时生效。设为 100 可关闭自动交接。
 
 可用[会话交接示例](examples/handoff/README.md)演练强制交接，并通过随机交接码验证接续会话能否从交接文档恢复信息。
 

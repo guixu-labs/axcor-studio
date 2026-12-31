@@ -156,6 +156,7 @@ export interface ExecutionBackendBridge {
   importToInsight(sessionId: string): Promise<InsightImportResult>;
   insightStatus(): Promise<InsightStatusResult>;
   listProviders(): Promise<ProviderKey[]>;
+  breatherEnabled(): Promise<boolean | undefined>;
   getHandoff(id: string): Promise<HandoffInfo>;
   changeHandoff(id: string, action: HandoffAction): Promise<void>;
   getSessionRuntime(id: string): Promise<string | undefined>;

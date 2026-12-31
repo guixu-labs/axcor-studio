@@ -312,24 +312,101 @@
   }
 }
 
-.session-handoff {
-  margin-top: 18px;
-  border-top: 1px solid var(--border);
-  padding-top: 14px;
+.run-overview-content[hidden] {
+  display: none;
+}
+.handoff-tabs,
+.handoff-notice {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
   font-size: 13px;
 }
-.session-handoff summary {
+.handoff-tabs button,
+.session-handoff li button,
+.handoff-settings,
+.handoff-notice button,
+.handoff-summary {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--session-accent);
+  text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
+}
+.handoff-tabs button {
+  color: var(--muted);
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  padding-block: 6px;
   font-weight: 600;
 }
-.session-handoff > div {
-  margin-top: 10px;
-  display: grid;
-  gap: 8px;
+.handoff-tabs button[aria-pressed='true'] {
+  color: var(--session-accent);
+  border-color: currentColor;
 }
-.session-handoff button {
+.session-handoff,
+.handoff-threshold {
+  display: grid;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.session-handoff button,
+.handoff-threshold button {
   white-space: normal;
   overflow-wrap: anywhere;
   height: auto;
   min-height: 32px;
+}
+.session-handoff h3 {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+.session-handoff ol {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.session-handoff li {
+  position: relative;
+  padding: 6px 0 6px 17px;
+  margin-left: 5px;
+  border-left: 1px solid var(--border);
+}
+.session-handoff li::before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  top: 12px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--border);
+}
+.session-handoff li[aria-current]::before {
+  background: var(--session-accent);
+}
+.session-handoff li small {
+  display: block;
+  color: var(--session-accent);
+}
+.session-handoff li button {
+  min-height: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+}
+.handoff-summary,
+.handoff-notice {
+  margin-top: 16px;
+  font-size: 13px;
+  padding: 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--session-accent) 8%, transparent);
+}
+.handoff-notice {
+  margin-inline: var(--inset);
 }

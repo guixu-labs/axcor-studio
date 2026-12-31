@@ -16,6 +16,8 @@ export interface SessionForm extends SessionStartOptions {
   prompt: string;
   systemPrompt: string;
   maxIterations: string;
+  handoffThreshold?: number;
+  hasSessionFile?: boolean;
   reviewerEnabled: boolean;
 }
 
@@ -39,6 +41,7 @@ export function sessionDefaults(source: string): SessionForm {
   return {
     runtime: AGENT_RUNTIME_OPTIONS.some(option => option.id === runtime) ? runtime : 'claude_sdk',
     model: text(config.model).trim(),
+    handoffThreshold: typeof config.context_threshold_pct === 'number' ? config.context_threshold_pct : undefined,
     prompt: text(config.starting_prompt),
     systemPrompt: text(config.system_prompt),
     maxIterations: positive(loop.max_iterations)?.toString() ?? '',
@@ -56,5 +59,5 @@ export async function readSessionDefaults(workspaceId: string): Promise<SessionF
   const root = await window.workbench.listTree(workspaceId, '');
   if (!root.some(node => node.path === sessionConfigFile && node.type === 'file')) return sessionDefaults('');
   const file = await window.workbench.readFile(workspaceId, sessionConfigFile);
-  return sessionDefaults(file.content);
+  return { ...sessionDefaults(file.content), hasSessionFile: true };
 }

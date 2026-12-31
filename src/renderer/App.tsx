@@ -18,7 +18,7 @@ import { RunHistory, type RunReadState } from './components/RunHistory';
 import { MagicBar } from './components/MagicBar';
 import { AgentSidebar, useAgentChat } from './components/AgentSidebar';
 import { useCollaborationInbox } from './components/CollaborationInbox';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { WorkbenchExecutionClient } from './services/executionClient';
 import type { SessionModelOption } from '../shared/executionBackendIpc';
 import {
@@ -69,6 +69,7 @@ import { WorkspaceExplorer } from './components/WorkspaceExplorer';
 import { EditorPanes, type ApplyDraft } from './components/MonacoEditor';
 import { editorLanguage } from './components/editorLanguage';
 import { WorkspaceFileDialog } from './components/WorkspaceFileDialog';
+import { sessionName } from './components/SessionHandoff';
 import { RunDetail } from './components/RunDetail';
 import { RunConfiguration, supportsCpx, type GraphVariableRow } from './components/RunsPanel';
 import {
@@ -321,6 +322,7 @@ export default function App(): JSX.Element {
   const [providerSettings, setProviderSettings] = useState(false);
 
   const [agentSettings, setAgentSettings] = useState(false);
+  const [pluginSettings, setPluginSettings] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
     if (settingsOpen || pendingClosePath || errorDialogOpen) return;
@@ -385,6 +387,15 @@ export default function App(): JSX.Element {
   const appContent = useRef<HTMLDivElement>(null);
   const importedToInsight = useRef(new Set<string>());
   const t = messages[locale];
+  const displayRuns = useMemo(
+    () =>
+      runs.map(run => {
+        if (run.runtimeId !== 'session') return run;
+        const workflowId = sessionName(run, t.runDetail.handoff) || t.runDetail.mainAgent;
+        return workflowId === run.workflowId ? run : { ...run, workflowId };
+      }),
+    [runs, t],
+  );
   const english = locale === 'en-US';
   const defaultProgramPath =
     workspace && /\.ya?ml$/i.test(file) ? (workspace.kind === 'ssh' ? file : workspace.root + '/' + file) : '';
@@ -2128,7 +2139,7 @@ export default function App(): JSX.Element {
           openHome={() => visit('home')}
           openWorkflows={() => visit('library')}
           showAll={showHistory}
-          runs={runs}
+          runs={displayRuns}
           selectedRunId={activeTab?.kind === 'run' ? activeTab.resource : undefined}
           selectRun={id => openContentTab({ kind: 'run', resource: id })}
           expanded={wideNav}
@@ -2165,7 +2176,7 @@ export default function App(): JSX.Element {
           <div className="content-tabs" role="tablist" aria-label={t.openTabs}>
             {contentTabs.map(tab => {
               const key = tabKey(tab);
-              const run = tab.kind === 'run' ? runs.find(item => item.id === tab.resource) : undefined;
+              const run = tab.kind === 'run' ? displayRuns.find(item => item.id === tab.resource) : undefined;
               const label =
                 tab.kind === 'catalog'
                   ? english
@@ -2188,7 +2199,12 @@ export default function App(): JSX.Element {
                               : tab.kind === 'config'
                                 ? t.runConfig
                                 : t.insight;
-              const title = tab.kind === 'file' ? tab.resource : run ? `${label} · ${run.id}` : label;
+              const title =
+                tab.kind === 'file'
+                  ? tab.resource
+                  : run && run.runtimeId !== 'session'
+                    ? `${label} · ${run.id}`
+                    : label;
               const selected = key === activeTabKey;
               const dirty = tab.kind === 'file' && isFileDirty(tab.resource);
               return (
@@ -2262,7 +2278,7 @@ export default function App(): JSX.Element {
                 showFiles();
                 void selectFile(path);
               }}
-              runs={runs}
+              runs={displayRuns}
               inspect={inspect}
             />
           )}
@@ -2274,7 +2290,7 @@ export default function App(): JSX.Element {
             english={english}
             messages={t}
             refresh={reloadRuns}
-            runs={runs}
+            runs={displayRuns}
             inspect={inspect}
             configure={configure}
           />
@@ -2356,6 +2372,8 @@ export default function App(): JSX.Element {
               onSessionMaxIterationsChange={maxIterations => editSession({ maxIterations })}
               sessionReviewerEnabled={sessionReviewerEnabled}
               onSessionReviewerEnabledChange={reviewerEnabled => editSession({ reviewerEnabled })}
+              handoffThreshold={defaults.handoffThreshold}
+              hasSessionFile={defaults.hasSessionFile}
               sessionOptions={sessionOptions}
               onSessionOptionsChange={editSession}
               reviewerModels={reviewerModels}
@@ -2501,6 +2519,15 @@ export default function App(): JSX.Element {
                     </button>
                   )}
                   <RunDetail
+                    runs={runs}
+                    onPlugins={() => {
+                      setPluginSettings(true);
+                      setSettingsOpen(true);
+                    }}
+                    settingsOpen={settingsOpen}
+                    onDocument={
+                      workspace && run.sessionDirectory === workspace.root ? path => void selectFile(path) : undefined
+                    }
                     onOpenSession={openAgentRun}
                     onExperiment={openLocalExperiment}
                     active={activeTabKey === tabKey(tab)}
@@ -2837,6 +2864,7 @@ export default function App(): JSX.Element {
         <SettingsModal
           homeStyle={homeStyle}
           onHomeStyleChange={setHomeStyle}
+          initialPlugins={pluginSettings}
           initialAgent={agentSettings}
           initialProviders={providerSettings}
           theme={theme}
@@ -2847,6 +2875,7 @@ export default function App(): JSX.Element {
           onLocaleChange={setLocale}
           onClose={() => {
             setSettingsOpen(false);
+            setPluginSettings(false);
             setAgentSettings(false);
             setProviderSettings(false);
           }}

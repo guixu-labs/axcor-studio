@@ -518,7 +518,7 @@ export async function testProviderKey(
   );
 }
 
-async function breatherEnabled() {
+export async function breatherEnabled() {
   const { plugins } = await backendRequest<{ plugins: { name: string; enabled: boolean }[] }>(
     'GET',
     '/api/v1/plugins',
